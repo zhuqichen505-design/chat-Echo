@@ -13,6 +13,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 41 秒（341.644 �
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.8 一致；DEX 8,362,084 字节（+32,908 字节），字符串 35,281 条（唯一 35,275 条，较 2.9.8 +158 / -85），72 条新增可读中文经人工逐条核验均为本版开关文案、关于页更新说明与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（253 → 254 文件，252 → 253 APK），全部历史包保留。
 
+发布核验：版本提交 `ac99718` 与 annotated 标签 `v2.9.9`（对象 `5170dfb`）已推送，远端 main 与 peeled 标签一致；Release 为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（45,999,327 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 v2.9.8 Release / 标签已撤，本机 `v2.9.8` 标签（`d5c89f5`）与全部历史 APK 保留。
+
 设备边界：未连接真机；真机 v39→v40 覆盖升级安装、普通对话「对话设置 → 提示与记忆」单会话「关于我」开关交互、设置页与创作面板全量默认关闭开关及实际请求验证待人工实机复验。
 
 ## 2026-11-29 · 2.9.8 P0/P1/P2 对话与创作体系全面升级、双端可控 Diff 改写与创作 UI 排版重设计
