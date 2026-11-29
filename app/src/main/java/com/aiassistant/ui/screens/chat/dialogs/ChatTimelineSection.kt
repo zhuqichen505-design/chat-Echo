@@ -4,6 +4,7 @@ package com.aiassistant.ui.screens.chat
 
 import android.net.Uri
 import android.graphics.BitmapFactory
+import androidx.core.graphics.toColorInt
 import com.aiassistant.ui.components.ImageCropEditDialog
 import com.aiassistant.ui.components.CropShapeMode
 import androidx.activity.compose.BackHandler
@@ -48,6 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aiassistant.utils.TimelineMemoryHelper
+import com.aiassistant.utils.MemoryTimelineBrowseHelper
+import com.aiassistant.ui.components.EchoDialogSize
 import com.aiassistant.utils.TimelineReconcileResult
 import com.aiassistant.utils.TimelineEventItem
 import com.aiassistant.utils.TimelineCategory
@@ -182,9 +185,14 @@ fun ChatSettingsTimelineSection(
     onExpandedChange: (Boolean) -> Unit = {}
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    var showWorkbenchDialog by remember { mutableStateOf(false) }
     var nodeToEdit by remember { mutableStateOf<TimelineNode?>(null) }
     var showStoryTimeEditDialog by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategoryFilter by remember { mutableStateOf<TimelineCategory?>(null) }
+    var sortOrder by remember { mutableStateOf(MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) }
 
     var addTimeTag by remember { mutableStateOf("") }
     var addEventText by remember { mutableStateOf("") }
@@ -199,8 +207,20 @@ fun ChatSettingsTimelineSection(
     val glass = echoGlassPalette()
     val primaryColor = MaterialTheme.colorScheme.primary
     val sortedNodes = remember(timelineNodes) {
-        timelineNodes.sortedWith(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt })
+        timelineNodes.sortedWith(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt }.thenBy { it.id })
     }
+    val filteredNodes = remember(sortedNodes, searchQuery, selectedCategoryFilter, sortOrder) {
+        MemoryTimelineBrowseHelper.filterAndSortTimelineNodes(
+            chronologicalNodes = sortedNodes,
+            query = searchQuery,
+            categoryFilter = selectedCategoryFilter,
+            sortOrder = sortOrder
+        )
+    }
+    val categoryCounts = remember(sortedNodes) {
+        sortedNodes.groupingBy { TimelineCategory.fromKey(it.category) }.eachCount()
+    }
+    val inlinePreviewLimit = 6
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -509,12 +529,22 @@ fun ChatSettingsTimelineSection(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(2.dp))
-                        Text("＋ 节点", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Text("节点", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                    if (sortedNodes.isNotEmpty()) {
+                        TextButton(
+                            onClick = { showWorkbenchDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("全屏浏览", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
                     }
                     if (sortedNodes.isNotEmpty() || !currentStoryTime.isNullOrBlank()) {
                         TextButton(
                             onClick = { showClearConfirmDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                             enabled = enableTimeline,
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
@@ -524,7 +554,7 @@ fun ChatSettingsTimelineSection(
                 }
             }
 
-            // 节点列表展示与折叠
+            // 节点列表展示与检索
             if (sortedNodes.isEmpty()) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -557,156 +587,163 @@ fun ChatSettingsTimelineSection(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ 手动添加首个时间节点", style = MaterialTheme.typography.labelSmall)
+                            Text("手动添加首个时间节点", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             } else {
-                Text(
-                    "时间节点 · ${sortedNodes.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = secondaryColor
+                EchoCompactSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "搜索时间线事件、时段或 #节点序号...",
+                    contentColor = contentColor,
+                    secondaryColor = secondaryColor,
+                    matchBadge = if (searchQuery.isNotBlank() || selectedCategoryFilter != null) {
+                        "${filteredNodes.size}/${sortedNodes.size}"
+                    } else null
                 )
 
-                AnimatedVisibility(
-                    visible = isExpanded,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        sortedNodes.forEachIndexed { index, node ->
-                            val cat = TimelineCategory.fromKey(node.category)
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enableTimeline) 0.45f else 0.22f),
-                                border = BorderStroke(1.dp, glass.outline.copy(alpha = if (enableTimeline) 0.5f else 0.25f))
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    // 紧凑时间线卡片：时间标签与分类并排，事件内容紧随其后，
-                                    // 避免旧版上下堆叠标签造成大量空白。
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = primaryColor.copy(alpha = 0.2f),
-                                            modifier = Modifier.size(20.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = "${index + 1}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = primaryColor,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.width(6.dp))
-
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Surface(
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    color = primaryColor.copy(alpha = 0.15f),
-                                                    border = BorderStroke(0.8.dp, primaryColor.copy(alpha = 0.35f))
-                                                ) {
-                                                    Text(
-                                                        text = node.timeTag.ifBlank { "未知时段" },
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = primaryColor,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                                    )
-                                                }
-                                                Surface(
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f))
-                                                ) {
-                                                    Text(
-                                                        text = "${cat.emoji} ${cat.displayName}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.tertiary,
-                                                        fontWeight = FontWeight.Medium,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                                    )
-                                                }
-                                            }
-
-                                            Text(
-                                                text = node.event,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (enableTimeline) contentColor else secondaryColor,
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.padding(start = 4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(0.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            IconButton(
-                                                onClick = {
-                                                    editTimeTag = node.timeTag
-                                                    editEventText = node.event
-                                                    editCategory = cat
-                                                    nodeToEdit = node
-                                                },
-                                                enabled = enableTimeline,
-                                                modifier = Modifier.size(28.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Edit,
-                                                    contentDescription = "编辑",
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = secondaryColor
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { onDeleteTimelineNode(node.id) },
-                                                enabled = enableTimeline,
-                                                modifier = Modifier.size(28.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.DeleteOutline,
-                                                    contentDescription = "删除",
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
-                                                )
-                                            }
-                                        }
-                                    }
+                    item(key = "tl_sort") {
+                        FilterChip(
+                            selected = sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST,
+                            onClick = {
+                                sortOrder = if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST
+                                } else {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST
                                 }
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            label = {
+                                Text(
+                                    if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) "最新倒序" else "时间正序",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            colors = echoFilterChipColors(),
+                            border = echoFilterChipBorder(sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST),
+                            elevation = echoFilterChipElevation()
+                        )
+                    }
+                    if (categoryCounts.size > 1) {
+                        items(categoryCounts.entries.toList(), key = { "tl_cat_${it.key.key}" }) { (cat, count) ->
+                            val sel = selectedCategoryFilter == cat
+                            FilterChip(
+                                selected = sel,
+                                onClick = { selectedCategoryFilter = if (sel) null else cat },
+                                label = { Text("${cat.emoji} ${cat.displayName} ($count)", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                    }
+                }
+
+                if (filteredNodes.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+                        border = BorderStroke(1.dp, glass.outline.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("未找到匹配的时间线节点", style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+                            TextButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    selectedCategoryFilter = null
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("重置筛选", style = MaterialTheme.typography.labelSmall)
                             }
+                        }
+                    }
+                } else {
+                    val previewNodes = filteredNodes.take(inlinePreviewLimit)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        previewNodes.forEachIndexed { idx, entry ->
+                            TimelineNodeReadableCard(
+                                entry = entry,
+                                currentStoryTime = currentStoryTime,
+                                searchQuery = searchQuery,
+                                enableTimeline = enableTimeline,
+                                contentColor = contentColor,
+                                secondaryColor = secondaryColor,
+                                showConnectorLine = idx < previewNodes.lastIndex,
+                                onEdit = {
+                                    val node = entry.node
+                                    editTimeTag = node.timeTag
+                                    editEventText = node.event
+                                    editCategory = TimelineCategory.fromKey(node.category)
+                                    nodeToEdit = node
+                                },
+                                onDelete = { onDeleteTimelineNode(entry.node.id) }
+                            )
+                        }
+                    }
+
+                    if (filteredNodes.size > inlinePreviewLimit) {
+                        OutlinedButton(
+                            onClick = { showWorkbenchDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.45f))
+                        ) {
+                            Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "展开全屏时间线工作台（共 ${filteredNodes.size} 个节点 · 支持阶段直达与检索）",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
             }
             }
         }
+    }
+
+    // 全屏虚拟化时间线工作台（支持阶段快速跳转、序号/关键词搜索与滚动条拖动）
+    if (showWorkbenchDialog) {
+        TimelineWorkbenchDialog(
+            chronologicalNodes = sortedNodes,
+            currentStoryTime = currentStoryTime,
+            enableTimeline = enableTimeline,
+            contentColor = contentColor,
+            secondaryColor = secondaryColor,
+            hazeState = hazeState,
+            initialQuery = searchQuery,
+            initialCategory = selectedCategoryFilter,
+            initialSort = sortOrder,
+            onDismiss = { showWorkbenchDialog = false },
+            onAddRequest = {
+                addTimeTag = currentStoryTime?.takeIf { it.isNotBlank() } ?: ""
+                addEventText = ""
+                addCategory = TimelineCategory.PLOT_EVENT
+                showAddDialog = true
+            },
+            onEditNode = { node ->
+                editTimeTag = node.timeTag
+                editEventText = node.event
+                editCategory = TimelineCategory.fromKey(node.category)
+                nodeToEdit = node
+            },
+            onDeleteNode = onDeleteTimelineNode
+        )
     }
 
     // 修改当前故事时间弹窗
@@ -966,5 +1003,481 @@ fun ChatSettingsTimelineSection(
             }
         )
     }
+}
+
+@Composable
+private fun TimelineNodeReadableCard(
+    entry: MemoryTimelineBrowseHelper.IndexedTimelineNode,
+    currentStoryTime: String?,
+    searchQuery: String,
+    enableTimeline: Boolean,
+    contentColor: Color,
+    secondaryColor: Color,
+    showConnectorLine: Boolean,
+    isHighlightedStage: Boolean = false,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val node = entry.node
+    val cat = remember(node.category) { TimelineCategory.fromKey(node.category) }
+    val catAccent = remember(cat) {
+        try {
+            Color(cat.tagColorHex.toColorInt())
+        } catch (_: Exception) {
+            Color(0xFF2196F3)
+        }
+    }
+    val glass = echoGlassPalette()
+    val primary = MaterialTheme.colorScheme.primary
+    val relativeTime = remember(node.timeTag, currentStoryTime) {
+        if (!currentStoryTime.isNullOrBlank() && node.timeTag.isNotBlank()) {
+            TimelineMemoryHelper.calculateRelativeTime(node.timeTag, currentStoryTime)?.takeIf { it.isNotBlank() }
+        } else null
+    }
+    var expanded by remember(node.id) { mutableStateOf(false) }
+    val highlightedEvent = rememberHighlightedText(node.event, searchQuery)
+    val highlightedTime = rememberHighlightedText(node.timeTag.ifBlank { "未标时段" }, searchQuery)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // 左侧垂直时间轴轨道 + 剧情时序编号
+        Column(
+            modifier = Modifier
+                .width(28.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = catAccent.copy(alpha = if (enableTimeline) 0.18f else 0.08f),
+                border = BorderStroke(1.2.dp, catAccent.copy(alpha = if (enableTimeline) 0.72f else 0.3f)),
+                modifier = Modifier.size(24.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "${entry.chronologicalNumber}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (enableTimeline) contentColor else secondaryColor
+                    )
+                }
+            }
+            if (showConnectorLine) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .weight(1f)
+                        .padding(vertical = 3.dp)
+                        .background(catAccent.copy(alpha = if (enableTimeline) 0.32f else 0.14f), RoundedCornerShape(1.dp))
+                )
+            }
+        }
+
+        // 右侧结构化事件卡片
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { expanded = !expanded },
+            shape = RoundedCornerShape(12.dp),
+            color = if (isHighlightedStage) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enableTimeline) 0.45f else 0.22f)
+            },
+            border = BorderStroke(
+                width = if (isHighlightedStage) 1.4.dp else 1.dp,
+                color = if (isHighlightedStage) primary.copy(alpha = 0.65f) else glass.outline.copy(alpha = if (enableTimeline) 0.5f else 0.25f)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = primary.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, primary.copy(alpha = 0.3f))
+                        ) {
+                            Text(
+                                text = highlightedTime,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = primary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                        ) {
+                            Text(
+                                text = "${cat.emoji} ${cat.displayName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (relativeTime != null) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                            ) {
+                                Text(
+                                    text = relativeTime,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = secondaryColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onEdit,
+                            enabled = enableTimeline,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "编辑",
+                                modifier = Modifier.size(14.dp),
+                                tint = secondaryColor
+                            )
+                        }
+                        IconButton(
+                            onClick = onDelete,
+                            enabled = enableTimeline,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = "删除",
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.82f)
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = highlightedEvent,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                    color = if (enableTimeline) contentColor else secondaryColor,
+                    maxLines = if (expanded) Int.MAX_VALUE else 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (node.event.length > 90) {
+                    Text(
+                        text = if (expanded) "点击收起" else "点击展开全文",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = primary.copy(alpha = 0.85f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineWorkbenchDialog(
+    chronologicalNodes: List<TimelineNode>,
+    currentStoryTime: String?,
+    enableTimeline: Boolean,
+    contentColor: Color,
+    secondaryColor: Color,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    initialQuery: String,
+    initialCategory: TimelineCategory?,
+    initialSort: MemoryTimelineBrowseHelper.BrowseSortOrder,
+    onDismiss: () -> Unit,
+    onAddRequest: () -> Unit,
+    onEditNode: (TimelineNode) -> Unit,
+    onDeleteNode: (Long) -> Unit
+) {
+    var query by remember { mutableStateOf(initialQuery) }
+    var category by remember { mutableStateOf(initialCategory) }
+    var sortOrder by remember { mutableStateOf(initialSort) }
+    var jumpedStageTag by remember { mutableStateOf<String?>(null) }
+
+    val categoryCounts = remember(chronologicalNodes) {
+        chronologicalNodes.groupingBy { TimelineCategory.fromKey(it.category) }.eachCount()
+    }
+    val displayNodes = remember(chronologicalNodes, query, category, sortOrder) {
+        MemoryTimelineBrowseHelper.filterAndSortTimelineNodes(
+            chronologicalNodes = chronologicalNodes,
+            query = query,
+            categoryFilter = category,
+            sortOrder = sortOrder
+        )
+    }
+    val jumpStages = remember(displayNodes) {
+        MemoryTimelineBrowseHelper.extractTimelineJumpStages(displayNodes)
+    }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val controlsVisible = rememberLazyListControlsVisible(listState)
+    val primary = MaterialTheme.colorScheme.primary
+
+    EchoGlassDialog(
+        hazeState = hazeState,
+        onDismissRequest = onDismiss,
+        size = EchoDialogSize.Expanded,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "时间线全屏工作台",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "匹配 ${displayNodes.size} / 共 ${chronologicalNodes.size} 个节点 · 当前：${currentStoryTime?.takeIf { it.isNotBlank() } ?: "未设定"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondaryColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onAddRequest,
+                    enabled = enableTimeline,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("节点", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 340.dp, max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EchoCompactSearchBar(
+                    query = query,
+                    onQueryChange = {
+                        query = it
+                        jumpedStageTag = null
+                    },
+                    placeholder = "搜索事件内容、时段标签或 #序号（如 #12）...",
+                    contentColor = contentColor,
+                    secondaryColor = secondaryColor,
+                    matchBadge = "${displayNodes.size}/${chronologicalNodes.size}"
+                )
+
+                // 排序 + 分类筛选
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "tl_wb_sort") {
+                        FilterChip(
+                            selected = sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST,
+                            onClick = {
+                                sortOrder = if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST
+                                } else {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            label = {
+                                Text(
+                                    if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) "最新倒序" else "时间正序",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            colors = echoFilterChipColors(),
+                            border = echoFilterChipBorder(sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST),
+                            elevation = echoFilterChipElevation()
+                        )
+                    }
+                    item(key = "tl_wb_cat_all") {
+                        val sel = category == null
+                        FilterChip(
+                            selected = sel,
+                            onClick = { category = null },
+                            label = { Text("全部类别", style = MaterialTheme.typography.labelSmall) },
+                            colors = echoFilterChipColors(),
+                            border = echoFilterChipBorder(sel),
+                            elevation = echoFilterChipElevation()
+                        )
+                    }
+                    items(categoryCounts.entries.toList(), key = { "tl_wb_cat_${it.key.key}" }) { (cat, count) ->
+                        val sel = category == cat
+                        FilterChip(
+                            selected = sel,
+                            onClick = { category = if (sel) null else cat },
+                            label = { Text("${cat.emoji} ${cat.displayName} ($count)", style = MaterialTheme.typography.labelSmall) },
+                            colors = echoFilterChipColors(),
+                            border = echoFilterChipBorder(sel),
+                            elevation = echoFilterChipElevation()
+                        )
+                    }
+                }
+
+                // 阶段快速跳转条（点击任意时间阶段立刻定位到对应节点）
+                if (jumpStages.size > 1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "阶段直达（点击跳转到对应节点）：",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondaryColor
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        jumpedStageTag = null
+                                        scope.launch { listState.animateScrollToItem(0) }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) "跳至最新" else "跳至最早",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = primary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        jumpedStageTag = null
+                                        scope.launch { listState.animateScrollToItem((displayNodes.lastIndex).coerceAtLeast(0)) }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) "跳至最早" else "跳至最新",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = primary
+                                    )
+                                }
+                            }
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            items(jumpStages, key = { "stage_${it.timeTag}_${it.firstDisplayIndex}" }) { stage ->
+                                val active = jumpedStageTag == stage.timeTag
+                                AssistChip(
+                                    onClick = {
+                                        jumpedStageTag = stage.timeTag
+                                        scope.launch { listState.animateScrollToItem(stage.firstDisplayIndex) }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (stage.count > 1) "${stage.timeTag} (${stage.count})" else stage.timeTag,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        labelColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else contentColor
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (displayNodes.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("没有符合当前筛选条件的时间线节点", style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+                            OutlinedButton(onClick = {
+                                query = ""
+                                category = null
+                                jumpedStageTag = null
+                            }) {
+                                Text("清空筛选条件", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(end = 10.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(displayNodes, key = { _, entry -> entry.node.id }) { idx, entry ->
+                                val tagKey = entry.node.timeTag.trim().ifBlank { "未标时段" }
+                                TimelineNodeReadableCard(
+                                    entry = entry,
+                                    currentStoryTime = currentStoryTime,
+                                    searchQuery = query,
+                                    enableTimeline = enableTimeline,
+                                    contentColor = contentColor,
+                                    secondaryColor = secondaryColor,
+                                    showConnectorLine = idx < displayNodes.lastIndex,
+                                    isHighlightedStage = jumpedStageTag == tagKey,
+                                    onEdit = { onEditNode(entry.node) },
+                                    onDelete = { onDeleteNode(entry.node.id) }
+                                )
+                            }
+                        }
+                        TransientLazyListScrollbar(
+                            listState = listState,
+                            visible = controlsVisible.value,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
+                    }
+                }
+            }
+        },
+        buttons = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Button(onClick = onDismiss) { Text("完成") }
+            }
+        }
+    )
 }
 

@@ -58,7 +58,7 @@ enum class EchoMemoryCategory(
             if (voiceMarkers.any { lower.contains(it) }) return VOICE to 4
 
             val identityMarkers = listOf(
-                "称呼我", "叫我", "我叫", "名字是", "自称", "身份", "职业", "我是",
+                "称呼我", "称呼", "称谓", "改叫", "改称", "唤作", "叫我", "我叫", "名字是", "自称", "身份", "职业", "我是",
                 "常住", "住在", "搬到", "搬家到", "所在城市", "时区", "母语", "过敏", "忌口"
             )
             if (identityMarkers.any { lower.contains(it) }) return IDENTITY to 4
@@ -87,14 +87,63 @@ object LongTermMemoryEngine {
     private const val BM25_K1 = 1.5f
     private const val BM25_B = 0.75f
     private const val MMR_LAMBDA = 0.75f
+    private const val BM25_SATURATION_K = 2.4f
 
     private val STOP_WORDS = setOf(
         "用户", "偏好", "习惯", "目前", "现在", "已经", "正在", "经常", "平时", "比较",
         "非常", "一般", "主要", "可以", "需要", "希望", "要求", "相关", "内容", "问题",
         "这个", "那个", "什么", "怎么", "如何", "为什么", "一下", "一些", "一个", "我们",
         "他们", "自己", "就是", "还是", "或者", "以及", "因为", "所以", "如果", "但是",
+        // 日常高频泛时间与无区分度动作虚词：防止仅靠“今天/晚上/一起/回去/吃饭”误召回古早事件
+        "今天", "明天", "昨天", "今晚", "晚上", "早上", "中午", "下午", "一起", "回去",
+        "过来", "出去", "回来", "吃饭", "东西", "觉得", "感觉", "知道", "时候", "这么",
+        "那么", "那样", "这样", "刚才", "刚刚", "然后", "接着", "这里", "那里", "开始",
+        "准备", "打算", "想要", "其实", "应该", "可能", "大概", "有点", "不过", "虽然",
         "the", "and", "for", "that", "this", "with", "from", "have", "are", "was", "not"
     )
+
+    /** 绝对 BM25 饱和映射（替代 raw/max 批内注水归一化），保证微弱单次巧合不会变成 1.0 满分。 */
+    fun saturateBm25(rawScore: Float, kSat: Float = BM25_SATURATION_K): Float {
+        if (rawScore <= 0f) return 0f
+        return (rawScore / (rawScore + kSat)).coerceIn(0f, 1f)
+    }
+
+    /** 识别由历史旧版本写入的全量累计摘要块，避免将重复快照召回至 Zone 3 放大开头旧内容。 */
+    fun isCumulativeChunkSourceKind(sourceKind: String?): Boolean {
+        val normalized = sourceKind?.trim()?.uppercase(Locale.ROOT).orEmpty()
+        return normalized.endsWith("_CUMULATIVE")
+    }
+
+    /**
+     * 过滤掉已知的累计快照块，并检测 v2.9.6 存量旧版 `MODEL`/`MODEL_NEUTRAL` 分块是否存在明显的累计重复污染
+     * （例如后段摘要包含了第 1 段超过 55% 的词元），仅放行真正独立的增量分段块进入 M3 远古召回。
+     */
+    fun filterIndependentPlotChunks(chunks: List<ConversationSummaryChunk>): List<ConversationSummaryChunk> {
+        if (chunks.isEmpty()) return emptyList()
+        val ordered = chunks.sortedWith(compareBy<ConversationSummaryChunk> { it.chunkIndex }.thenBy { it.id })
+        val nonCumulative = ordered.filterNot { isCumulativeChunkSourceKind(it.sourceKind) }
+        if (nonCumulative.size < 2) return nonCumulative
+
+        val explicitDeltaKinds = setOf("MODEL_DELTA", "MODEL_NEUTRAL_DELTA", "MANUAL", "LOCAL_FALLBACK")
+        val legacyChunks = nonCumulative.filter { it.sourceKind.trim().uppercase(Locale.ROOT) !in explicitDeltaKinds }
+        if (legacyChunks.size < 2) return nonCumulative
+
+        val firstTokens = tokenizeSet(legacyChunks.first().summaryText)
+        if (firstTokens.size < 6) return nonCumulative
+        var repeatedLegacyCount = 0
+        for (idx in 1 until legacyChunks.size) {
+            val tokens = tokenizeSet(legacyChunks[idx].summaryText)
+            if (tokens.isEmpty()) continue
+            val containedRatio = firstTokens.count { it in tokens }.toFloat() / firstTokens.size.toFloat()
+            if (containedRatio >= 0.55f) repeatedLegacyCount++
+        }
+        // 若超过一半的旧版后续分块仍完整包裹第 1 段内容，判定为旧版累计快照污染，仅保留显式独立块
+        return if (repeatedLegacyCount * 2 >= (legacyChunks.size - 1)) {
+            nonCumulative.filter { it.sourceKind.trim().uppercase(Locale.ROOT) in explicitDeltaKinds }
+        } else {
+            nonCumulative
+        }
+    }
 
     private val GREETING_OR_EPHEMERAL = setOf(
         "你好", "您好", "嗨", "哈喽", "在吗", "在不在", "早安", "晚安", "好的", "好滴",
@@ -273,7 +322,7 @@ object LongTermMemoryEngine {
             }
         }
         if (docFreqs.isEmpty()) return emptyMap()
-        val n = items.size.toFloat()
+        val effectiveN = maxOf(items.size, 8).toDouble()
         val avgDl = (totalLen.toFloat() / items.size).coerceAtLeast(1f)
 
         val scores = HashMap<Int, Float>()
@@ -290,7 +339,7 @@ object LongTermMemoryEngine {
             var sum = 0f
             for ((term, tf) in tfMap) {
                 val df = docFreqs[term] ?: 0
-                val idf = ln(1.0 + ((n - df + 0.5) / (df + 0.5))).toFloat().coerceAtLeast(0.05f)
+                val idf = ln(1.0 + ((effectiveN - df + 0.5) / (df + 0.5))).toFloat().coerceAtLeast(0.05f)
                 val tfFloat = tf.toFloat()
                 val denom = tfFloat + BM25_K1 * (1f - BM25_B + BM25_B * (dl / avgDl))
                 sum += idf * ((tfFloat * (BM25_K1 + 1f)) / denom)
@@ -298,6 +347,17 @@ object LongTermMemoryEngine {
             if (sum > 0f) scores[idx] = sum
         }
         return scores
+    }
+
+    /**
+     * 随语料规模自适应的 BM25 绝对命中下限：
+     * 无论候选池只有 1 条还是 500 条，单次偶然 2 字 bigram 重合都低于 1.15 * singleRareTermIdf，
+     * 而 2 个及以上有效词元或 3+ 字实体词组命中都能稳定通过。
+     */
+    fun bm25HitThreshold(corpusSize: Int, minMatchedTermEquiv: Float = 1.15f): Float {
+        val effectiveN = maxOf(corpusSize, 8).toDouble()
+        val singleRareTermIdf = ln(1.0 + ((effectiveN - 1.0 + 0.5) / 1.5)).toFloat()
+        return (singleRareTermIdf * minMatchedTermEquiv).coerceAtLeast(1.2f)
     }
 
     /**
@@ -316,13 +376,15 @@ object LongTermMemoryEngine {
         val rawBm25 = scoreDocumentsBm25(query, candidates) { mem ->
             if (mem.keywords.isNullOrBlank()) mem.content else "${mem.content} ${mem.keywords}"
         }
-        val maxBm25 = rawBm25.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
+        val vecThreshold = SemanticEmbeddingEngine.adaptiveVectorThreshold(vectorSimilarities.values, baseMin = 0.38f)
+        val lexicalGate = bm25HitThreshold(candidates.size, minMatchedTermEquiv = 0.85f)
 
         val bm25RankedIds = rawBm25.entries
+            .filter { it.value >= lexicalGate }
             .sortedByDescending { it.value }
             .map { candidates[it.key].id }
         val vectorRankedIds = vectorSimilarities.entries
-            .filter { it.value >= 0.25f }
+            .filter { it.value >= vecThreshold }
             .sortedByDescending { it.value }
             .map { it.key }
         val hasVectorSignal = vectorRankedIds.isNotEmpty()
@@ -334,29 +396,34 @@ object LongTermMemoryEngine {
         val maxRrf = rrfScores.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
 
         val baseScored = candidates.mapIndexed { idx, memory ->
-            val bm25Norm = ((rawBm25[idx] ?: 0f) / maxBm25).coerceIn(0f, 1f)
+            val rawScore = rawBm25[idx] ?: 0f
+            val bm25Abs = saturateBm25(rawScore, kSat = 2.0f)
             val vecSim = (vectorSimilarities[memory.id] ?: 0f).coerceIn(0f, 1f)
             val entityHit = queryEntities.any { it.isNotBlank() && memory.content.contains(it, ignoreCase = true) }
             val entityScore = if (entityHit) 1f else 0f
 
-            // 严格相关性门控：无词面、无实体、无向量命中时不得凭新鲜度混入噪音
-            val hasDirectSignal = bm25Norm > 0f || entityHit || vecSim >= 0.28f
+            // 严格绝对相关性门控：无足够词面绝对分、无实体、无达标向量命中时不得混入噪音
+            val hasLexicalSignal = rawScore >= lexicalGate
+            val hasVectorHit = vecSim >= vecThreshold
+            val hasDirectSignal = hasLexicalSignal || entityHit || hasVectorHit
             if (!hasDirectSignal) {
-                ScoredMemory(memory, 0f, bm25Norm, vecSim, false)
+                ScoredMemory(memory, 0f, bm25Abs, vecSim, false)
             } else {
                 val category = EchoMemoryCategory.fromKey(memory.category)
                 val importanceNorm = (memory.importance.coerceIn(1, 5) / 5f)
                 val recencyStability = computeCategoryRecencyAndAccess(memory, category, currentTimeMs)
-                val relevance = if (hasVectorSignal) {
+                val relevance = if (hasVectorSignal && (hasVectorHit || hasLexicalSignal)) {
                     val rrfNorm = ((rrfScores[memory.id] ?: 0f) / maxRrf).coerceIn(0f, 1f)
-                    (0.55f * rrfNorm + 0.25f * bm25Norm + 0.20f * vecSim).coerceIn(0f, 1f)
+                    (0.45f * rrfNorm + 0.30f * bm25Abs + 0.25f * vecSim).coerceIn(0f, 1f)
+                } else if (hasVectorHit) {
+                    vecSim
                 } else {
-                    bm25Norm
+                    bm25Abs
                 }
                 val pinBoost = if (memory.isPinned) 0.12f else 0f
                 val total = (0.55f * relevance + 0.20f * entityScore + 0.15f * importanceNorm + 0.10f * recencyStability + pinBoost)
                     .coerceIn(0f, 1.25f)
-                ScoredMemory(memory, total, bm25Norm, vecSim, entityHit)
+                ScoredMemory(memory, total, bm25Abs, vecSim, entityHit)
             }
         }.toMutableList()
 
@@ -437,9 +504,9 @@ object LongTermMemoryEngine {
     }
 
     /**
-     * 针对痛点 #1（设定与时间线被遗忘）的 Zone 3 近端场景召回：
-     * 从全部已保存的会话设定和时间线节点中，挑出与本轮对话高度相关的前几项，
-     * 作为精简“近端锚点”贴近用户输入放置（完全不破坏 Zone 1 缓存）。
+     * Zone 3 近端场景连续性锚点：
+     * - 采用绝对 BM25 饱和分 + 自适应向量相似度门控，彻底消除“撞中 1 个常见词就被拉成 1.0 强塞进尾注”的误召回；
+     * - 严格拆分【当前生效时空与高相关设定】与【已发生的过往时间线参考（附相对时间跨度，非今日待办）】，防止模型穿越回早期日程。
      */
     fun selectSceneRelevantContinuityAnchors(
         query: String,
@@ -454,67 +521,106 @@ object LongTermMemoryEngine {
     ): String? {
         if (query.isBlank() && currentStoryTime.isNullOrBlank()) return null
 
+        val queryEntities = extractEntities(query)
+        val settingVecThreshold = SemanticEmbeddingEngine.adaptiveVectorThreshold(settingVectorScores.values, baseMin = 0.40f)
+        val settingBm25Gate = bm25HitThreshold(sessionSettings.size, minMatchedTermEquiv = 1.05f)
         val settingBm25 = scoreDocumentsBm25(query, sessionSettings) { "${it.content} ${it.keywords.orEmpty()}" }
-        val maxSettingBm25 = settingBm25.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
         val topSettings = sessionSettings.mapIndexedNotNull { idx, mem ->
-            val bm = (settingBm25[idx] ?: 0f) / maxSettingBm25
+            val rawBm = settingBm25[idx] ?: 0f
+            val bm = saturateBm25(rawBm, kSat = 2.0f)
             val vec = (settingVectorScores[mem.id] ?: 0f).coerceIn(0f, 1f)
-            val entityHit = extractEntities(query).any { mem.content.contains(it, ignoreCase = true) }
-            val pinnedBoost = if (mem.isPinned) 0.15f else 0f
-            val score = if (bm > 0f || vec >= 0.30f || entityHit) {
-                0.55f * bm + 0.30f * vec + (if (entityHit) 0.20f else 0f) + pinnedBoost
-            } else 0f
-            if (score > 0.12f) mem to score else null
-        }.sortedByDescending { it.second }.take(maxSettings).map { it.first }
+            val entityHit = queryEntities.any { mem.content.contains(it, ignoreCase = true) }
+            val hasHit = rawBm >= settingBm25Gate || vec >= settingVecThreshold || entityHit
+            if (!hasHit) return@mapIndexedNotNull null
+            val pinnedBoost = if (mem.isPinned) 0.12f else 0f
+            val score = (0.50f * bm + 0.40f * vec + (if (entityHit) 0.25f else 0f) + pinnedBoost)
+            if (score >= 0.26f) mem to score else null
+        }.sortedWith(compareByDescending<Pair<MemoryItem, Float>> { it.second }.thenByDescending { it.first.updatedAt })
+            .take(maxSettings)
+            .map { it.first }
 
+        val timelineVecThreshold = SemanticEmbeddingEngine.adaptiveVectorThreshold(timelineVectorScores.values, baseMin = 0.42f)
+        val timelineBm25Gate = bm25HitThreshold(timelineNodes.size, minMatchedTermEquiv = 1.15f)
         val nodeBm25 = scoreDocumentsBm25(query, timelineNodes) { "${it.timeTag} ${it.event}" }
-        val maxNodeBm25 = nodeBm25.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
+        val orderedNodes = timelineNodes.sortedWith(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt })
+        val latestNode = orderedNodes.lastOrNull()
         val recalledNodes = timelineNodes.mapIndexedNotNull { idx, node ->
-            val bm = (nodeBm25[idx] ?: 0f) / maxNodeBm25
+            val rawBm = nodeBm25[idx] ?: 0f
+            val bm = saturateBm25(rawBm, kSat = 2.2f)
             val vec = (timelineVectorScores[node.id] ?: 0f).coerceIn(0f, 1f)
-            val score = if (bm > 0f || vec >= 0.30f) 0.65f * bm + 0.35f * vec else 0f
-            if (score > 0.15f) node to score else null
+            val entityHit = queryEntities.any { node.event.contains(it, ignoreCase = true) }
+            val hasHit = rawBm >= timelineBm25Gate || vec >= timelineVecThreshold || entityHit
+            if (!hasHit) return@mapIndexedNotNull null
+            val score = 0.50f * bm + 0.45f * vec + (if (entityHit) 0.20f else 0f)
+            if (score >= 0.28f) node to score else null
         }.sortedByDescending { it.second }.take(maxTimelineNodes).map { it.first }
 
-        val latestNode = timelineNodes.maxWithOrNull(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt })
-        val mergedNodes = (listOfNotNull(latestNode) + recalledNodes)
+        val cleanTime = currentStoryTime?.trim()?.takeIf { it.isNotBlank() && it != "未确定" && it != "未知" }
+        val pastRecalled = recalledNodes
+            .filter { it.id != latestNode?.id }
             .distinctBy { it.id }
             .sortedWith(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt })
 
-        val cleanTime = currentStoryTime?.trim()?.takeIf { it.isNotBlank() && it != "未确定" && it != "未知" }
-        if (cleanTime == null && topSettings.isEmpty() && mergedNodes.isEmpty()) return null
+        if (cleanTime == null && topSettings.isEmpty() && latestNode == null && pastRecalled.isEmpty()) return null
 
-        val lines = mutableListOf<String>()
-        var used = 36
+        val currentLines = mutableListOf<String>()
+        val pastLines = mutableListOf<String>()
+        var used = 56
         cleanTime?.let {
             val line = "- 【当前故事时间锚点】$it"
             used += TokenEstimationHelper.estimateTokenCount(line) + 4
-            lines += line
+            currentLines += line
+        }
+        latestNode?.let { node ->
+            val tag = node.timeTag.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
+            val line = "- 【最近已推进至】$tag${node.event.trim()}"
+            val cost = TokenEstimationHelper.estimateTokenCount(line) + 4
+            if (used + cost <= maxTokens) {
+                currentLines += line
+                used += cost
+            }
         }
         for (setting in topSettings) {
-            val line = "- 【已确认设定】${SmartMemoryExtractor.sanitizeMetaLanguage(setting.content.trim())}"
+            val line = "- 【当前有效设定】${SmartMemoryExtractor.sanitizeMetaLanguage(setting.content.trim())}"
             val cost = TokenEstimationHelper.estimateTokenCount(line) + 4
             if (used + cost > maxTokens) break
-            lines += line
+            currentLines += line
             used += cost
         }
-        for (node in mergedNodes) {
-            val tag = node.timeTag.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
-            val line = "- 【时间线事实】$tag${node.event.trim()}"
+        for (node in pastRecalled) {
+            val tag = node.timeTag.takeIf { it.isNotBlank() }?.let { "[$it]" }.orEmpty()
+            val rel = cleanTime?.let { TimelineMemoryHelper.calculateRelativeTime(node.timeTag, it) }
+            val pastHint = when {
+                !rel.isNullOrBlank() && rel != "今天" -> "（已发生 · $rel）"
+                else -> "（早期已发生，非今日待办）"
+            }
+            val line = "- 【过往时间线背景】${if (tag.isNotBlank()) "$tag " else ""}$pastHint ${node.event.trim()}"
             val cost = TokenEstimationHelper.estimateTokenCount(line) + 4
             if (used + cost > maxTokens) break
-            lines += line
+            pastLines += line
             used += cost
         }
-        if (lines.isEmpty()) return null
-        return "<active_continuity_anchor>\n【本轮高相关已确认设定与时空锚点（请严格呼应并保持一致，不得遗忘或矛盾）】：\n${lines.joinToString("\n")}\n</active_continuity_anchor>"
+        if (currentLines.isEmpty() && pastLines.isEmpty()) return null
+
+        val body = buildString {
+            if (currentLines.isNotEmpty()) {
+                append("【当前生效时空与高相关设定（持续生效；若与近期对话修订冲突，一律以最新明确修订为准）】：\n")
+                append(currentLines.joinToString("\n"))
+            }
+            if (pastLines.isNotEmpty()) {
+                if (isNotEmpty()) append("\n")
+                append("【关联的过往时间线背景（均已结束，仅作背景参考，切勿当作今天待办重复执行）】：\n")
+                append(pastLines.joinToString("\n"))
+            }
+        }
+        return "<active_continuity_anchor>\n$body\n</active_continuity_anchor>"
     }
 
     /**
-     * M3 长篇创作 / 角色扮演剧情记忆块（HypaV3 四分预算范式）：
-     * 1. 星标伏笔块（isPinned）-> Zone 1 静态前缀；
-     * 2. 最近 2~3 段连续剧情块 -> Zone 1 静态前缀；
-     * 3. 远古非置顶块 -> 按本轮场景 BM25（+ 可选 M2 向量 RRF）召回 Top-K -> Zone 3 尾注；
+     * M3 长篇创作 / 角色扮演独立剧情记忆块（HypaV3 四分预算范式）：
+     * 1. 可选【当前最新有效状态头】+ 星标伏笔块（isPinned）-> Zone 1 静态前缀；
+     * 2. 最近 2 段连续独立剧情块 -> Zone 1 静态前缀；
+     * 3. 远古非置顶独立块 -> 严格绝对 BM25 + 自适应向量门控 RRF 召回 Top-K -> Zone 3 尾注（显式声明为已结束过往回忆）；
      * 4. 全部选中的块严格按原始 chunkIndex 升序重排，杜绝时序倒错。
      */
     fun selectPlotChunksForContext(
@@ -524,7 +630,8 @@ object LongTermMemoryEngine {
         recentChunkCount: Int = 2,
         maxDistantRecalled: Int = 3,
         staticTokenBudget: Int = 1800,
-        dynamicTokenBudget: Int = 900
+        dynamicTokenBudget: Int = 900,
+        currentStateHeader: String? = null
     ): PlotChunkContextSplit {
         if (chunks.isEmpty()) {
             return PlotChunkContextSplit(emptyList(), emptyList(), emptyList(), null, null)
@@ -535,9 +642,11 @@ object LongTermMemoryEngine {
         val recent = ordered.filter { it.id !in pinnedIds }.takeLast(recentChunkCount.coerceAtLeast(1))
         val staticIds = (pinned + recent).mapTo(mutableSetOf()) { it.id }
 
-        // 1. 装填 Zone 1 静态剧情主干（星标伏笔优先，再装近期连续剧情，最终严格按 chunkIndex 升序输出）
+        // 1. 装填 Zone 1 静态剧情主干（先保留当前最新有效状态头，再装星标伏笔与近期连续独立块，按 chunkIndex 升序输出）
+        val cleanHeader = currentStateHeader?.trim()?.takeIf { it.isNotBlank() }
+        val headerCost = cleanHeader?.let { TokenEstimationHelper.estimateTokenCount(it) + 16 } ?: 0
         val chosenStatic = mutableListOf<ConversationSummaryChunk>()
-        var staticUsed = 48
+        var staticUsed = 48 + headerCost
         for (chunk in pinned) {
             val cost = TokenEstimationHelper.estimateTokenCount(chunk.summaryText) + 16
             if (staticUsed + cost <= staticTokenBudget || chosenStatic.isEmpty()) {
@@ -554,33 +663,39 @@ object LongTermMemoryEngine {
         }
         val staticSorted = chosenStatic.sortedWith(compareBy<ConversationSummaryChunk> { it.chunkIndex }.thenBy { it.id })
 
-        // 2. 召回 Zone 3 远古伏笔剧情块（不破坏 Zone 1 缓存）
+        // 2. 召回 Zone 3 远古伏笔剧情块（严格绝对相关性门控，杜绝低分巧合或高基线向量误召回）
         val distantPool = ordered.filter { it.id !in staticIds }
         val recalledDistant = if (distantPool.isNotEmpty() && query.isNotBlank() && maxDistantRecalled > 0) {
+            val distantIds = distantPool.mapTo(mutableSetOf()) { it.id }
+            val distantVecs = vectorSimilarities.filterKeys { it in distantIds }
+            val vecThreshold = SemanticEmbeddingEngine.adaptiveVectorThreshold(distantVecs.values, baseMin = 0.42f)
             val bm25 = scoreDocumentsBm25(query, distantPool) {
                 "${it.timeRangeTag.orEmpty()} ${it.summaryText} ${it.keywords.orEmpty()}"
             }
-            val maxBm = bm25.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
-            val bmIds = bm25.entries.sortedByDescending { it.value }.map { distantPool[it.key].id }
-            val vecIds = vectorSimilarities.entries
-                .filter { it.value >= 0.25f && distantPool.any { c -> c.id == it.key } }
+            val chunkBm25Gate = bm25HitThreshold(distantPool.size, minMatchedTermEquiv = 1.15f)
+            val bmIds = bm25.entries.filter { it.value >= chunkBm25Gate }.sortedByDescending { it.value }.map { distantPool[it.key].id }
+            val vecIds = distantVecs.entries
+                .filter { it.value >= vecThreshold }
                 .sortedByDescending { it.value }
                 .map { it.key }
             val rrf = if (vecIds.isNotEmpty()) SemanticEmbeddingEngine.fuseRrf(bmIds, vecIds) else emptyMap()
             val maxRrf = rrf.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
 
             val scored = distantPool.mapIndexedNotNull { idx, chunk ->
-                val bm = (bm25[idx] ?: 0f) / maxBm
-                val vec = (vectorSimilarities[chunk.id] ?: 0f).coerceIn(0f, 1f)
-                if (bm <= 0f && vec < 0.28f) return@mapIndexedNotNull null
+                val rawBm = bm25[idx] ?: 0f
+                val bm = saturateBm25(rawBm, kSat = 2.2f)
+                val vec = (distantVecs[chunk.id] ?: 0f).coerceIn(0f, 1f)
+                val hasLexical = rawBm >= chunkBm25Gate
+                val hasVector = vec >= vecThreshold
+                if (!hasLexical && !hasVector) return@mapIndexedNotNull null
                 val score = if (vecIds.isNotEmpty()) {
-                    0.60f * ((rrf[chunk.id] ?: 0f) / maxRrf) + 0.25f * bm + 0.15f * vec
+                    0.45f * ((rrf[chunk.id] ?: 0f) / maxRrf) + 0.30f * bm + 0.25f * vec
                 } else bm
-                chunk to score
+                if (score >= 0.32f) chunk to score else null
             }.sortedByDescending { it.second }
 
             val picked = mutableListOf<ConversationSummaryChunk>()
-            var dynUsed = 48
+            var dynUsed = 56
             for ((chunk, _) in scored) {
                 if (picked.size >= maxDistantRecalled) break
                 val cost = TokenEstimationHelper.estimateTokenCount(chunk.summaryText) + 16
@@ -594,12 +709,13 @@ object LongTermMemoryEngine {
             emptyList()
         }
 
-        val staticBlock = staticSorted.takeIf { it.isNotEmpty() }?.joinToString("\n\n") { chunk ->
+        val chunksText = staticSorted.takeIf { it.isNotEmpty() }?.joinToString("\n\n") { chunk ->
             formatChunkEntry(chunk)
         }
+        val staticBlock = listOfNotNull(cleanHeader, chunksText).joinToString("\n\n").ifBlank { null }
         val dynamicBlock = recalledDistant.takeIf { it.isNotEmpty() }?.let { list ->
-            val body = list.joinToString("\n\n") { formatChunkEntry(it) }
-            "<recalled_plot_chunks>\n【本轮关联的早期分段剧情回忆（按发生顺序排列）】：\n$body\n</recalled_plot_chunks>"
+            val body = list.joinToString("\n\n") { formatChunkEntry(it, isDistantRecall = true) }
+            "<recalled_plot_chunks>\n【本轮关联的早期已结束历史片段回忆（按发生顺序排列；均为过往背景，非当前时间或今日待办；若称呼/状态与当前最新状态或近期对话冲突，一律以最新状态为准）】：\n$body\n</recalled_plot_chunks>"
         }
 
         return PlotChunkContextSplit(
@@ -611,11 +727,31 @@ object LongTermMemoryEngine {
         )
     }
 
-    private fun formatChunkEntry(chunk: ConversationSummaryChunk): String {
+    private fun formatChunkEntry(chunk: ConversationSummaryChunk, isDistantRecall: Boolean = false): String {
         val star = if (chunk.isPinned) "★ " else ""
         val time = chunk.timeRangeTag?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
         val fallbackTag = if (chunk.sourceKind == "LOCAL_FALLBACK") " · 本地安全摘录" else ""
-        return "【第 ${chunk.chunkIndex + 1} 段$time$fallbackTag】${star}${chunk.summaryText.trim()}"
+        val prefix = if (isDistantRecall) "早期第 ${chunk.chunkIndex + 1} 段（已结束历史）" else "第 ${chunk.chunkIndex + 1} 段"
+        return "【$prefix$time$fallbackTag】${star}${chunk.summaryText.trim()}"
+    }
+
+    /** 从滚动摘要中提取【当前最新有效状态】块，供 M3 分段模式置于 Zone 1 顶部防止最新称呼/状态丢失。 */
+    fun extractCurrentStateHeader(rollingSummary: String?): String? {
+        if (rollingSummary.isNullOrBlank()) return null
+        val lines = rollingSummary.lines()
+        val startIdx = lines.indexOfFirst { line ->
+            val t = line.trim()
+            t.contains("当前最新有效状态") || t.contains("当前状态与未决")
+        }
+        if (startIdx < 0) return null
+        val collected = mutableListOf(lines[startIdx].trim())
+        for (i in (startIdx + 1) until lines.size) {
+            val t = lines[i].trim()
+            if (t.startsWith("【") && t.contains("】") && i > startIdx + 1) break
+            if (t.isNotBlank()) collected += t
+            if (collected.size >= 10) break
+        }
+        return collected.takeIf { it.size > 1 }?.joinToString("\n")
     }
 
     /**
@@ -639,11 +775,11 @@ object LongTermMemoryEngine {
             【已有相似全局记忆（供语义去重/合并/冲突仲裁，严禁编造不存在的 id）】
             $existingBlock
 
-            【输出格式（请严格只输出一个 JSON 对象）】
+            【输出格式（请严格只输出一个 JSON 对象，禁止输出任何 JSON 之外的解释或纯文本）】
             - 若无值得长期记住的新信息，或已被已有记忆完整覆盖：输出 {"action":"SKIP"}
             - 若为全新长期记忆：{"action":"ADD","category":"IDENTITY|VOICE|INSTRUCTION|PREFERENCE|PROJECT|FACT","importance":1到5,"content":"30~80字完整清晰陈述","relatedIds":[关联的既有记忆id或空数组]}
             - 若是对某条已有记忆的补充细化（不矛盾）：{"action":"MERGE","targetMemoryId":已有id,"category":"...","importance":1到5,"content":"融合旧内容与新细节的完整陈述","reason":"补充原因"}
-            - 若与某条已有记忆事实冲突/更替（如搬家、改称呼、换主力技术栈）：{"action":"CONFLICT","targetMemoryId":被取代的旧id,"category":"...","importance":1到5,"content":"最新完整陈述","reason":"变更原因"}
+            - 若与某条已有记忆存在事实冲突、状态更替或称呼变更（例如搬家、改称呼/昵称、关系变动、换主力技术栈、撤销旧习惯）：必须输出 {"action":"CONFLICT","targetMemoryId":被取代的旧id,"category":"...","importance":1到5,"content":"最新完整陈述（明确替代旧值）","reason":"变更原因"}，严禁在已有旧记录时用 ADD 新增一条造成新旧冲突并存！
         """.trimIndent()
     }
 

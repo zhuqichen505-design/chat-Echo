@@ -43,7 +43,7 @@ class V1924FeaturesTest {
         val tempSettings = TempChatSettings()
         assertEquals(4096, tempSettings.maxTokens)
         assertTrue(tempSettings.enableThinking)
-        assertFalse(tempSettings.enableSessionMemory)
+        assertTrue(tempSettings.enableSessionMemory)
 
         // ChatUiState defaults
         val uiState = ChatUiState()

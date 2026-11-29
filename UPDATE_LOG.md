@@ -1,5 +1,30 @@
 # 维护记录
 
+## 2026-11-29 · 发布 Echo 2.9.7（长对话记忆/时间线防混淆修复、M3/向量检索正向化、硬编码清理与设定/时间线检索工作台）
+
+版本由 2.9.6/241 递增至 2.9.7/242（仅更新 `app/build.gradle.kts`）；Room 保持 **v38（22 个实体）**不变，无 schema 与备份格式变更。
+
+改动：
+1. **长对话记忆冲突仲裁与防时间线混淆（普通对话 + 创作/角色扮演双链路）**：
+   - `PersonalizationManager` 新增 `DEFAULT_STRUCTURED_MEMORY_ROLE_PROMPT`，将 JSON 仲裁角色提示与旧版纯文本记忆提示解耦，避免 `IGNORE` 指令干扰 SmartAdd JSON 输出；`AiRepository` / `SmartMemoryExtractor` 统一走 `ADD / MERGE / CONFLICT / SKIP` 软归档演化链，不再让新旧称呼并存。
+   - `SessionSettingReconciler` 扩展单轮会话设定增量冲突覆盖仲裁（`ADD / UPDATE / NOOP`）与原文依据校核，`ChatPendingReviewPanels` 与 `TimelineReconcileDialog` 清晰展示「原设定 → 新设定」替换对照。
+   - `ChatContextAssemblyHelper`、`RoleplayRepository`、`TimelineMemoryHelper` 与 `AiRepository` 为早期时间线节点与历史召回块统一加注相对时间差与「已发生 · 非今日待办 / 冲突以最新状态为准」强时间边界，避免早期开场情节或过往日程被当成当日待办重复触发。
+2. **M3 独立增量剧情分块与 M2 全对象低噪向量检索**：
+   - `AiRepository.ensureRollingSummary` 在上下文窗口 `>= 8,000` 时采用 `<segment_time>/<segment_summary>/<rolling_summary>` 双段输出，使 `ConversationSummaryChunk` 仅持久化本批次独立事件与真实时段；自动识别旧版累计快照分块并暂停召回（界面提示点「从头重建」一键升级），消除反复复读开场对话的问题。
+   - `SemanticEmbeddingEngine` 引入绝对相似度门槛（`>= 0.32`）、Top-1 自适应带宽（`>= max(0.32, best - 0.14)`）与语义门槛；`AiRepository` 将向量建索与混合检索扩展至 `memory`、`session_memory`、`timeline`、`chunk` 四类对象，修复时间线原始 SQL 列名（`eventContent`）映射缺陷，并在 `SettingsPromptsMemoryTab` 展示四类计数与最近嵌入异常诊断。
+   - `LongTermMemoryEngine` 优化小语料 BM25 IDF 平滑（`effectiveN = maxOf(items.size, 8)`）与规模自适应命中阈值，并补充中文高频虚词/口语停用词表降低无意义 2-gram 噪声。
+3. **全仓硬编码审查与清理**：
+   - 删除 `AiRepository.isHighPriorityDirective` 与 `LongTermMemoryEngine.inferCategory` 中对 `"老板"` 等普通职业/称谓词的脆弱硬编码，杜绝普通剧情词误升为 Zone 1 常驻指令或强制 `INSTRUCTION`；`TimelineMemoryHelper.estimateTimeSpanJumpDays` 标记 `@Deprecated` 仅保留历史测试兼容；保留结构化协议字段、安全预算阈值及合法称呼声明正则。
+4. **长对话时间线与设定全屏浏览及快速检索工作台**：
+   - 新增 `MemoryTimelineBrowseHelper.kt` 与 `MemoryTimelineBrowseComponents.kt`，重构 `ChatMemorySection.kt`、`ChatTimelineSection.kt`、`TimelineReconcileDialog.kt` 与 `ChatContextComponents.kt`（并改用 `androidx.core.graphics.toColorInt` 保持 Lint 零新增警告）。
+   - 支持空格分隔多词 AND 搜索、`#序号` 定位、命中关键词高亮、分类/置顶/阶段胶囊筛选、时间正序/最新倒序切换、长文折叠展开、阶段直达条、全屏工作台切换及右侧可拖动滑块与顶部/底部快跳。
+5. **回归测试**：
+   - 新增 `MemoryTimelinePrecisionAndHardcodingRegressionTest.kt`（8 项端到端回归测试覆盖旧称呼覆盖、M3 双段独立分块、旧累计分块屏蔽、向量全对象与列名映射、相似度降噪、`"老板"` 硬编码移除及设定/时间线检索定位），同步适配 7 个既有测试套件（总测试 98 → 99 套件、1,177 → 1,185 项）。
+
+验证：冻结验收 `20261129-171738-320` 脚本 / Gradle 退出 0，395.339 秒；99 套件 / 1,185 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，6 分 33 秒；排他复制为本机发布目录 `Echo-v2.9.7.apk`（251 → 252 文件、250 → 251 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.7.apk` 45,786,335 字节，SHA-256 `b7dd344075d187153570e087adee4db380b8bef920478b8d0fa70fe11f3d5313`；`com.aiassistant`、2.9.7/242、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.6 一致；DEX 7,816,528 字节（+115,112 字节），字符串 33,689 条（唯一 33,683 条，较 2.9.6 +401 / -115），新增 176 条可读中文经人工逐条核验均为本版记忆/向量/分块/工作台文案与版本号，隐私扫描新增命中 0。未连接真机，真机覆盖升级、真实模型/Embedding 网关与长列表工作台手感待人工验收。
+
 ## 2026-11-27 · 发布 Echo 2.9.6（M1/M2/M3 长期记忆重构、设定近端防遗忘锚点与分批容错/超额压缩）
 
 版本由 2.9.5/240 递增至 2.9.6/241（仅更新 `app/build.gradle.kts`）；Room 由 v37（20 实体）显式升级至 **v38（22 实体）**，经 `MIGRATION_37_38` 保留全部历史数据并导出 `app/schemas/com.aiassistant.data.local.AppDatabase/38.json`。

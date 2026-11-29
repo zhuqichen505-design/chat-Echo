@@ -413,13 +413,23 @@ class RoleplayRepository(
         }
 
         // 5. 长期事实不参与时间推断；正式时间线与会话记忆在聊天请求链中由 AiRepository 统一注入，避免重复。
-        val pinnedFacts = roleplayMemoryDao.getPinnedFacts(sessionId).map { it.content }
-        val sessionMemories = if (includeSessionMemories) {
-            memoryDao?.getAllActiveConversationMemories(session.conversationId)
-                ?.map { it.content } ?: emptyList()
+        val activeConversationMemoryContents = memoryDao?.getAllActiveConversationMemories(session.conversationId)
+            ?.map { it.content.trim() }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val rawPinnedFacts = roleplayMemoryDao.getPinnedFacts(sessionId).map { it.content.trim() }.filter { it.isNotBlank() }
+        // 当聊天主链路已由 AiRepository 注入权威 memory_items（includeSessionMemories == false）时，
+        // 仅保留原生 roleplay_memories 独有事实，过滤掉与会话设定重复的镜像条目，避免旧镜像重复或冲突注入。
+        val pinnedFacts = if (!includeSessionMemories && activeConversationMemoryContents.isNotEmpty()) {
+            rawPinnedFacts.filter { fact ->
+                activeConversationMemoryContents.none { active ->
+                    com.aiassistant.utils.SessionSettingReconciler.sameFact(fact, active)
+                }
+            }
         } else {
-            emptyList()
+            rawPinnedFacts
         }
+        val sessionMemories = if (includeSessionMemories) activeConversationMemoryContents else emptyList()
 
         val allRoleplayMemories = (pinnedFacts + sessionMemories).map { it.trim() }.filter { it.isNotBlank() }.distinct()
         fun isLegacyTimeAnchor(content: String): Boolean = content.startsWith("【当前故事时间】：") || content.startsWith("当前故事时间：")
@@ -434,7 +444,8 @@ class RoleplayRepository(
             parts.add("【兼容旧版剧情记录】\n以下原文是旧版保存的历史证据，按原有标签理解。旧时间标签不覆盖独立时间线中的当前锚点，不据此推算当前早晚或虚构经过的天数。\n" +
                 legacyTimeline.joinToString("\n") { "- $it" })
         }
-        val conversationStoryTime = conversationDao?.getConversationById(session.conversationId)
+        val conversationRecord = conversationDao?.getConversationById(session.conversationId)
+        val conversationStoryTime = conversationRecord
             ?.currentStoryTime?.takeIf { it.isNotBlank() && it != "未确定" }
         if (includeTimelineContext) {
             // 独立调用仍兼容当前自然时间；普通聊天传 false，由 AiRepository 注入唯一时间线。
@@ -468,8 +479,9 @@ class RoleplayRepository(
             }
         }
 
-        // 6. 当前剧情摘要
-        if (session.currentPlotSummary.isNotBlank()) {
+        // 6. 当前剧情摘要（当会话已拥有更新的滚动压缩摘要 rollingSummary 时，不再重复注入可能过时的静态 currentPlotSummary，防止新旧时间线打架）
+        val hasNewerRollingSummary = !conversationRecord?.rollingSummary.isNullOrBlank()
+        if (session.currentPlotSummary.isNotBlank() && !hasNewerRollingSummary) {
             parts.add("【当前剧情摘要】\n${session.currentPlotSummary}")
         }
 

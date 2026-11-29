@@ -49,6 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aiassistant.utils.TimelineMemoryHelper
+import com.aiassistant.utils.MemoryTimelineBrowseHelper
+import com.aiassistant.ui.components.EchoDialogSize
 import com.aiassistant.utils.TimelineReconcileResult
 import com.aiassistant.utils.TimelineEventItem
 import com.aiassistant.utils.TimelineCategory
@@ -291,10 +293,16 @@ fun ChatSettingsSessionMemorySection(
     onExpandedChange: (Boolean) -> Unit = {}
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    var showWorkbenchDialog by remember { mutableStateOf(false) }
     var memoryToEdit by remember { mutableStateOf<MemoryItem?>(null) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var addMemoryText by remember { mutableStateOf("") }
     var editMemoryText by remember { mutableStateOf("") }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var statusFilter by remember { mutableStateOf(MemoryTimelineBrowseHelper.MemoryStatusFilter.ALL) }
+    var sortOrder by remember { mutableStateOf(MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) }
 
     val glass = echoGlassPalette()
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -307,6 +315,21 @@ fun ChatSettingsSessionMemorySection(
             !TimelineMemoryHelper.isExplicitTimelineEvent(it.content)
         }
     }
+    val categoryStats = remember(displayMemories) {
+        MemoryTimelineBrowseHelper.extractDistinctSettingCategories(displayMemories)
+    }
+    val filteredMemories = remember(displayMemories, searchQuery, selectedCategory, statusFilter, sortOrder) {
+        MemoryTimelineBrowseHelper.filterAndSortSessionMemories(
+            items = displayMemories,
+            query = searchQuery,
+            categoryFilter = selectedCategory,
+            statusFilter = statusFilter,
+            sortOrder = sortOrder
+        )
+    }
+    val activeCount = remember(displayMemories) { displayMemories.count { it.isEnabled } }
+    val pinnedCount = remember(displayMemories) { displayMemories.count { it.isPinned } }
+    val inlinePreviewLimit = 6
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -333,8 +356,16 @@ fun ChatSettingsSessionMemorySection(
                     Icon(Icons.Default.Psychology, contentDescription = null, tint = primaryColor, modifier = Modifier.size(20.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("会话设定与规则", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = contentColor)
-                        Text("${displayMemories.size} 条 · ${if (enableSessionMemory) "发送时附带" else "已停用"}",
-                            style = MaterialTheme.typography.labelSmall, color = secondaryColor)
+                        Text(
+                            buildString {
+                                append("${displayMemories.size} 条（已启用 $activeCount")
+                                if (pinnedCount > 0) append(" · 置顶 $pinnedCount")
+                                append("）· ${if (enableSessionMemory) "发送时附带" else "已停用"}")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryColor,
+                            maxLines = 2
+                        )
                     }
                     Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (isExpanded) "收起会话设定" else "展开会话设定", tint = primaryColor)
@@ -343,24 +374,23 @@ fun ChatSettingsSessionMemorySection(
             }
 
             if (isExpanded) {
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (enableSessionMemory) "已生效：发送消息时将附带上述规则约束" else "已停用：发送消息时不附带设定",
+                    text = if (enableSessionMemory) "已生效：发送消息时附带设定，支持星标置顶与全文检索" else "已停用：发送消息时不附带设定",
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryColor,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                     maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     TextButton(
                         onClick = {
@@ -372,12 +402,20 @@ fun ChatSettingsSessionMemorySection(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(2.dp))
-                        Text("添加设定", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        Text("添加", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                     if (displayMemories.isNotEmpty()) {
                         TextButton(
+                            onClick = { showWorkbenchDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("全屏管理", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
+                        TextButton(
                             onClick = { showClearConfirmDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                             enabled = enableSessionMemory,
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
@@ -417,91 +455,177 @@ fun ChatSettingsSessionMemorySection(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ 添加第一条专属设定", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            Text("添加第一条专属设定", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }
                 }
             } else {
-                Text("设定清单 · ${displayMemories.size}",
-                    style = MaterialTheme.typography.labelMedium, color = secondaryColor)
+                // 搜索框 + 排序切换
+                EchoCompactSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "搜索设定关键词、分类或 #序号（空格分隔多词）",
+                    contentColor = contentColor,
+                    secondaryColor = secondaryColor,
+                    matchBadge = if (searchQuery.isNotBlank() || selectedCategory != null || statusFilter != MemoryTimelineBrowseHelper.MemoryStatusFilter.ALL) {
+                        "${filteredMemories.size}/${displayMemories.size}"
+                    } else null
+                )
 
-                AnimatedVisibility(
-                    visible = isExpanded,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                // 快速过滤条（排序 + 状态 + 动态分类）
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        displayMemories.forEach { memory ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enableSessionMemory) 0.45f else 0.22f),
-                                border = BorderStroke(1.dp, glass.outline.copy(alpha = if (enableSessionMemory) 0.5f else 0.25f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = memory.content,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (memory.isEnabled && enableSessionMemory) contentColor else secondaryColor,
-                                        modifier = Modifier.weight(1f)
-                                    )
-
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        modifier = Modifier.padding(start = 2.dp)
-                                    ) {
-                                        EchoSwitch(
-                                            checked = memory.isEnabled && enableSessionMemory,
-                                            onCheckedChange = { onToggleMemory(memory.id, it) },
-                                            enabled = enableSessionMemory
-                                        )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            IconButton(
-                                                onClick = {
-                                                    memoryToEdit = memory
-                                                    editMemoryText = memory.content
-                                                },
-                                                enabled = enableSessionMemory,
-                                                modifier = Modifier.size(28.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.Edit,
-                                                    contentDescription = "编辑",
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = secondaryColor
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { onDeleteMemory(memory.id) },
-                                                modifier = Modifier.size(28.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.DeleteOutline,
-                                                    contentDescription = "删除",
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
-                                                )
-                                            }
-                                        }
-                                    }
+                    item(key = "sort_toggle") {
+                        FilterChip(
+                            selected = sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST,
+                            onClick = {
+                                sortOrder = if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST
+                                } else {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST
                                 }
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            label = { Text(sortOrder.label, style = MaterialTheme.typography.labelSmall) },
+                            colors = echoFilterChipColors(),
+                            border = echoFilterChipBorder(sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST),
+                            elevation = echoFilterChipElevation()
+                        )
+                    }
+                    if (pinnedCount > 0) {
+                        val sel = statusFilter == MemoryTimelineBrowseHelper.MemoryStatusFilter.PINNED
+                        item(key = "status_pinned") {
+                            FilterChip(
+                                selected = sel,
+                                onClick = {
+                                    statusFilter = if (sel) MemoryTimelineBrowseHelper.MemoryStatusFilter.ALL
+                                    else MemoryTimelineBrowseHelper.MemoryStatusFilter.PINNED
+                                },
+                                label = { Text("已置顶 ($pinnedCount)", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                    }
+                    if (categoryStats.size > 1) {
+                        items(categoryStats, key = { "cat_${it.first}" }) { (catName, count) ->
+                            val sel = selectedCategory == catName
+                            FilterChip(
+                                selected = sel,
+                                onClick = { selectedCategory = if (sel) null else catName },
+                                label = { Text("$catName ($count)", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                    }
+                }
+
+                if (filteredMemories.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
+                        border = BorderStroke(1.dp, glass.outline.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("未找到匹配的设定条目", style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+                            TextButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    selectedCategory = null
+                                    statusFilter = MemoryTimelineBrowseHelper.MemoryStatusFilter.ALL
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("重置筛选", style = MaterialTheme.typography.labelSmall)
                             }
+                        }
+                    }
+                } else {
+                    val previewItems = filteredMemories.take(inlinePreviewLimit)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        previewItems.forEachIndexed { idx, memory ->
+                            SessionMemoryCardItem(
+                                indexNumber = idx + 1,
+                                memory = memory,
+                                searchQuery = searchQuery,
+                                enableSessionMemory = enableSessionMemory,
+                                contentColor = contentColor,
+                                secondaryColor = secondaryColor,
+                                onTogglePin = {
+                                    onUpdateMemory(memory.copy(isPinned = !memory.isPinned, updatedAt = System.currentTimeMillis()))
+                                },
+                                onToggleEnabled = { onToggleMemory(memory.id, it) },
+                                onEdit = {
+                                    memoryToEdit = memory
+                                    editMemoryText = memory.content
+                                },
+                                onDelete = { onDeleteMemory(memory.id) }
+                            )
+                        }
+                    }
+
+                    if (filteredMemories.size > inlinePreviewLimit) {
+                        OutlinedButton(
+                            onClick = { showWorkbenchDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.45f))
+                        ) {
+                            Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "展开全屏设定工作台（查看全部 ${filteredMemories.size} 条 · 支持快速检索定位）",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
             }
             }
         }
+    }
+
+    // 全屏虚拟化会话设定工作台（数百条设定依然丝滑检索与定位）
+    if (showWorkbenchDialog) {
+        SessionMemoryWorkbenchDialog(
+            memories = displayMemories,
+            enableSessionMemory = enableSessionMemory,
+            contentColor = contentColor,
+            secondaryColor = secondaryColor,
+            hazeState = hazeState,
+            initialQuery = searchQuery,
+            initialCategory = selectedCategory,
+            initialStatus = statusFilter,
+            initialSort = sortOrder,
+            onDismiss = { showWorkbenchDialog = false },
+            onAddRequest = {
+                addMemoryText = ""
+                showAddDialog = true
+            },
+            onTogglePin = { mem ->
+                onUpdateMemory(mem.copy(isPinned = !mem.isPinned, updatedAt = System.currentTimeMillis()))
+            },
+            onToggleEnabled = onToggleMemory,
+            onEdit = { mem ->
+                memoryToEdit = mem
+                editMemoryText = mem.content
+            },
+            onDelete = onDeleteMemory
+        )
     }
 
     // 添加设定弹窗
@@ -635,6 +759,395 @@ fun ChatSettingsSessionMemorySection(
             }
         )
     }
+}
+
+@Composable
+private fun SessionMemoryCardItem(
+    indexNumber: Int,
+    memory: MemoryItem,
+    searchQuery: String,
+    enableSessionMemory: Boolean,
+    contentColor: Color,
+    secondaryColor: Color,
+    onTogglePin: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val glass = echoGlassPalette()
+    val primary = MaterialTheme.colorScheme.primary
+    val parsed = remember(memory.content, memory.category) {
+        MemoryTimelineBrowseHelper.parseSettingDisplay(memory.content, memory.category)
+    }
+    var expandedBody by remember(memory.id) { mutableStateOf(false) }
+    val isActive = memory.isEnabled && enableSessionMemory
+    val highlightedBody = rememberHighlightedText(parsed.body, searchQuery)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { expandedBody = !expandedBody },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isActive) 0.46f else 0.22f),
+        border = BorderStroke(
+            width = if (memory.isPinned) 1.2.dp else 1.dp,
+            color = if (memory.isPinned) primary.copy(alpha = 0.48f) else glass.outline.copy(alpha = if (isActive) 0.52f else 0.25f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = primary.copy(alpha = if (memory.isPinned) 0.22f else 0.12f)
+                ) {
+                    Text(
+                        text = "#$indexNumber",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                ) {
+                    Text(
+                        text = parsed.categoryLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                if (!memory.isEnabled) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                    ) {
+                        Text(
+                            text = "已停用",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(
+                    onClick = onTogglePin,
+                    enabled = enableSessionMemory,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = if (memory.isPinned) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = if (memory.isPinned) "取消置顶" else "置顶核心设定",
+                        modifier = Modifier.size(16.dp),
+                        tint = if (memory.isPinned) primary else secondaryColor
+                    )
+                }
+                IconButton(
+                    onClick = onEdit,
+                    enabled = enableSessionMemory,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "编辑",
+                        modifier = Modifier.size(14.dp),
+                        tint = secondaryColor
+                    )
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = "删除",
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.82f)
+                    )
+                }
+                EchoSwitch(
+                    checked = isActive,
+                    onCheckedChange = onToggleEnabled,
+                    enabled = enableSessionMemory
+                )
+            }
+
+            Text(
+                text = highlightedBody,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                color = if (isActive) contentColor else secondaryColor,
+                maxLines = if (expandedBody) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (parsed.body.length > 96) {
+                Text(
+                    text = if (expandedBody) "点击收起" else "点击展开全文",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = primary.copy(alpha = 0.85f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionMemoryWorkbenchDialog(
+    memories: List<MemoryItem>,
+    enableSessionMemory: Boolean,
+    contentColor: Color,
+    secondaryColor: Color,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+    initialQuery: String,
+    initialCategory: String?,
+    initialStatus: MemoryTimelineBrowseHelper.MemoryStatusFilter,
+    initialSort: MemoryTimelineBrowseHelper.BrowseSortOrder,
+    onDismiss: () -> Unit,
+    onAddRequest: () -> Unit,
+    onTogglePin: (MemoryItem) -> Unit,
+    onToggleEnabled: (Long, Boolean) -> Unit,
+    onEdit: (MemoryItem) -> Unit,
+    onDelete: (Long) -> Unit
+) {
+    var query by remember { mutableStateOf(initialQuery) }
+    var category by remember { mutableStateOf(initialCategory) }
+    var status by remember { mutableStateOf(initialStatus) }
+    var sortOrder by remember { mutableStateOf(initialSort) }
+
+    val categoryStats = remember(memories) {
+        MemoryTimelineBrowseHelper.extractDistinctSettingCategories(memories)
+    }
+    val filtered = remember(memories, query, category, status, sortOrder) {
+        MemoryTimelineBrowseHelper.filterAndSortSessionMemories(
+            items = memories,
+            query = query,
+            categoryFilter = category,
+            statusFilter = status,
+            sortOrder = sortOrder
+        )
+    }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val controlsVisible = rememberLazyListControlsVisible(listState)
+    val primary = MaterialTheme.colorScheme.primary
+
+    EchoGlassDialog(
+        hazeState = hazeState,
+        onDismissRequest = onDismiss,
+        size = EchoDialogSize.Expanded,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "会话设定与规则工作台",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "匹配 ${filtered.size} / 共 ${memories.size} 条 · 已启用 ${memories.count { it.isEnabled }} · 已置顶 ${memories.count { it.isPinned }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = secondaryColor
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onAddRequest,
+                    enabled = enableSessionMemory,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("新增", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 320.dp, max = 560.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EchoCompactSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "搜索设定内容、分类、关键词或 #序号...",
+                    contentColor = contentColor,
+                    secondaryColor = secondaryColor,
+                    matchBadge = "${filtered.size}/${memories.size}"
+                )
+
+                // 状态筛选 + 排序 + 快捷跳转顶部/底部
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(MemoryTimelineBrowseHelper.MemoryStatusFilter.entries) { filter ->
+                        val sel = status == filter
+                        FilterChip(
+                            selected = sel,
+                            onClick = { status = filter },
+                            label = { Text(filter.label, style = MaterialTheme.typography.labelSmall) },
+                            colors = echoFilterChipColors(),
+                            border = echoFilterChipBorder(sel),
+                            elevation = echoFilterChipElevation()
+                        )
+                    }
+                    item(key = "wb_sort") {
+                        FilterChip(
+                            selected = sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST,
+                            onClick = {
+                                sortOrder = if (sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST) {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST
+                                } else {
+                                    MemoryTimelineBrowseHelper.BrowseSortOrder.NEWEST_FIRST
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            label = { Text(sortOrder.label, style = MaterialTheme.typography.labelSmall) },
+                            colors = echoFilterChipColors(),
+                            border = echoFilterChipBorder(sortOrder == MemoryTimelineBrowseHelper.BrowseSortOrder.OLDEST_FIRST),
+                            elevation = echoFilterChipElevation()
+                        )
+                    }
+                }
+
+                // 分类筛选胶囊行
+                if (categoryStats.size > 1) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item(key = "cat_all") {
+                            val sel = category == null
+                            FilterChip(
+                                selected = sel,
+                                onClick = { category = null },
+                                label = { Text("全部分类", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                        items(categoryStats, key = { "wb_cat_${it.first}" }) { (catName, count) ->
+                            val sel = category == catName
+                            FilterChip(
+                                selected = sel,
+                                onClick = { category = if (sel) null else catName },
+                                label = { Text("$catName ($count)", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                    }
+                }
+
+                if (filtered.size > 8) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "右侧可拖动滚动条快速浏览",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryColor
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("跳至顶部", style = MaterialTheme.typography.labelSmall, color = primary)
+                            }
+                            TextButton(
+                                onClick = { scope.launch { listState.animateScrollToItem((filtered.lastIndex).coerceAtLeast(0)) } },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("跳至底部", style = MaterialTheme.typography.labelSmall, color = primary)
+                            }
+                        }
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("没有符合当前筛选条件的设定", style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+                            OutlinedButton(onClick = {
+                                query = ""
+                                category = null
+                                status = MemoryTimelineBrowseHelper.MemoryStatusFilter.ALL
+                            }) {
+                                Text("清空筛选条件", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(end = 10.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            itemsIndexed(filtered, key = { _, item -> item.id }) { idx, memory ->
+                                SessionMemoryCardItem(
+                                    indexNumber = idx + 1,
+                                    memory = memory,
+                                    searchQuery = query,
+                                    enableSessionMemory = enableSessionMemory,
+                                    contentColor = contentColor,
+                                    secondaryColor = secondaryColor,
+                                    onTogglePin = { onTogglePin(memory) },
+                                    onToggleEnabled = { onToggleEnabled(memory.id, it) },
+                                    onEdit = { onEdit(memory) },
+                                    onDelete = { onDelete(memory.id) }
+                                )
+                            }
+                        }
+                        TransientLazyListScrollbar(
+                            listState = listState,
+                            visible = controlsVisible.value,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
+                    }
+                }
+            }
+        },
+        buttons = {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Button(onClick = onDismiss) { Text("完成") }
+            }
+        }
+    )
 }
 
 @Composable

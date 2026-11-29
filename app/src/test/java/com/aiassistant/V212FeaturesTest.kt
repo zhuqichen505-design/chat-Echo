@@ -118,10 +118,11 @@ class V212FeaturesTest {
     // 4. 辅助模型提炼提示词模板与降级机制测试
     @Test
     fun testAuxiliaryMemoryPromptTemplateAndFallback() {
-        // 默认提示词模板存在且具有指导规范
+        // 默认提示词模板存在且与 JSON 仲裁协议一致（移除旧版冲突的 IGNORE 纯文本指令）
         val defaultPrompt = PersonalizationManager.DEFAULT_AUXILIARY_MEMORY_PROMPT
-        assertTrue(defaultPrompt.contains("IGNORE"))
         assertTrue(defaultPrompt.contains("提炼"))
+        assertFalse("默认提示词不再包含与 JSON 协议冲突的 IGNORE 指令", defaultPrompt.contains("IGNORE"))
+        assertTrue(PersonalizationManager.DEFAULT_STRUCTURED_MEMORY_ROLE_PROMPT.contains("JSON"))
 
         // 验证当辅助模型不可用或无法解析时，本地纯规则提取兜底能正常稳定工作
         val userInputFact = "注意：主角林渊拥有操控雷电的超凡异能"

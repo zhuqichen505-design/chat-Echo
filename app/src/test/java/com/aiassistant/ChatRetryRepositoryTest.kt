@@ -1725,6 +1725,10 @@ class ChatRetryRepositoryTest {
                 }.use { endpoint -> Fixture().use { f ->
                     f.enableViewModel()
                     val (_, id) = f.config(endpoint.url)
+                    // 聚焦压缩策略切换验证：显式关闭本会话自动时间线/设定提取，避免回复完成后后台自动提取干扰请求计数断言
+                    f.db.conversationDao().updateConversation(
+                        f.db.conversationDao().getConversationById(id)!!.copy(enableSessionMemory = false)
+                    )
                     val vm = ChatViewModel(id)
                     try {
                         withTimeout(5000) { while (vm.contextUsage.value.usage == null || vm.currentModelOption.value == null) delay(10) }

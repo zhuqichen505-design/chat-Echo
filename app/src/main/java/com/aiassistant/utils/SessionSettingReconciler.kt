@@ -17,7 +17,7 @@ object SessionSettingReconciler {
         atemporalSettings 中每项使用 action、targetMemoryId、category、content、evidence、changeReason：
         - ADD：真正的新设定，targetMemoryId 为 null，content 为完整设定。
         - SUPPLEMENT：同一主体/属性的互补信息，targetMemoryId 必须引用上表真实 ID，content 只写尚未保存的新增信息，应用会保留全部旧内容。
-        - REVISE：正文明确纠正旧设定时才用，必须引用真实 ID，content 为修订后的完整设定，changeReason 说明明确纠正的依据；交给用户单独确认。
+        - REVISE：正文明确纠正或更新旧设定时（例如更改称呼、关系变动、地点迁徙、规则改口等）必须使用 REVISE 并引用真实 ID，content 为修订后的完整设定，evidence 引用本轮原文短片段，changeReason 说明修订依据；严禁在存在旧设定时用 ADD 新增一条导致新旧设定互相打架！
         - NOOP：已有相同含义或无新增信息；直接省略该项，全部无变化时 atemporalSettings 为 []。
         evidence 引用本次正文的短片段；不把推测、临时动作、导演指令记成长期设定。故事事实只属于当前会话，targetScope 始终为 session。
         content 只写可长期复用的事实本身：默认一句 12~72 字，最多 96 字；删除修辞、感官、动作过程、证据解释和重复背景。仅在适用条件/例外会改变含义时保留它们，禁止为了“完整”扩写成段落。
@@ -32,15 +32,17 @@ object SessionSettingReconciler {
         if (action == "NOOP" || action == "NO_UPDATE" || action == "IGNORE") return null
         val content = text("content").ifBlank { text("setting") }
         if (content.isBlank()) return null
+        val evidence = text("evidence")
         return AtemporalSettingItem(
             category = text("category").ifBlank { "角色核心特质" },
             content = content,
-            isSelected = action != "REVISE",
+            // 带有本轮原文明确依据（evidence）的修订默认勾选并高亮旧→新对比，避免用户直接点保存时漏掉称呼/状态更新；无原文依据的修订保持未勾选保护。
+            isSelected = action != "REVISE" || evidence.isNotBlank(),
             // Model output can never silently promote fictional facts to global memories.
             targetScope = "session",
             action = action,
             targetMemoryId = text("targetMemoryId").toLongOrNull()?.takeIf { it > 0 },
-            evidence = text("evidence"),
+            evidence = evidence,
             changeReason = text("changeReason")
         )
     }

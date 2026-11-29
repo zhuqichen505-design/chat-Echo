@@ -1,5 +1,21 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-11-29 · 2.9.7 长对话记忆/时间线防混淆修复、M3/向量检索正向化、硬编码清理与设定/时间线检索工作台
+
+版本 2.9.7/242；Room 保持 **v38（22 个实体）**不变。本次发布聚焦解决普通对话与创作/角色扮演长对话中的记忆回退与时间线混淆，同步落地四项核心升级：
+- **长对话记忆冲突仲裁与时间线边界加固**：`PersonalizationManager` 拆分 `DEFAULT_STRUCTURED_MEMORY_ROLE_PROMPT` 避免旧纯文本指令干扰 JSON 仲裁；`SessionSettingReconciler` 扩展单轮会话设定增量冲突覆盖并在审阅面板展示「原设定 → 新设定」替换对照；`ChatContextAssemblyHelper` / `RoleplayRepository` / `TimelineMemoryHelper` / `AiRepository` 为早期节点与历史召回块加注相对时间差与「已发生 · 非今日待办 / 冲突以最新状态为准」边界。
+- **M3 独立增量剧情分块与 M2 全对象低噪向量检索**：大窗口压缩采用 `<segment_time>/<segment_summary>/<rolling_summary>` 双段输出，每个 `ConversationSummaryChunk` 仅存储本批独立事件并自动暂停召回旧版累计快照分块（支持一键从头重建升级）；向量检索扩展覆盖全局记忆、会话设定、时间线与独立剧情块四类对象，修复时间线 SQL 列名（`eventContent`）映射，新增绝对相似度门槛（`>= 0.32`）与 Top-1 自适应带宽降噪；`LongTermMemoryEngine` 优化小语料 BM25 平滑与中文高频停用词过滤。
+- **全仓硬编码审查与清理**：移除 `AiRepository.isHighPriorityDirective` 与 `LongTermMemoryEngine.inferCategory` 中对 `"老板"` 等普通称谓词的脆弱硬编码，弃用 `TimelineMemoryHelper.estimateTimeSpanJumpDays` 硬编码天数推断，保留结构化协议字段、预算红线与合法称呼声明正则。
+- **长对话时间线与会话设定可读性及检索工作台**：新增 `MemoryTimelineBrowseHelper` 与 `MemoryTimelineBrowseComponents`，全面升级 `ChatMemorySection`、`ChatTimelineSection` 与 `TimelineReconcileDialog`，提供多词 AND 搜索、`#序号` 定位、命中高亮、分类/置顶/阶段筛选与直达、正倒序切换、长文折叠展开、全屏工作台与右侧滑块快跳。
+
+冻结验收 `20261129-171738-320`：脚本 / Gradle 退出 0，395.339 秒；99 套件 / 1,185 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，6 分 33 秒。`Echo-v2.9.7.apk` 45,786,335 字节，SHA-256 `b7dd344075d187153570e087adee4db380b8bef920478b8d0fa70fe11f3d5313`；`com.aiassistant`、2.9.7/242、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.6 一致；DEX 7,816,528 字节（+115,112 字节），字符串 33,689 条（唯一 33,683 条，较 2.9.6 +401 / -115），新增 176 条可读中文经人工逐条核验均为本版记忆/向量/分块/工作台文案与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（251 → 252 文件，250 → 251 APK），全部历史包保留。
+
+设备边界：未连接真机；真机覆盖升级安装、真实模型与 Embedding 网关召回效果、旧累计分块重建及数百条设定/时间线全屏工作台滚动手感待人工实机复验。
+
 ## 2026-11-27 · 2.9.6 长期记忆（M1/M2/M3）重构、设定近端防遗忘锚点与分批容错/超额压缩
 
 版本 2.9.6/241；Room 由 v37（20 个实体）显式升级至 **v38（22 个实体，`MIGRATION_37_38`，导出 `38.json`）**。本次发布落地四大块能力：

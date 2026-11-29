@@ -94,9 +94,9 @@ class V200FeaturesTest {
     }
 
     @Test
-    fun testSessionMemoryDisabledByDefault() {
+    fun testSessionMemoryEnabledByDefault() {
         val settings = TempChatSettings()
-        assertFalse("新建对话专属记忆必须默认为关闭", settings.enableSessionMemory)
+        assertTrue("新建对话专属记忆统一默认为开启", settings.enableSessionMemory)
     }
 
     @Test

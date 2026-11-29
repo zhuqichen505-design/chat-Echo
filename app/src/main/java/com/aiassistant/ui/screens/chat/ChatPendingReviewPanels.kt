@@ -616,9 +616,20 @@ private fun PendingTimelineReview(
                                         }
                                         ReviewActionBadge(action = setting.action, compact = true)
                                     }
+                                    if (setting.action.equals("REVISE", ignoreCase = true) && !setting.previousContent.isNullOrBlank()) {
+                                        ReviewPreviousQuoteBlock(
+                                            label = "原设定（将被新设定覆盖）",
+                                            content = setting.previousContent
+                                        )
+                                    }
                                     Text(
-                                        text = setting.content,
+                                        text = if (setting.action.equals("REVISE", ignoreCase = true) && !setting.previousContent.isNullOrBlank()) {
+                                            "→ ${setting.content}"
+                                        } else {
+                                            setting.content
+                                        },
                                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                        fontWeight = if (setting.action.equals("REVISE", ignoreCase = true)) FontWeight.Medium else FontWeight.Normal,
                                         color = if (setting.isSelected) {
                                             MaterialTheme.colorScheme.onSurface
                                         } else {
@@ -628,7 +639,7 @@ private fun PendingTimelineReview(
                                 }
                             }
                             ReviewSettingMetadataBlock(
-                                previousContent = setting.previousContent,
+                                previousContent = if (setting.action.equals("REVISE", ignoreCase = true)) null else setting.previousContent,
                                 evidence = setting.evidence,
                                 changeReason = setting.changeReason
                             )
@@ -755,8 +766,8 @@ private fun ReviewActionBadge(action: String, compact: Boolean = false) {
             MaterialTheme.colorScheme.onSecondaryContainer
         )
         "REVISE" -> Triple(
-            if (compact) "修订 · 核对" else "修订已有设定 · 请核对后确认",
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+            if (compact) "修订 · 覆盖旧值" else "修订已有设定 · 将替换旧值（请核对）",
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
             MaterialTheme.colorScheme.onErrorContainer
         )
         else -> Triple(

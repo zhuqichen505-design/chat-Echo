@@ -49,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aiassistant.utils.TimelineMemoryHelper
+import com.aiassistant.utils.MemoryTimelineBrowseHelper
 import com.aiassistant.utils.TimelineReconcileResult
 import com.aiassistant.utils.TimelineEventItem
 import com.aiassistant.utils.TimelineCategory
@@ -185,9 +186,16 @@ fun TimelineReconcileDialog(
         }
     }
 
-    // 筛选状态
+    // 检索、视图分栏、排序与筛选状态
+    var searchQuery by remember { mutableStateOf("") }
+    var activeTab by remember { mutableStateOf("ALL") } // "ALL" | "TIMELINE" | "SETTINGS"
+    var newestFirst by remember { mutableStateOf(false) }
     var selectedTimeFilter by remember { mutableStateOf("全部") }
     var selectedCategoryFilter by remember { mutableStateOf<TimelineCategory?>(null) }
+    var selectedSettingCategory by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val scrollbarVisible = rememberLazyListControlsVisible(listState)
 
     // 提取所有出现过的独立时间标签集合
     val distinctTimeTags = remember(events.size, events.map { it.timeTag }) {
@@ -200,16 +208,26 @@ fun TimelineReconcileDialog(
             }
         tags
     }
+    val distinctSettingCategories = remember(atemporalSettings.toList()) {
+        atemporalSettings.map { it.category.trim() }.filter { it.isNotBlank() }.distinct()
+    }
 
-    // 过滤后的事件列表
-    val filteredEvents = remember(events.toList(), selectedTimeFilter, selectedCategoryFilter) {
-        events.filter { event ->
-            val matchTime = (selectedTimeFilter == "全部") ||
-                    (event.timeTag.trim() == selectedTimeFilter) ||
-                    (event.timeTag.contains(selectedTimeFilter))
-            val matchCat = (selectedCategoryFilter == null) || (event.category == selectedCategoryFilter)
-            matchTime && matchCat
-        }
+    // 过滤与排序后的事件/设定列表（支持空格多词联合搜索）
+    val filteredEvents = remember(events.toList(), searchQuery, selectedTimeFilter, selectedCategoryFilter, newestFirst) {
+        MemoryTimelineBrowseHelper.filterReconcileEvents(
+            events = events.toList(),
+            query = searchQuery,
+            timeFilter = selectedTimeFilter,
+            categoryFilter = selectedCategoryFilter,
+            newestFirst = newestFirst
+        )
+    }
+    val filteredSettings = remember(atemporalSettings.toList(), searchQuery, selectedSettingCategory) {
+        MemoryTimelineBrowseHelper.filterReconcileSettings(
+            settings = atemporalSettings.toList(),
+            query = searchQuery,
+            categoryFilter = selectedSettingCategory
+        )
     }
 
     EchoGlassDialog(
@@ -494,10 +512,95 @@ fun TimelineReconcileDialog(
                     }
                 }
 
-                // 2. 筛选控制栏 (时间过滤 Chips + 类别过滤 Chips)
+                // 2. 全局快速搜索 + 视图分栏 + 排序与跳转控制栏（条目较少时保持紧凑，条目较多时自动展开全套分栏与跳转条）
+                val showExtendedToolbar = (events.size + atemporalSettings.size) >= 6
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // 时间过滤 Chips (当筛选固有设定时隐藏时间过滤)
-                    if (selectedCategoryFilter != TimelineCategory.ATEMPORAL_SETTING && distinctTimeTags.size > 2) {
+                    if (showExtendedToolbar || searchQuery.isNotBlank()) {
+                        EchoCompactSearchBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = "搜索时间线事件、时段或设定（空格分隔多词）...",
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            matchBadge = if (searchQuery.isNotBlank()) "轴${filteredEvents.size} · 设${filteredSettings.size}" else null
+                        )
+                    }
+
+                    // 视图分栏（全部 / 时间线 / 设定）+ 排序 + 快速定位顶部/底部
+                    if (showExtendedToolbar) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        contentPadding = PaddingValues(horizontal = 2.dp)
+                    ) {
+                        item(key = "tab_all") {
+                            val sel = activeTab == "ALL"
+                            FilterChip(
+                                selected = sel,
+                                onClick = { activeTab = "ALL" },
+                                label = { Text("全部 (${filteredEvents.size + filteredSettings.size})", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                        item(key = "tab_timeline") {
+                            val sel = activeTab == "TIMELINE"
+                            FilterChip(
+                                selected = sel,
+                                onClick = { activeTab = "TIMELINE" },
+                                label = { Text("时间线 (${filteredEvents.size})", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                        item(key = "tab_settings") {
+                            val sel = activeTab == "SETTINGS"
+                            FilterChip(
+                                selected = sel,
+                                onClick = { activeTab = "SETTINGS" },
+                                label = { Text("会话设定 (${filteredSettings.size})", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(sel),
+                                elevation = echoFilterChipElevation()
+                            )
+                        }
+                        if (activeTab != "SETTINGS") {
+                            item(key = "reconcile_sort") {
+                                FilterChip(
+                                    selected = newestFirst,
+                                    onClick = { newestFirst = !newestFirst },
+                                    leadingIcon = { Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    label = { Text(if (newestFirst) "最新倒序" else "时间正序", style = MaterialTheme.typography.labelSmall) },
+                                    colors = echoFilterChipColors(),
+                                    border = echoFilterChipBorder(newestFirst),
+                                    elevation = echoFilterChipElevation()
+                                )
+                            }
+                        }
+                        item(key = "jump_top") {
+                            AssistChip(
+                                onClick = { coroutineScope.launch { listState.animateScrollToItem(0) } },
+                                label = { Text("顶部", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        item(key = "jump_bottom") {
+                            AssistChip(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        val last = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                                        listState.animateScrollToItem(last)
+                                    }
+                                },
+                                label = { Text("底部", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    }
+
+                    // 时间过滤 Chips（仅在查看时间线且存在多个时间阶段时展示）
+                    if (activeTab != "SETTINGS" && selectedCategoryFilter != TimelineCategory.ATEMPORAL_SETTING && distinctTimeTags.size > 2) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(horizontal = 2.dp)
@@ -506,65 +609,83 @@ fun TimelineReconcileDialog(
                                 val isSelected = (selectedTimeFilter == tag)
                                 FilterChip(
                                     selected = isSelected,
-                                    onClick = { selectedTimeFilter = tag },
+                                    onClick = {
+                                        selectedTimeFilter = tag
+                                        coroutineScope.launch { listState.animateScrollToItem(0) }
+                                    },
                                     label = {
                                         Text(
-                                            if (tag == "全部") "🌟 全部时间线" else tag,
+                                            if (tag == "全部") "全部阶段" else tag,
                                             style = MaterialTheme.typography.labelSmall
                                         )
                                     },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                        selectedLabelColor = MaterialTheme.colorScheme.primary
-                                    )
+                                    colors = echoFilterChipColors(),
+                                    border = echoFilterChipBorder(isSelected),
+                                    elevation = echoFilterChipElevation()
                                 )
                             }
                         }
                     }
 
                     // 类别过滤 Chips
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp)
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = (selectedCategoryFilter == null),
-                                onClick = { selectedCategoryFilter = null },
-                                label = { Text("全部类别", style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                        items(TimelineCategory.values()) { cat ->
-                            val isSelected = (selectedCategoryFilter == cat)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedCategoryFilter = if (isSelected) null else cat
-                                },
-                                label = {
-                                    Text("${cat.emoji} ${cat.displayName}", style = MaterialTheme.typography.labelSmall)
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = cat.safeTagColor().copy(alpha = 0.22f),
-                                    selectedLabelColor = cat.safeTagColor()
+                    if (activeTab != "SETTINGS") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp)
+                        ) {
+                            item {
+                                val sel = selectedCategoryFilter == null
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { selectedCategoryFilter = null },
+                                    label = { Text("全部类别", style = MaterialTheme.typography.labelSmall) },
+                                    colors = echoFilterChipColors(),
+                                    border = echoFilterChipBorder(sel),
+                                    elevation = echoFilterChipElevation()
                                 )
-                            )
+                            }
+                            items(TimelineCategory.values()) { cat ->
+                                val isSelected = (selectedCategoryFilter == cat)
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedCategoryFilter = if (isSelected) null else cat
+                                    },
+                                    label = {
+                                        Text("${cat.emoji} ${cat.displayName}", style = MaterialTheme.typography.labelSmall)
+                                    },
+                                    colors = echoFilterChipColors(),
+                                    border = echoFilterChipBorder(isSelected),
+                                    elevation = echoFilterChipElevation()
+                                )
+                            }
                         }
                     }
                 }
 
-                // 3. 核心滚动区 (包含时间无关设定确认卡片 + 垂直时间轴事件流)
-                val showAtemporalSection = (selectedCategoryFilter == null && selectedTimeFilter == "全部") ||
-                        (selectedCategoryFilter == TimelineCategory.ATEMPORAL_SETTING)
-                val showTimelineEvents = selectedCategoryFilter != TimelineCategory.ATEMPORAL_SETTING
+                // 3. 核心虚拟化滚动区（设定与时间线均虚拟化渲染 + 侧边可拖拽滚动条，数百条记录流畅无卡顿）
+                val showAtemporalSection = when (activeTab) {
+                    "SETTINGS" -> true
+                    "TIMELINE" -> false
+                    else -> ((selectedCategoryFilter == null && selectedTimeFilter == "全部") ||
+                        (selectedCategoryFilter == TimelineCategory.ATEMPORAL_SETTING))
+                }
+                val showTimelineEvents = when (activeTab) {
+                    "SETTINGS" -> false
+                    "TIMELINE" -> true
+                    else -> selectedCategoryFilter != TimelineCategory.ATEMPORAL_SETTING
+                }
 
+                Box(modifier = Modifier.weight(1f, fill = false).fillMaxWidth()) {
                 LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(end = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // A. 与时间无关设定确认卡片 (Atemporal Settings Section)
-                    if (showAtemporalSection && (atemporalSettings.isNotEmpty() || selectedCategoryFilter == TimelineCategory.ATEMPORAL_SETTING)) {
-                        item {
+                    // A. 与时间无关设定确认区（头部 + 虚拟化设定条目 + 底部补充按钮）
+                    if (showAtemporalSection && (atemporalSettings.isNotEmpty() || selectedCategoryFilter == TimelineCategory.ATEMPORAL_SETTING || activeTab == "SETTINGS")) {
+                        item(key = "settings_header") {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.25f),
@@ -573,7 +694,7 @@ fun TimelineReconcileDialog(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -581,32 +702,51 @@ fun TimelineReconcileDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            "💡 世界观与角色固有设定（时间无关）",
+                                            "世界观与角色固有设定（${filteredSettings.size}/${atemporalSettings.size} 条）",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                                            modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            val filteredSettingIds = filteredSettings.map { it.id }.toSet()
                                             TextButton(
                                                 onClick = {
                                                     for (i in atemporalSettings.indices) {
-                                                        atemporalSettings[i] = atemporalSettings[i].copy(isSelected = atemporalSettings[i].isSelected || atemporalSettings[i].action != "REVISE")
+                                                        if (atemporalSettings[i].id in filteredSettingIds) {
+                                                            atemporalSettings[i] = atemporalSettings[i].copy(isSelected = true)
+                                                        }
                                                     }
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
-                                                Text("选新增/补充", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                                Text("全选设定", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                                             }
                                             TextButton(
                                                 onClick = {
                                                     for (i in atemporalSettings.indices) {
-                                                        atemporalSettings[i] = atemporalSettings[i].copy(isSelected = false)
+                                                        if (atemporalSettings[i].id in filteredSettingIds) {
+                                                            atemporalSettings[i] = atemporalSettings[i].copy(
+                                                                isSelected = atemporalSettings[i].action != "REVISE" || atemporalSettings[i].evidence.isNotBlank()
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("选推荐", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    for (i in atemporalSettings.indices) {
+                                                        if (atemporalSettings[i].id in filteredSettingIds) {
+                                                            atemporalSettings[i] = atemporalSettings[i].copy(isSelected = false)
+                                                        }
                                                     }
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
@@ -617,184 +757,262 @@ fun TimelineReconcileDialog(
                                     }
 
                                     Text(
-                                        text = "模型通读识别出以下不随具体剧情天数变化的常驻设定与规则。请确认勾选需要同步保存的条目：",
+                                        text = "带原文依据的修订项已默认勾选并标明「原设定 → 新设定」，请核对后统一应用：",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
 
-                                    atemporalSettings.forEachIndexed { sIdx, setting ->
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                // 第一行：方框、设定性质、应用范围和删除键放在同一行
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Checkbox(
-                                                        checked = setting.isSelected,
-                                                        onCheckedChange = { checked ->
-                                                            val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
-                                                            if (idx != -1) {
-                                                                atemporalSettings[idx] = setting.copy(isSelected = checked)
-                                                            }
-                                                        },
-                                                        modifier = Modifier.size(26.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-
-                                                    Text(
-                                                        text = when (setting.action) {
-                                                            "SUPPLEMENT" -> "补充"
-                                                            "REVISE" -> "修订 · 请单独确认"
-                                                            else -> "新增"
-                                                        },
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = if (setting.action == "REVISE") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
-                                                    )
-                                                    // 设定性质（类别切换胶囊）
-                                                    Surface(
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f),
-                                                        modifier = Modifier.clickable {
-                                                            val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
-                                                            if (idx != -1) {
-                                                                atemporalSettings[idx] = setting.copy(category = setting.nextCategory())
-                                                            }
-                                                        }
-                                                    ) {
-                                                        Text(
-                                                            text = setting.category,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.tertiary,
-                                                            fontWeight = FontWeight.Bold,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                        )
-                                                    }
-
-                                                    Spacer(modifier = Modifier.weight(1f))
-
-                                                    // 目标范围切换按钮
-                                                    Surface(
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
-                                                        modifier = Modifier.clickable {
-                                                            val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
-                                                            if (idx != -1) {
-                                                                val nextScope = if (setting.targetScope == "global") "session" else "global"
-                                                                atemporalSettings[idx] = setting.copy(targetScope = nextScope)
-                                                            }
-                                                        }
-                                                    ) {
-                                                        Text(
-                                                            text = if (setting.targetScope == "global") "范围: 全局" else "范围: 会话",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            fontWeight = FontWeight.Bold,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                        )
-                                                    }
-
-                                                    Spacer(modifier = Modifier.width(4.dp))
-
-                                                    // 删除按钮
-                                                    IconButton(
-                                                        onClick = {
-                                                            val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
-                                                            if (idx != -1) {
-                                                                atemporalSettings.removeAt(idx)
-                                                            }
-                                                        },
-                                                        modifier = Modifier.size(28.dp)
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Default.DeleteOutline,
-                                                            contentDescription = "删除",
-                                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                }
-
-                                                // 第二行：文字放在下一行
-                                                setting.previousContent?.let { previous ->
-                                                    Text("原设定：$previous", style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                }
-                                                if (setting.evidence.isNotBlank()) Text("依据：${setting.evidence}",
-                                                    style = MaterialTheme.typography.labelSmall)
-                                                if (setting.changeReason.isNotBlank()) Text("变更说明：${setting.changeReason}",
-                                                    style = MaterialTheme.typography.labelSmall)
-                                                BasicTextField(
-                                                    value = setting.content,
-                                                    onValueChange = { newContent ->
-                                                        val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
-                                                        if (idx != -1) {
-                                                            atemporalSettings[idx] = setting.copy(content = newContent)
-                                                        }
-                                                    },
-                                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
-                                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
-                                                    decorationBox = { innerTextField ->
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .background(
-                                                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                                                                    RoundedCornerShape(6.dp)
-                                                                )
-                                                                .border(
-                                                                    BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
-                                                                    RoundedCornerShape(6.dp)
-                                                                )
-                                                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                            contentAlignment = Alignment.CenterStart
-                                                        ) {
-                                                            if (setting.content.isEmpty()) {
-                                                                Text(
-                                                                    text = "设定描述（如畏寒、不加糖黑咖啡）...",
-                                                                    style = MaterialTheme.typography.bodySmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                                                )
-                                                            }
-                                                            innerTextField()
-                                                        }
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
+                                    if (distinctSettingCategories.size > 1) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            item(key = "sc_all") {
+                                                val sel = selectedSettingCategory == null
+                                                FilterChip(
+                                                    selected = sel,
+                                                    onClick = { selectedSettingCategory = null },
+                                                    label = { Text("全部分类", style = MaterialTheme.typography.labelSmall) },
+                                                    colors = echoFilterChipColors(),
+                                                    border = echoFilterChipBorder(sel),
+                                                    elevation = echoFilterChipElevation()
+                                                )
+                                            }
+                                            items(distinctSettingCategories, key = { "sc_$it" }) { catName ->
+                                                val sel = selectedSettingCategory == catName
+                                                FilterChip(
+                                                    selected = sel,
+                                                    onClick = { selectedSettingCategory = if (sel) null else catName },
+                                                    label = { Text(catName, style = MaterialTheme.typography.labelSmall) },
+                                                    colors = echoFilterChipColors(),
+                                                    border = echoFilterChipBorder(sel),
+                                                    elevation = echoFilterChipElevation()
                                                 )
                                             }
                                         }
                                     }
-
-                                    // 手动补充会话设定
-                                    OutlinedButton(
-                                        onClick = {
-                                            atemporalSettings.add(
-                                                AtemporalSettingItem(
-                                                    category = "角色设定",
-                                                    content = "",
-                                                    isSelected = true,
-                                                    targetScope = "session"
-                                                )
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxWidth().height(36.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(0.dp)
-                                    ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("＋ 手动补充会话设定", style = MaterialTheme.typography.labelSmall)
-                                    }
                                 }
+                            }
+                        }
+
+                        itemsIndexed(filteredSettings, key = { _, setting -> "setting_${setting.id}" }) { sIdx, setting ->
+                            val isRevise = setting.action.equals("REVISE", ignoreCase = true)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = if (setting.isSelected) 0.78f else 0.44f),
+                                border = BorderStroke(
+                                    width = if (isRevise) 1.2.dp else 0.8.dp,
+                                    color = if (isRevise) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    // 第一行：序号 + 勾选 + 操作性质 + 类别胶囊 + 范围切换 + 删除
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = setting.isSelected,
+                                            onCheckedChange = { checked ->
+                                                val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
+                                                if (idx != -1) {
+                                                    atemporalSettings[idx] = setting.copy(isSelected = checked)
+                                                }
+                                            },
+                                            colors = echoCheckboxColors(),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Text(
+                                            text = "#${sIdx + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = when {
+                                                isRevise -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                                setting.action == "SUPPLEMENT" -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                                                else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                            }
+                                        ) {
+                                            Text(
+                                                text = when (setting.action) {
+                                                    "SUPPLEMENT" -> "补充"
+                                                    "REVISE" -> "修订 · 覆盖旧值"
+                                                    else -> "新增"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = when {
+                                                    isRevise -> MaterialTheme.colorScheme.onErrorContainer
+                                                    setting.action == "SUPPLEMENT" -> MaterialTheme.colorScheme.onSecondaryContainer
+                                                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                },
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.15f),
+                                            modifier = Modifier.clickable {
+                                                val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
+                                                if (idx != -1) {
+                                                    atemporalSettings[idx] = setting.copy(category = setting.nextCategory())
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = setting.category,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.tertiary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.weight(1f))
+
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                                            modifier = Modifier.clickable {
+                                                val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
+                                                if (idx != -1) {
+                                                    val nextScope = if (setting.targetScope == "global") "session" else "global"
+                                                    atemporalSettings[idx] = setting.copy(targetScope = nextScope)
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = if (setting.targetScope == "global") "全局" else "会话",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+
+                                        IconButton(
+                                            onClick = {
+                                                val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
+                                                if (idx != -1) {
+                                                    atemporalSettings.removeAt(idx)
+                                                }
+                                            },
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = "删除",
+                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.78f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+
+                                    // 修订对照区：原设定 → 新设定
+                                    setting.previousContent?.takeIf { it.isNotBlank() }?.let { previous ->
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isRevise) "原设定（将被下方新设定替换）" else "关联原设定",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = rememberHighlightedText(previous, searchQuery),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (setting.evidence.isNotBlank()) {
+                                        Text(
+                                            text = rememberHighlightedText("依据：${setting.evidence}", searchQuery),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (setting.changeReason.isNotBlank()) {
+                                        Text(
+                                            text = rememberHighlightedText("说明：${setting.changeReason}", searchQuery),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = setting.content,
+                                        onValueChange = { newContent ->
+                                            val idx = atemporalSettings.indexOfFirst { it.id == setting.id }
+                                            if (idx != -1) {
+                                                atemporalSettings[idx] = setting.copy(content = newContent)
+                                            }
+                                        },
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
+                                        decorationBox = { innerTextField ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(
+                                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                                    .border(
+                                                        BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) {
+                                                if (setting.content.isEmpty()) {
+                                                    Text(
+                                                        text = "设定描述（如称呼习惯、禁忌或世界规则）...",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        item(key = "settings_add_footer") {
+                            OutlinedButton(
+                                onClick = {
+                                    atemporalSettings.add(
+                                        AtemporalSettingItem(
+                                            category = selectedSettingCategory ?: "角色设定",
+                                            content = "",
+                                            isSelected = true,
+                                            targetScope = "session"
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().height(36.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("手动补充会话设定", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -851,11 +1069,12 @@ fun TimelineReconcileDialog(
                                             Text("全不选", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                                         }
                                     }
-                                    if (selectedTimeFilter != "全部" || selectedCategoryFilter != null) {
+                                    if (selectedTimeFilter != "全部" || selectedCategoryFilter != null || searchQuery.isNotBlank()) {
                                         TextButton(
                                             onClick = {
                                                 selectedTimeFilter = "全部"
                                                 selectedCategoryFilter = null
+                                                searchQuery = ""
                                             },
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
@@ -1099,7 +1318,7 @@ fun TimelineReconcileDialog(
                         }
 
                         // 补充遗漏事件按钮
-                        item {
+                        item(key = "events_add_footer") {
                             OutlinedButton(
                                 onClick = {
                                     events.add(
@@ -1116,10 +1335,16 @@ fun TimelineReconcileDialog(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("＋ 手动添加时间节点事件", style = MaterialTheme.typography.labelSmall)
+                                Text("手动添加时间节点事件", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
+                }
+                TransientLazyListScrollbar(
+                    listState = listState,
+                    visible = scrollbarVisible.value,
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
                 }
             }
         },

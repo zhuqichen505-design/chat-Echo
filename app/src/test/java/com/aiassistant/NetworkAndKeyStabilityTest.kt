@@ -1086,7 +1086,8 @@ class NetworkAndKeyStabilityTest {
         val prompt = PersonalizationManager.DEFAULT_AUXILIARY_MEMORY_PROMPT
         assertTrue("提炼提示词必须强调沉浸感最高准则", prompt.contains("沉浸感最高准则"))
         assertTrue("提炼提示词必须明文严禁用户、AI、模型等元词汇", prompt.contains("严禁在提炼的事实中出现“用户”、“AI”、“模型”"))
-        assertTrue("提炼提示词必须要求规范角色扮演关系表述", prompt.contains("视对方为心爱的哥哥"))
+        assertTrue("提炼提示词必须要求规范角色扮演关系表述且不再硬编码特定个人称呼", prompt.contains("角色关系或互动规范表述"))
+        assertFalse("不再包含特定硬编码个人称呼示例", prompt.contains("心爱的哥哥"))
     }
 
     // 5. 多 Key 错误汇总展示测试

@@ -17,12 +17,34 @@ import kotlin.math.sqrt
 object SemanticEmbeddingEngine {
 
     const val TARGET_MEMORY = "memory"
+    const val TARGET_SESSION_MEMORY = "session_memory"
     const val TARGET_SUMMARY_CHUNK = "summary_chunk"
     const val TARGET_TIMELINE = "timeline"
 
     const val DEFAULT_RRF_K = 60
     const val MAX_BATCH_ITEMS = 16
     const val MAX_BATCH_TOKENS = 6_000
+
+    /**
+     * 自适应向量相关性下限：
+     * 兼容低基线模型（如 text-embedding-3-small，无关文本约 0.15~0.25）与高基线各向异性模型（如 BAAI/bge-m3，无关文本常在 0.35~0.45），
+     * 防止任何语义向量都被 0.28 低阈值放行造成古早噪音召回。
+     */
+    fun adaptiveVectorThreshold(
+        similarities: Collection<Float>,
+        baseMin: Float = 0.40f,
+        marginOverMedian: Float = 0.08f,
+        adaptiveCap: Float = 0.58f
+    ): Float {
+        val positive = similarities.filter { it > 0f }.sorted()
+        if (positive.size < 3) return baseMin
+        val median = positive[positive.size / 2]
+        return if (median > 0.25f) {
+            maxOf(baseMin, minOf(adaptiveCap, median + marginOverMedian))
+        } else {
+            baseMin
+        }
+    }
 
     /** 生成当前向量空间唯一指纹（同服务地址 + 同模型 + 同维度）。 */
     fun computeSpaceId(baseUrl: String, model: String, dimension: Int): String {

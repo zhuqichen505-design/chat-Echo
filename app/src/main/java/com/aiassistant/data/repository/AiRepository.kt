@@ -128,11 +128,21 @@ class AiRepository(
         val configured: Boolean = false,
         val indexedGlobalMemories: Int = 0,
         val totalGlobalMemories: Int = 0,
+        val indexedSessionItems: Int = 0,
+        val totalSessionItems: Int = 0,
+        val indexedTimelineNodes: Int = 0,
+        val totalTimelineNodes: Int = 0,
+        val indexedSummaryChunks: Int = 0,
+        val totalSummaryChunks: Int = 0,
         val dimension: Int = 0,
         val modelName: String = "",
         val spaceId: String = "",
-        val message: String = ""
+        val message: String = "",
+        val lastError: String? = null
     )
+
+    @Volatile
+    private var lastEmbeddingError: String? = null
 
     data class CompressionProgress(
         val completedBatches: Int,
@@ -254,6 +264,7 @@ class AiRepository(
             TokenEstimationHelper.compactMessageForHistory(content, limit)
         fun isErrorPlaceholderMessage(content: String?): Boolean = ChatContextAssemblyHelper.isErrorPlaceholderMessage(content)
         fun isRoleplayConversation(conversation: Conversation?): Boolean = ChatContextAssemblyHelper.isRoleplayConversation(conversation)
+        fun isStudioRoleplayConversation(conversation: Conversation?): Boolean = ChatContextAssemblyHelper.isStudioRoleplayConversation(conversation)
         fun formatRoleplaySystemPrompt(
             customPrompt: String?,
             memoryBlock: String? = null,
@@ -799,6 +810,7 @@ class AiRepository(
             enableThinking = true,
             thinkingEffort = config?.thinkingEffort ?: "high",
             enableWebSearch = false,
+            enableSessionMemory = true,
             systemPrompt = systemPrompt,
             tags = tags
         )
@@ -849,6 +861,9 @@ class AiRepository(
 
     fun isRoleplayConversation(conversation: Conversation?): Boolean =
         Companion.isRoleplayConversation(conversation)
+
+    fun isStudioRoleplayConversation(conversation: Conversation?): Boolean =
+        Companion.isStudioRoleplayConversation(conversation)
 
     fun hasConversationTag(conversation: Conversation?, tag: String): Boolean =
         Companion.hasConversationTag(conversation, tag)
@@ -910,8 +925,13 @@ class AiRepository(
     }
 
     suspend fun archiveMemory(id: Long, supersededById: Long? = null) = withContext(Dispatchers.IO) {
+        val previous = memoryDao.getMemoryById(id)
         memoryDao.archiveMemory(id, supersededById)
         effectiveVectorEmbeddingDao()?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, id)
+        effectiveVectorEmbeddingDao()?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY, id)
+        if (previous?.scope == "conversation") {
+            syncRoleplayFactMirror(previous.conversationId, previous.content, null, enabled = false)
+        }
     }
 
     suspend fun restoreArchivedMemory(id: Long) = withContext(Dispatchers.IO) {
@@ -955,11 +975,45 @@ class AiRepository(
         if (chunks.isEmpty()) {
             conversationDao.updateRollingSummary(conversationId, null, 0L, System.currentTimeMillis())
         } else {
-            val combined = chunks.joinToString("\n\n") { c ->
-                val tag = c.timeRangeTag?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                "【第 ${c.chunkIndex + 1} 段$tag】${c.summaryText.trim()}"
+            val independent = com.aiassistant.utils.LongTermMemoryEngine.filterIndependentPlotChunks(chunks)
+            val combined = if (independent.size == chunks.size) {
+                chunks.joinToString("\n\n") { c ->
+                    val tag = c.timeRangeTag?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    "【第 ${c.chunkIndex + 1} 段$tag】${c.summaryText.trim()}"
+                }
+            } else {
+                // 旧版累计快照分块：最后一个分块本身已包含完整滚动摘要，避免多份累计副本拼接放大污染
+                chunks.last().summaryText.trim()
             }
             conversationDao.updateRollingSummary(conversationId, combined, chunks.last().endMessageId, System.currentTimeMillis())
+        }
+    }
+
+    private suspend fun syncRoleplayFactMirror(
+        conversationId: Long?,
+        previousContent: String?,
+        newContent: String?,
+        enabled: Boolean = true
+    ) {
+        val convId = conversationId ?: return
+        runCatching {
+            val db = com.aiassistant.AiAssistantApp.instance.database
+            val session = db.roleplaySessionDao().getSessionByConversationId(convId) ?: return
+            val mirrors = db.roleplayMemoryDao().getMemoriesListBySession(session.id)
+                .filter { it.memoryType == "fact" }
+            val matched = mirrors.filter { mirror ->
+                (previousContent != null && SessionSettingReconciler.sameFact(mirror.content, previousContent)) ||
+                    (newContent != null && SessionSettingReconciler.sameFact(mirror.content, newContent))
+            }
+            if (newContent.isNullOrBlank() || !enabled) {
+                matched.forEach { db.roleplayMemoryDao().deleteMemoryById(it.id) }
+            } else if (matched.isNotEmpty()) {
+                val primary = matched.first()
+                db.roleplayMemoryDao().updateMemory(
+                    primary.copy(content = newContent.trim(), updatedAt = System.currentTimeMillis())
+                )
+                matched.drop(1).forEach { db.roleplayMemoryDao().deleteMemoryById(it.id) }
+            }
         }
     }
 
@@ -1022,7 +1076,15 @@ class AiRepository(
     }
 
     suspend fun clearConversationMemories(conversationId: Long) {
+        val existing = runCatching { memoryDao.getConversationMemories(conversationId) }.getOrDefault(emptyList())
         memoryDao.deleteConversationMemories(conversationId)
+        effectiveVectorEmbeddingDao()?.deleteByTypeAndConversation(
+            com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+            conversationId
+        )
+        existing.filter { it.scope == "conversation" }.forEach {
+            syncRoleplayFactMirror(conversationId, it.content, null, enabled = false)
+        }
     }
 
     fun searchMemories(query: String): Flow<List<MemoryItem>> = memoryDao.searchMemories(query)
@@ -1031,13 +1093,39 @@ class AiRepository(
 
     suspend fun insertMemory(memory: MemoryItem): Long = memoryDao.insertMemory(memory)
 
-    suspend fun updateMemory(memory: MemoryItem) = memoryDao.updateMemory(memory)
+    suspend fun updateMemory(memory: MemoryItem) {
+        val previous = memoryDao.getMemoryById(memory.id)
+        memoryDao.updateMemory(memory)
+        val vecDao = effectiveVectorEmbeddingDao()
+        vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, memory.id)
+        vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY, memory.id)
+        if (memory.scope == "conversation" || previous?.scope == "conversation") {
+            syncRoleplayFactMirror(
+                conversationId = memory.conversationId ?: previous?.conversationId,
+                previousContent = previous?.content,
+                newContent = memory.content,
+                enabled = memory.isEnabled && memory.archivedAt == null
+            )
+        }
+    }
 
-    suspend fun deleteMemory(id: Long) = memoryDao.deleteMemoryById(id)
+    suspend fun deleteMemory(id: Long) {
+        val previous = memoryDao.getMemoryById(id)
+        memoryDao.deleteMemoryById(id)
+        val vecDao = effectiveVectorEmbeddingDao()
+        vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, id)
+        vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY, id)
+        if (previous?.scope == "conversation") {
+            syncRoleplayFactMirror(previous.conversationId, previous.content, null, enabled = false)
+        }
+    }
 
     suspend fun deleteMemory(memory: MemoryItem) = deleteMemory(memory.id)
 
-    suspend fun deleteAllMemories() = memoryDao.deleteAllMemories()
+    suspend fun deleteAllMemories() {
+        memoryDao.deleteAllMemories()
+        effectiveVectorEmbeddingDao()?.deleteAll()
+    }
 
     suspend fun clearAllMemories() = deleteAllMemories()
 
@@ -1050,7 +1138,18 @@ class AiRepository(
         }
     }
 
-    suspend fun setMemoryEnabled(id: Long, isEnabled: Boolean) = memoryDao.setMemoryEnabled(id, isEnabled)
+    suspend fun setMemoryEnabled(id: Long, isEnabled: Boolean) {
+        val previous = memoryDao.getMemoryById(id)
+        memoryDao.setMemoryEnabled(id, isEnabled)
+        if (!isEnabled) {
+            val vecDao = effectiveVectorEmbeddingDao()
+            vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, id)
+            vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY, id)
+        }
+        if (previous?.scope == "conversation") {
+            syncRoleplayFactMirror(previous.conversationId, previous.content, previous.content, enabled = isEnabled)
+        }
+    }
 
     suspend fun saveConfirmedMemory(
         content: String,
@@ -1102,6 +1201,14 @@ class AiRepository(
                     importance = resolvedImportance,
                     relatedIdsJson = relatedIdsJson ?: target.relatedIdsJson
                 ))
+                effectiveVectorEmbeddingDao()?.deleteTarget(
+                    if (scope == "conversation") com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY
+                    else com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                    target.id
+                )
+                if (scope == "conversation") {
+                    syncRoleplayFactMirror(conversationId, target.content, content.trim(), enabled = true)
+                }
                 return@withTransaction target.id
             }
             val existing = if (scope == "conversation" && conversationId != null) memoryDao.getContextConversationMemories(conversationId)
@@ -1146,6 +1253,10 @@ class AiRepository(
                     }
                     memoryDao.updateMemory(target.copy(content = formatted, updatedAt = System.currentTimeMillis(),
                         keywords = tokenizeForMemory(formatted).take(18).joinToString(","), confidence = 1f))
+                    effectiveVectorEmbeddingDao()?.deleteTarget(
+                        com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+                        target.id
+                    )
                 } else if (existing.none { SessionSettingReconciler.sameFact(it.content, formatted) }) {
                     addConversationMemory(conversationId, formatted)
                 }
@@ -3230,7 +3341,8 @@ class AiRepository(
         val fixed: Int,
         val memory: String?,
         val dynamicMemory: String?,
-        val memoryTokens: Int
+        val memoryTokens: Int,
+        val embeddingQueryCtx: EmbeddingQueryContext? = null
     ) {
         val history: Int get() = (prompt - fixed - summary).coerceAtLeast(0)
     }
@@ -3239,14 +3351,16 @@ class AiRepository(
     private suspend fun contextBudget(
         conversation: Conversation?, messages: List<Message>, modelName: String, maxOutputTokens: Int?,
         contextWindowOverrideTokens: Int?, currentUserMessage: String, options: ChatRequestOptions,
-        apiConfigIdOverride: Long? = null
+        apiConfigIdOverride: Long? = null,
+        allowRemoteEmbedding: Boolean = true
     ): ContextBudget {
         val window = resolveContextWindow(conversation, modelName, contextWindowOverrideTokens, apiConfigIdOverride).coerceIn(4000, 2000000)
         val prompt = estimatePromptBudgetTokens(modelName, maxOutputTokens, window)
         val retrievalText = options.retrievalQuery ?: currentUserMessage.ifBlank { messages.lastOrNull { it.role == "user" }?.content.orEmpty() }
         val maxMemoryBudget = minOf(8000, (prompt * 0.16f).toInt().coerceAtLeast(2400))
         val memorySplit = conversation?.let { buildSplitMemoryBlocks(it, retrievalText,
-            (prompt * MEMORY_BUDGET_RATIO).toInt().coerceIn(400, maxMemoryBudget), options, recentMessagesHint = messages.takeLast(2)) } ?: SplitMemoryResult(null, null)
+            (prompt * MEMORY_BUDGET_RATIO).toInt().coerceIn(400, maxMemoryBudget), options,
+            recentMessagesHint = messages.takeLast(2), allowRemoteEmbedding = allowRemoteEmbedding) } ?: SplitMemoryResult(null, null)
         val custom = resolveSystemPromptWithPriority(conversation, options)
         val worldBookSplit = if (options.enableWorldBook == true) {
             val ids = options.activeWorldBookIds?.split(",")?.mapNotNull { it.trim().toLongOrNull() }
@@ -3266,7 +3380,7 @@ class AiRepository(
         val memoryTokens = (memorySplit.staticPrefixBlock?.let(::estimateTokenCount) ?: 0) +
             (memorySplit.dynamicTurnBlock?.let(::estimateTokenCount) ?: 0)
         return ContextBudget(window, prompt, summaryReserve,
-            fixed, memorySplit.staticPrefixBlock, memorySplit.dynamicTurnBlock, memoryTokens)
+            fixed, memorySplit.staticPrefixBlock, memorySplit.dynamicTurnBlock, memoryTokens, memorySplit.embeddingQueryCtx)
     }
 
     private suspend fun buildContextUsageSnapshot(
@@ -3280,7 +3394,7 @@ class AiRepository(
             !it.isExcluded && !isErrorPlaceholderMessage(it.content) }
         val outputTokens = maxOutputTokens ?: conversation.maxTokens ?: getApiConfigById(conversation.apiConfigId)?.maxTokens
         val budget = contextBudget(conversation, usable, modelName, outputTokens, contextWindowOverrideTokens,
-            currentUserMessage = "", options = savedContextOptions(conversation))
+            currentUserMessage = "", options = savedContextOptions(conversation), allowRemoteEmbedding = false)
         val baseline = budget.fixed + usable.sumOf(ContextCompressionPlanner::messageTokens)
         val savedSummary = acceptedSavedSummary(conversation)
         val summaryReserve = (budget.prompt * SUMMARY_BUDGET_RATIO).toInt().coerceIn(300, 2400)
@@ -3385,45 +3499,55 @@ class AiRepository(
         } else savedSummary
         check(!needsSummary || !summary.isNullOrBlank()) { "上下文需要压缩但摘要未生成，请重试压缩后继续" }
 
-        // M3 长篇剧情块（HypaV3 四分预算）：当已积累 >= 4 个独立分段压缩块且开启剧情块召回时，
-        // Zone 1 固定放星标伏笔 + 最近 2 段连续剧情，Zone 3 动态召回与本轮场景相关的远古伏笔并按时间序重排。
+        // M3 长篇剧情块（HypaV3 四分预算）：仅在已积累 >= 4 个真正独立的分段增量块时启用；
+        // 自动过滤旧版累计快照块，避免将早期开篇内容重复塞回 Zone 3 混淆时间线。
         var effectiveSummary = summary
         var effectiveDynamicMemory = budget.dynamicMemory
         val settings = personalizationManager.getSettings()
         if (conversation != null && settings.enablePlotChunkRecall && !summary.isNullOrBlank()) {
             val savedChunks = effectiveSummaryChunkDao()?.getChunksList(conversation.id).orEmpty()
-            if (savedChunks.size >= 4) {
+            val independentChunks = com.aiassistant.utils.LongTermMemoryEngine.filterIndependentPlotChunks(savedChunks)
+            if (independentChunks.size >= 4) {
+                val baseQuery = (effectiveOptions.retrievalQuery ?: currentUserMessage).trim()
                 val recallQuery = buildString {
-                    val base = effectiveOptions.retrievalQuery ?: currentUserMessage
-                    if (base.isNotBlank()) append(base)
-                    usable.lastOrNull { it.role == "assistant" }?.content?.take(200)?.let {
-                        if (isNotEmpty()) append('\n')
-                        append(it)
+                    if (baseQuery.isNotBlank()) append(baseQuery)
+                    if (baseQuery.length <= 10) {
+                        usable.lastOrNull { it.role == "assistant" }?.content?.takeLast(120)?.trim()?.let { tail ->
+                            if (tail.isNotBlank()) {
+                                if (isNotEmpty()) append('\n')
+                                append(tail)
+                            }
+                        }
                     }
                 }
-                val chunkVecScores = if (recallQuery.isNotBlank()) {
-                    queryVectorSimilarities(
+                val queryCtx = if (recallQuery.isNotBlank()) {
+                    budget.embeddingQueryCtx?.takeIf { it.queryText == recallQuery }
+                        ?: prepareEmbeddingQueryContext(recallQuery, conversation.id)
+                } else null
+                val chunkVecScores = if (queryCtx != null) {
+                    scoreCandidatesWithEmbedding(
+                        queryCtx = queryCtx,
                         targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SUMMARY_CHUNK,
                         conversationId = conversation.id,
-                        queryText = recallQuery,
-                        candidates = savedChunks.map { it.id to "${it.timeRangeTag.orEmpty()} ${it.summaryText}" }
+                        candidates = independentChunks.map { it.id to summaryChunkEmbeddingText(it) }
                     )
                 } else emptyMap()
                 val split = com.aiassistant.utils.LongTermMemoryEngine.selectPlotChunksForContext(
-                    chunks = savedChunks,
+                    chunks = independentChunks,
                     query = recallQuery,
                     vectorSimilarities = chunkVecScores,
                     recentChunkCount = 2,
                     maxDistantRecalled = 3,
-                    staticTokenBudget = budget.summary.coerceAtLeast(600),
-                    dynamicTokenBudget = (budget.summary / 2).coerceIn(300, 1200)
+                    staticTokenBudget = budget.summary,
+                    dynamicTokenBudget = (budget.summary / 2).coerceIn(300, 1200),
+                    currentStateHeader = com.aiassistant.utils.LongTermMemoryEngine.extractCurrentStateHeader(summary)
                 )
                 if (!split.staticSummaryBlock.isNullOrBlank() && estimateTokenCount(split.staticSummaryBlock) <= budget.summary) {
                     effectiveSummary = split.staticSummaryBlock
-                }
-                if (!split.dynamicRecalledBlock.isNullOrBlank()) {
-                    effectiveDynamicMemory = listOfNotNull(effectiveDynamicMemory, split.dynamicRecalledBlock)
-                        .joinToString("\n\n").ifBlank { null }
+                    if (!split.dynamicRecalledBlock.isNullOrBlank()) {
+                        effectiveDynamicMemory = listOfNotNull(effectiveDynamicMemory, split.dynamicRecalledBlock)
+                            .joinToString("\n\n").ifBlank { null }
+                    }
                 }
             }
         }
@@ -3561,17 +3685,26 @@ class AiRepository(
 
     private suspend fun resolveExistingPreferencesAndConstraints(conversationId: Long): List<String> {
         val results = mutableListOf<String>()
-        val candidateMemories = runCatching { memoryDao.getCandidateMemories(conversationId) }.getOrNull().orEmpty()
-        for (m in candidateMemories) {
+        val conversation = conversationDao.getConversationById(conversationId)
+        val sessionMemories = runCatching { memoryDao.getAllActiveConversationMemories(conversationId) }
+            .getOrNull().orEmpty()
+            .sortedWith(compareByDescending<MemoryItem> { it.isPinned }.thenByDescending { it.updatedAt }.thenByDescending { it.id })
+        val globalMemories = if (conversation != null && !isStudioRoleplayConversation(conversation) && conversation.enableExternalMemory == true) {
+            runCatching { memoryDao.getAllActiveGlobalMemories() }.getOrNull().orEmpty()
+                .sortedWith(compareByDescending<MemoryItem> { it.isPinned }.thenByDescending { it.updatedAt })
+        } else emptyList()
+
+        val constraintMarkers = listOf(
+            "偏好", "约束", "准则", "习惯", "禁忌", "禁止", "严禁", "必须", "规则",
+            "称呼", "称谓", "改叫", "改称", "叫我", "自称", "雷区"
+        )
+        for (m in (sessionMemories + globalMemories)) {
             val trimmed = m.content.trim()
             if (trimmed.isBlank()) continue
+            val cat = com.aiassistant.utils.EchoMemoryCategory.fromKey(m.category)
             val lower = trimmed.lowercase(java.util.Locale.ROOT)
-            if (lower.contains("偏好") || lower.contains("约束") || lower.contains("准则") ||
-                lower.contains("习惯") || lower.contains("禁忌") || lower.contains("禁止") ||
-                lower.contains("必须") || lower.contains("不要") || lower.contains("规则") ||
-                m.scope == "user" || m.scope == "global"
-            ) {
-                results.add(trimmed)
+            if (m.isPinned || cat.isStaticCore || constraintMarkers.any { lower.contains(it) }) {
+                if (!results.contains(trimmed)) results.add(trimmed)
             }
         }
         val timelineNodes = timelineNodeDao?.let { runCatching { it.getTimelineNodes(conversationId) }.getOrNull() }.orEmpty()
@@ -3588,7 +3721,7 @@ class AiRepository(
                 }
             }
         }
-        return results.take(12)
+        return results.take(16)
     }
 
     private fun shouldAllowSensitiveIsolation(conversation: Conversation): Boolean {
@@ -3693,10 +3826,15 @@ class AiRepository(
                 }
                 var summary = latest.rollingSummary.takeIf { coveredIndex >= 0 }
                 val useNeutralArchival = isRoleplayConv && allowSensitiveIsolation
+                val useDualSegmentOutput = contextWindow >= 8_000
                 val emptyPrompt = if (useNeutralArchival) {
-                    AdvancedMemoryEngine.buildNeutralArchivalSummaryPrompt(null, "", summaryBudget, anchor, constraints)
+                    AdvancedMemoryEngine.buildNeutralArchivalSummaryPrompt(
+                        null, "", summaryBudget, anchor, constraints, includeSegmentOutput = useDualSegmentOutput
+                    )
                 } else {
-                    AdvancedMemoryEngine.buildStructuredSummaryPrompt(null, "", summaryBudget, anchor, constraints)
+                    AdvancedMemoryEngine.buildStructuredSummaryPrompt(
+                        null, "", summaryBudget, anchor, constraints, includeSegmentOutput = useDualSegmentOutput
+                    )
                 }
                 val perChunkTokenCap = if (isRoleplayConv) 4_800 else 12_000
                 val perChunkMaxMessages = if (isRoleplayConv) 18 else 40
@@ -3717,10 +3855,14 @@ class AiRepository(
                 var completedBatches = 0
                 var fallbackIsolatedCount = 0
 
-                // 若从头重建则清空旧分块表；否则在既有分块索引后增量续写
+                // 若从头重建则清空旧分块表并清理旧剧情块向量；否则在既有分块索引后增量续写
                 val chunkDao = effectiveSummaryChunkDao()
                 if (coveredIndex < 0 && chunkDao != null) {
                     chunkDao.deleteConversationChunks(conversation.id)
+                    effectiveVectorEmbeddingDao()?.deleteByTypeAndConversation(
+                        com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SUMMARY_CHUNK,
+                        conversation.id
+                    )
                 }
                 var nextChunkIndex = if (coveredIndex < 0 || chunkDao == null) 0 else chunkDao.getChunksList(conversation.id).size
                 var expectedRollingSummary = latest.rollingSummary
@@ -3742,11 +3884,13 @@ class AiRepository(
                             detail = "正在分批压缩第 ${completedBatches + 1}/$totalPlanned 批..."
                         )
                     )
+                    val hadPriorSummary = !summary.isNullOrBlank()
                     var chunkSourceKind = if (useNeutralArchival) "MODEL_NEUTRAL" else "MODEL"
                     var chunkStatus = "COMPLETED"
                     var chunkExcerpt = ""
+                    var chunkTimeTag: String? = null
                     try {
-                        val generated = generateRollingSummary(
+                        val dual = generateRollingSummaryWithSegment(
                             config = effectiveConfig,
                             modelName = effectiveModel,
                             existingSummary = summary,
@@ -3755,10 +3899,23 @@ class AiRepository(
                             latestTimelineAnchor = anchor,
                             existingPreferencesAndConstraints = constraints,
                             contextWindowTokens = contextWindow,
-                            useNeutralArchivalPrompt = useNeutralArchival
+                            useNeutralArchivalPrompt = useNeutralArchival,
+                            includeSegmentOutput = useDualSegmentOutput
                         ) ?: throw SummaryRequestFailure("摘要生成失败，已保留原文与上次摘要；请检查模型后重试")
-                        summary = generated
-                        chunkExcerpt = generated
+                        summary = dual.rollingSummary
+                        if (!dual.segmentSummary.isNullOrBlank()) {
+                            chunkExcerpt = dual.segmentSummary
+                            chunkTimeTag = dual.segmentTimeTag
+                            chunkSourceKind = if (useNeutralArchival) "MODEL_NEUTRAL_DELTA" else "MODEL_DELTA"
+                        } else if (!hadPriorSummary) {
+                            chunkExcerpt = dual.rollingSummary
+                            chunkTimeTag = dual.segmentTimeTag
+                            chunkSourceKind = if (useNeutralArchival) "MODEL_NEUTRAL" else "MODEL"
+                        } else {
+                            chunkExcerpt = dual.rollingSummary
+                            chunkTimeTag = dual.segmentTimeTag
+                            chunkSourceKind = if (useNeutralArchival) "MODEL_NEUTRAL_CUMULATIVE" else "MODEL_CUMULATIVE"
+                        }
                     } catch (err: Exception) {
                         if (isRequestCancellation(err)) throw err
                         // 1. 容量超限：二分拆小后重排队列（所有会话均生效）
@@ -3796,9 +3953,9 @@ class AiRepository(
                             }
                             // 已定位到单条敏感消息叶节点：先尝试备用辅助模型（若与当前模型不同）
                             val auxFallback = resolveAuxiliaryCompressionFallback(effectiveConfig, effectiveModel)
-                            val auxSummary = if (auxFallback != null) {
+                            val auxDual = if (auxFallback != null) {
                                 runCatching {
-                                    generateRollingSummary(
+                                    generateRollingSummaryWithSegment(
                                         config = auxFallback.first,
                                         modelName = auxFallback.second,
                                         existingSummary = summary,
@@ -3807,20 +3964,29 @@ class AiRepository(
                                         latestTimelineAnchor = anchor,
                                         existingPreferencesAndConstraints = constraints,
                                         contextWindowTokens = estimateModelContextWindowTokens(auxFallback.second),
-                                        useNeutralArchivalPrompt = true
+                                        useNeutralArchivalPrompt = true,
+                                        includeSegmentOutput = estimateModelContextWindowTokens(auxFallback.second) >= 8_000
                                     )
                                 }.onFailure { if (isRequestCancellation(it)) throw it }.getOrNull()
                             } else null
 
-                            if (!auxSummary.isNullOrBlank()) {
-                                summary = auxSummary
-                                chunkExcerpt = auxSummary
-                                chunkSourceKind = "MODEL_NEUTRAL"
+                            if (auxDual != null) {
+                                summary = auxDual.rollingSummary
+                                if (!auxDual.segmentSummary.isNullOrBlank()) {
+                                    chunkExcerpt = auxDual.segmentSummary
+                                    chunkTimeTag = auxDual.segmentTimeTag
+                                    chunkSourceKind = "MODEL_NEUTRAL_DELTA"
+                                } else {
+                                    chunkExcerpt = auxDual.rollingSummary
+                                    chunkTimeTag = auxDual.segmentTimeTag
+                                    chunkSourceKind = if (!hadPriorSummary) "MODEL_NEUTRAL" else "MODEL_NEUTRAL_CUMULATIVE"
+                                }
                             } else {
                                 // 最终兜底：仅对这 1 条无法由模型通过审核的叶消息生成本地客观安全摘录，绝不阻断其余批次！
                                 val localSafe = AdvancedMemoryEngine.buildSafeLocalFallbackChunkSummary(chunk, constraints)
                                 summary = listOfNotNull(summary?.takeIf { it.isNotBlank() }, localSafe).joinToString("\n\n")
                                 chunkExcerpt = localSafe
+                                chunkTimeTag = null
                                 chunkSourceKind = "LOCAL_FALLBACK"
                                 chunkStatus = "FALLBACK_ISOLATED"
                                 fallbackIsolatedCount++
@@ -3852,6 +4018,9 @@ class AiRepository(
                             }
                         } ?: throw SummaryRequestFailure("摘要缩短失败，已保留原文与上次摘要，请重试压缩")
                         summary = shortened
+                        if (com.aiassistant.utils.LongTermMemoryEngine.isCumulativeChunkSourceKind(chunkSourceKind)) {
+                            chunkExcerpt = shortened
+                        }
                     }
                     if (ContextCompressionPlanner.summaryInputTokens(summary.orEmpty()) > summaryBudget) {
                         if (allowSensitiveIsolation && fallbackIsolatedCount > 0) {
@@ -3869,6 +4038,7 @@ class AiRepository(
                         val now = System.currentTimeMillis()
                         val coverEndIndex = sourceMessages.indexOfFirst { it.id == chunkLastMsgId }
                         val coveredPrefix = if (coverEndIndex >= 0) sourceMessages.take(coverEndIndex + 1) else sourceMessages
+                        val finalChunkText = chunkExcerpt.ifBlank { summary.orEmpty() }
                         com.aiassistant.AiAssistantApp.instance.database.withTransaction {
                             check(epoch == ChatGenerationManager.mutationEpoch(conversation.id)) { "压缩期间对话已变化，请重新整理" }
                             val currentConversation = getConversationById(conversation.id) ?: error("对话已删除")
@@ -3891,13 +4061,13 @@ class AiRepository(
                                     startMessageId = currentChunkStartMessageId,
                                     endMessageId = chunkLastMsgId,
                                     messageCount = chunk.map { it.id }.distinct().size,
-                                    summaryText = chunkExcerpt.ifBlank { summary.orEmpty() },
-                                    keywords = tokenizeForMemory(chunkExcerpt.ifBlank { summary.orEmpty() }).take(18).joinToString(",").ifBlank { null },
-                                    timeRangeTag = anchor,
+                                    summaryText = finalChunkText,
+                                    keywords = tokenizeForMemory(finalChunkText).take(18).joinToString(",").ifBlank { null },
+                                    timeRangeTag = chunkTimeTag,
                                     isPinned = false,
                                     sourceKind = chunkSourceKind,
                                     status = chunkStatus,
-                                    tokenCount = estimateTokenCount(chunkExcerpt.ifBlank { summary.orEmpty() }),
+                                    tokenCount = estimateTokenCount(finalChunkText),
                                     createdAt = now,
                                     updatedAt = now
                                 )
@@ -3986,7 +4156,34 @@ class AiRepository(
         contextWindowTokens: Int? = null,
         conversationId: Long = pendingMessages.firstOrNull()?.conversationId ?: 0L,
         useNeutralArchivalPrompt: Boolean = false
-    ): String? {
+    ): String? = generateRollingSummaryWithSegment(
+        config = config,
+        modelName = modelName,
+        existingSummary = existingSummary,
+        pendingMessages = pendingMessages,
+        tokenBudget = tokenBudget,
+        latestTimelineAnchor = latestTimelineAnchor,
+        existingPreferencesAndConstraints = existingPreferencesAndConstraints,
+        contextWindowTokens = contextWindowTokens,
+        conversationId = conversationId,
+        useNeutralArchivalPrompt = useNeutralArchivalPrompt,
+        includeSegmentOutput = false
+    )?.rollingSummary
+
+    private suspend fun generateRollingSummaryWithSegment(
+        config: ApiConfig,
+        modelName: String,
+        existingSummary: String?,
+        pendingMessages: List<Message>,
+        tokenBudget: Int,
+        latestTimelineAnchor: String? = null,
+        existingPreferencesAndConstraints: List<String>? = null,
+        contextWindowTokens: Int? = null,
+        conversationId: Long = pendingMessages.firstOrNull()?.conversationId ?: 0L,
+        useNeutralArchivalPrompt: Boolean = false,
+        includeSegmentOutput: Boolean = false
+    ): AdvancedMemoryEngine.DualSummaryResult? {
+        val expectDual = includeSegmentOutput && pendingMessages.isNotEmpty()
         val transcript = if (pendingMessages.isEmpty()) "没有新增原文。请仅缩短既有摘要，合并重复表述并保留事实、约束、未决事项和关键标识。"
             else buildSummaryTranscript(pendingMessages, maxMessages = SUMMARY_TRANSCRIPT_MESSAGE_LIMIT)
         val prompt = if (pendingMessages.isEmpty() && !existingSummary.isNullOrBlank()) {
@@ -4002,7 +4199,8 @@ class AiRepository(
                 transcript = transcript,
                 tokenBudget = tokenBudget.coerceIn(SUMMARY_PROMPT_MIN_TOKENS, SUMMARY_PROMPT_MAX_TOKENS),
                 latestTimelineAnchor = latestTimelineAnchor,
-                existingPreferencesAndConstraints = existingPreferencesAndConstraints
+                existingPreferencesAndConstraints = existingPreferencesAndConstraints,
+                includeSegmentOutput = expectDual
             )
         } else {
             AdvancedMemoryEngine.buildStructuredSummaryPrompt(
@@ -4010,7 +4208,8 @@ class AiRepository(
                 transcript = transcript,
                 tokenBudget = tokenBudget.coerceIn(SUMMARY_PROMPT_MIN_TOKENS, SUMMARY_PROMPT_MAX_TOKENS),
                 latestTimelineAnchor = latestTimelineAnchor,
-                existingPreferencesAndConstraints = existingPreferencesAndConstraints
+                existingPreferencesAndConstraints = existingPreferencesAndConstraints,
+                includeSegmentOutput = expectDual
             )
         }
         val summaryWindow = contextWindowTokens ?: estimateModelContextWindowTokens(modelName)
@@ -4050,7 +4249,7 @@ class AiRepository(
                         response.body()?.error?.let { throw embeddedApiError(it) }
                         summaryResponseCompleted = true
                         val text = response.body()?.content?.filter { it.type == "text" }?.joinToString("\n") { it.text.orEmpty() }
-                        checkedSummaryCompletion(text, finishReason = response.body()?.stop_reason)?.let {
+                        checkedDualSummaryCompletion(text, finishReason = response.body()?.stop_reason, expectDual = expectDual)?.let {
                             recordKeySuccess(config, key)
                             return it
                         }
@@ -4061,7 +4260,7 @@ class AiRepository(
                             usingCachedSummaryStream = true
                             val text = executeStreamingCompletion(config.copy(baseUrl = normalizedUrl, modelName = modelName),
                                 cleanKey, prompt, completionTokens, kind = "summary", useShortTimeout = true)
-                            checkedSummaryCompletion(text)?.let {
+                            checkedDualSummaryCompletion(text, expectDual = expectDual)?.let {
                                 recordKeySuccess(config, key)
                                 return it
                             }
@@ -4079,7 +4278,7 @@ class AiRepository(
                             }
                             val choice = body?.choices?.firstOrNull()
                             val text = choice?.message?.content?.ifBlank { null }
-                            checkedSummaryCompletion(text, choice?.message?.refusal, choice?.finish_reason)?.let {
+                            checkedDualSummaryCompletion(text, choice?.message?.refusal, choice?.finish_reason, expectDual = expectDual)?.let {
                                 recordKeySuccess(config, key)
                                 return it
                             }
@@ -4116,7 +4315,7 @@ class AiRepository(
                             prompt = prompt,
                             maxTokens = completionTokens, kind = "summary", useShortTimeout = true
                         )
-                        val sanitized = checkedSummaryCompletion(streamResult)
+                        val sanitized = checkedDualSummaryCompletion(streamResult, expectDual = expectDual)
                         if (sanitized != null) {
                             if (emptyResponseGatewayError != null) streamingSummaryEndpoints += identity
                             recordKeySuccess(config, key)
@@ -4195,16 +4394,36 @@ class AiRepository(
     private fun acceptedSavedSummary(conversation: Conversation?): String? = conversation?.rollingSummary
         ?.takeUnless { SummaryResponseValidator.refusalReason(it) != null || !SummaryResponseValidator.hasSubstantiveContent(it) }
 
-    private fun checkedSummaryCompletion(text: String?, refusal: String? = null, finishReason: String? = null): String? {
+    private fun checkedSummaryCompletion(text: String?, refusal: String? = null, finishReason: String? = null): String? =
+        checkedDualSummaryCompletion(text, refusal, finishReason, expectDual = false)?.rollingSummary
+
+    private fun checkedDualSummaryCompletion(
+        text: String?,
+        refusal: String? = null,
+        finishReason: String? = null,
+        expectDual: Boolean = false
+    ): AdvancedMemoryEngine.DualSummaryResult? {
         if (!refusal.isNullOrBlank() || finishReason?.lowercase() in setOf("refusal", "content_filter", "safety", "blocked")) {
             throw SummaryResponseRejected()
         }
         check(finishReason?.lowercase() !in setOf("length", "max_tokens", "pause_turn", "tool_use", "tool_calls", "function_call")) {
             "摘要未完整结束，保留原文与上次摘要"
         }
-        val clean = ConversationTitleHelper.sanitizeSummaryCompletion(text, preserveCompleteText = true)
+        val clean = ConversationTitleHelper.sanitizeSummaryCompletion(text, preserveCompleteText = true) ?: return null
         if (SummaryResponseValidator.refusalReason(clean) != null) throw SummaryResponseRejected()
-        return clean?.takeIf(SummaryResponseValidator::isUsableSummary)
+        if (!expectDual) {
+            val usable = clean.takeIf(SummaryResponseValidator::isUsableSummary) ?: return null
+            return AdvancedMemoryEngine.DualSummaryResult(rollingSummary = usable)
+        }
+        val parsed = AdvancedMemoryEngine.parseDualSummaryResponse(clean)
+        val rolling = parsed.rollingSummary.trim().takeIf(SummaryResponseValidator::isUsableSummary) ?: return null
+        val segment = parsed.segmentSummary?.trim()?.takeIf { it.length >= 12 && SummaryResponseValidator.refusalReason(it) == null }
+        val timeTag = parsed.segmentTimeTag?.trim()?.takeIf { it.isNotBlank() && it != "未确定" && it != "未知" }
+        return AdvancedMemoryEngine.DualSummaryResult(
+            rollingSummary = rolling,
+            segmentSummary = segment,
+            segmentTimeTag = timeTag
+        )
     }
 
     fun buildEffectiveSystemPrompt(
@@ -4370,12 +4589,19 @@ class AiRepository(
 
         val conversation = conversationDao.getConversationById(message.conversationId) ?: return@withContext null
         val mutationEpoch = ChatGenerationManager.mutationEpoch(message.conversationId)
-        // 严格隔离：角色扮演/故事创作会话不写入全局长期记忆，防止小说情节与角色设定污染全局用户偏好
-        if (isRoleplayConversation(conversation)) return@withContext null
+        // 严格隔离：仅创作工坊角色扮演（roleplay/story 标签）不走单条用户消息记忆通道（由故事时间线/设定管线统一处理）；
+        // 普通对话中带有角色扮演系统提示词或时间线的会话，允许提取但强制隔离到会话专属设定（conversation），绝不污染全局用户偏好。
+        if (isStudioRoleplayConversation(conversation)) return@withContext null
+        val sessionEnabledForConv = (sessionMemoryEnabled ?: conversation.enableSessionMemory) != false
+        val isOrdinaryRoleplay = isRoleplayConversation(conversation)
+        if (isOrdinaryRoleplay && !sessionEnabledForConv) return@withContext null
+        val hasNarrativeContext = isOrdinaryRoleplay ||
+            !conversation.currentStoryTime.isNullOrBlank() ||
+            (timelineNodeDao?.getTimelineNodes(conversation.id)?.isNotEmpty() == true)
+        val forceSessionScope = hasNarrativeContext && sessionEnabledForConv
+
         val currentSettings = personalizationManager.getSettings()
-        if (!currentSettings.autoMemoryEnabled &&
-            (sessionMemoryEnabled ?: conversation.enableSessionMemory) == false
-        ) return@withContext null
+        if (!currentSettings.autoMemoryEnabled && !sessionEnabledForConv) return@withContext null
 
         // M1 阶段 1：零成本 Gatekeeper 本地守门员，拦截寒暄/短确认/纯代码报错粘贴，避免无意义模型调用
         if (!com.aiassistant.utils.LongTermMemoryEngine.shouldAttemptGlobalExtraction(message.content)) {
@@ -4387,12 +4613,13 @@ class AiRepository(
             conversationId = message.conversationId,
             messageId = message.id,
             activeConfigId = activeConfigId,
-            activeModelName = activeModelName
+            activeModelName = activeModelName,
+            forceSessionScope = forceSessionScope
         ) ?: return@withContext null
         currentCoroutineContext().ensureActive()
 
         val memoryContent = candidate.distilledContent
-        val scope = candidate.suggestedScope
+        val scope = if (forceSessionScope) "conversation" else candidate.suggestedScope
         val scopedConversationId = if (scope == "conversation") message.conversationId else null
         val keywords = tokenizeForMemory(memoryContent).take(18).joinToString(",")
         val (inferredCat, inferredImp) = com.aiassistant.utils.EchoMemoryCategory.inferFromContent(memoryContent)
@@ -4404,7 +4631,9 @@ class AiRepository(
         val accepted = com.aiassistant.AiAssistantApp.instance.database.withTransaction {
             val latestConversation = conversationDao.getConversationById(message.conversationId) ?: return@withTransaction false
             if (mutationEpoch != ChatGenerationManager.mutationEpoch(message.conversationId) ||
-                messageDao.getMessageById(message.id)?.content != message.content || isRoleplayConversation(latestConversation)
+                messageDao.getMessageById(message.id)?.content != message.content ||
+                isStudioRoleplayConversation(latestConversation) ||
+                (scope != "conversation" && isRoleplayConversation(latestConversation))
             ) return@withTransaction false
             // Recheck switches after the model returns; a disabled scope must not be saved or offered.
             val switchedOffDuringExtraction = conversation.enableSessionMemory != false && latestConversation.enableSessionMemory == false
@@ -4436,6 +4665,11 @@ class AiRepository(
                         updatedAt = now
                     )
                 )
+                effectiveVectorEmbeddingDao()?.deleteTarget(
+                    if (scope == "conversation") com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY
+                    else com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                    existing.id
+                )
                 savedMemoryId = existing.id
                 return@withTransaction true
             }
@@ -4449,6 +4683,11 @@ class AiRepository(
                 memoryDao.updateMemory(target.copy(content = memoryContent, updatedAt = now,
                     sourceMessageId = message.id, keywords = keywords, confidence = MEMORY_CAPTURE_CONFIDENCE,
                     category = resolvedCategory, importance = resolvedImportance))
+                effectiveVectorEmbeddingDao()?.deleteTarget(
+                    com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+                    target.id
+                )
+                syncRoleplayFactMirror(message.conversationId, target.content, memoryContent, enabled = true)
                 savedMemoryId = target.id
                 return@withTransaction true
             }
@@ -4483,43 +4722,78 @@ class AiRepository(
                             updatedAt = now
                         )
                     )
+                    effectiveVectorEmbeddingDao()?.deleteTarget(
+                        com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                        target.id
+                    )
                     savedMemoryId = target.id
                     return@withTransaction true
                 }
             }
 
-            // 规则冲突兜底（兼容旧纯文本提炼输出）：保留软归档副本后更新主条 ID（维持引用稳定）
-            val existingGlobal = if (scope == "conversation") emptyList() else memoryDao.getAllActiveGlobalMemories()
-            val conflictedItem = existingGlobal.firstOrNull { AdvancedMemoryEngine.detectConflict(memoryContent, it) }
-            if (conflictedItem != null) {
-                if (conflictedItem.content.trim() != memoryContent.trim()) {
-                    memoryDao.insertMemory(
-                        conflictedItem.copy(
-                            id = 0L,
-                            scope = "user",
-                            isEnabled = false,
-                            archivedAt = now,
-                            supersededById = conflictedItem.id,
-                            sourceMessageId = null,
+            // 规则冲突兜底（兼容旧纯文本提炼输出或称呼等排他性属性更新）：
+            // 全局记忆保留软归档副本后更新主条 ID；会话记忆覆盖同域冲突旧值（如旧称呼→新称呼），彻底杜绝新旧并存。
+            if (scope == "conversation") {
+                val conflictedSession = scopeCandidates.firstOrNull {
+                    it.scope == "conversation" && it.isEnabled && AdvancedMemoryEngine.detectConflict(memoryContent, it)
+                }
+                if (conflictedSession != null) {
+                    memoryDao.updateMemory(
+                        conflictedSession.copy(
+                            content = memoryContent,
+                            keywords = keywords.ifBlank { conflictedSession.keywords },
+                            confidence = maxOf(conflictedSession.confidence, MEMORY_CAPTURE_CONFIDENCE),
+                            sourceMessageId = message.id,
+                            category = resolvedCategory,
+                            importance = maxOf(conflictedSession.importance, resolvedImportance),
                             updatedAt = now
                         )
                     )
-                }
-                memoryDao.updateMemory(
-                    conflictedItem.copy(
-                        scope = "user",
-                        content = memoryContent,
-                        keywords = keywords.ifBlank { conflictedItem.keywords },
-                        confidence = maxOf(conflictedItem.confidence, MEMORY_CAPTURE_CONFIDENCE),
-                        sourceMessageId = message.id,
-                        category = resolvedCategory,
-                        importance = maxOf(conflictedItem.importance, resolvedImportance),
-                        relatedIdsJson = candidate.relatedIdsJson ?: conflictedItem.relatedIdsJson,
-                        updatedAt = now
+                    effectiveVectorEmbeddingDao()?.deleteTarget(
+                        com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+                        conflictedSession.id
                     )
-                )
-                savedMemoryId = conflictedItem.id
-                return@withTransaction true
+                    syncRoleplayFactMirror(message.conversationId, conflictedSession.content, memoryContent, enabled = true)
+                    savedMemoryId = conflictedSession.id
+                    return@withTransaction true
+                }
+            } else {
+                val existingGlobal = memoryDao.getAllActiveGlobalMemories()
+                val conflictedItem = existingGlobal.firstOrNull { AdvancedMemoryEngine.detectConflict(memoryContent, it) }
+                if (conflictedItem != null) {
+                    if (conflictedItem.content.trim() != memoryContent.trim()) {
+                        memoryDao.insertMemory(
+                            conflictedItem.copy(
+                                id = 0L,
+                                scope = "user",
+                                isEnabled = false,
+                                archivedAt = now,
+                                supersededById = conflictedItem.id,
+                                sourceMessageId = null,
+                                updatedAt = now
+                            )
+                        )
+                    }
+                    memoryDao.updateMemory(
+                        conflictedItem.copy(
+                            scope = "user",
+                            content = memoryContent,
+                            keywords = keywords.ifBlank { conflictedItem.keywords },
+                            confidence = maxOf(conflictedItem.confidence, MEMORY_CAPTURE_CONFIDENCE),
+                            sourceMessageId = message.id,
+                            category = resolvedCategory,
+                            importance = maxOf(conflictedItem.importance, resolvedImportance),
+                            relatedIdsJson = candidate.relatedIdsJson ?: conflictedItem.relatedIdsJson,
+                            updatedAt = now
+                        )
+                    )
+                    effectiveVectorEmbeddingDao()?.deleteTarget(
+                        com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                        conflictedItem.id
+                    )
+                    savedMemoryId = conflictedItem.id
+                    return@withTransaction true
+                }
             }
 
             savedMemoryId = memoryDao.insertMemory(
@@ -4539,7 +4813,7 @@ class AiRepository(
             )
             true
         }
-        candidate.takeIf { accepted }?.copy(alreadySavedMemoryId = savedMemoryId)
+        candidate.takeIf { accepted }?.copy(suggestedScope = scope, alreadySavedMemoryId = savedMemoryId)
     }
 
     suspend fun extractMemoryCandidate(
@@ -4547,7 +4821,8 @@ class AiRepository(
         conversationId: Long = 0L,
         messageId: Long? = null,
         activeConfigId: Long? = null,
-        activeModelName: String? = null
+        activeModelName: String? = null,
+        forceSessionScope: Boolean = false
     ): PendingMemoryCandidate? = withContext(Dispatchers.IO) {
         val settings = personalizationManager.getSettings()
         val triedModels = mutableSetOf<Pair<Long, String>>()
@@ -4564,7 +4839,8 @@ class AiRepository(
                     messageId = messageId,
                     apiConfigId = settings.auxiliaryMemoryApiConfigId,
                     modelName = settings.auxiliaryMemoryModel,
-                    customPrompt = settings.auxiliaryMemoryPrompt
+                    customPrompt = settings.auxiliaryMemoryPrompt,
+                    forceSessionScope = forceSessionScope
                 )
                 if (candidate.authoritative) {
                     return@withContext candidate.candidate
@@ -4586,7 +4862,8 @@ class AiRepository(
                     messageId = messageId,
                     apiConfigId = configPair.first.id,
                     modelName = configPair.second,
-                    customPrompt = settings.auxiliaryMemoryPrompt
+                    customPrompt = settings.auxiliaryMemoryPrompt,
+                    forceSessionScope = forceSessionScope
                 )
                 if (candidate.authoritative) {
                     return@withContext candidate.candidate
@@ -4599,11 +4876,14 @@ class AiRepository(
 
         // 3. 本地纯规则提取兜底（当模型不可用、超时、报错或离线时安全平滑生效）
         currentCoroutineContext().ensureActive()
-        val fallback = SmartMemoryExtractor.extractCandidate(
+        val rawFallback = SmartMemoryExtractor.extractCandidate(
             content = content,
             conversationId = conversationId,
             messageId = messageId
         )
+        val fallback = if (forceSessionScope && rawFallback != null) {
+            rawFallback.copy(suggestedScope = "conversation", conversationId = conversationId)
+        } else rawFallback
         if (fallback?.suggestedScope == "conversation" && memoryDao.getContextConversationMemories(conversationId).any {
                 it.scope == "conversation" && SessionSettingReconciler.sameFact(it.content, fallback.distilledContent)
             }) null else fallback
@@ -4617,28 +4897,73 @@ class AiRepository(
         messageId: Long?,
         apiConfigId: Long,
         modelName: String,
-        customPrompt: String
+        customPrompt: String,
+        forceSessionScope: Boolean = false
     ): ModelMemoryExtraction = withContext(Dispatchers.IO) {
         val rawConfig = getDecryptedConfig(apiConfigId) ?: return@withContext ModelMemoryExtraction()
         if (!rawConfig.isEnabled) return@withContext ModelMemoryExtraction()
         val targetModel = modelName.trim().ifBlank { rawConfig.modelName }
         val config = rawConfig.copy(modelName = targetModel)
 
-        val promptTemplate = customPrompt.trim().ifBlank {
-            PersonalizationManager.DEFAULT_AUXILIARY_MEMORY_PROMPT
+        val trimmedCustom = customPrompt.trim()
+        // 当使用内置默认提示词时，切换为与 JSON 协议完全一致的结构化角色指令，消除“要求纯文本/IGNORE”与 JSON 合约的指令冲突
+        val promptTemplate = if (trimmedCustom.isBlank() ||
+            trimmedCustom == PersonalizationManager.DEFAULT_AUXILIARY_MEMORY_PROMPT.trim()
+        ) {
+            PersonalizationManager.DEFAULT_STRUCTURED_MEMORY_ROLE_PROMPT
+        } else {
+            trimmedCustom
         }
-        val sessionScoped = SmartMemoryExtractor.isConversationScoped(content)
-        val existingSettings = if (sessionScoped && conversationId > 0L) memoryDao.getContextConversationMemories(conversationId)
-            .filter { it.scope == "conversation" } else emptyList()
-        val existingGlobalForSmartAdd = if (!sessionScoped) {
-            val allGlobal = memoryDao.getAllActiveGlobalMemories()
-            val similar = com.aiassistant.utils.LongTermMemoryEngine.rankMemories(
+        val sessionScoped = forceSessionScope || SmartMemoryExtractor.isConversationScoped(content)
+        val allSessionSettings = if (sessionScoped && conversationId > 0L) {
+            memoryDao.getContextConversationMemories(conversationId).filter { it.scope == "conversation" }
+        } else emptyList()
+        val existingSettings = if (allSessionSettings.size <= 24) {
+            allSessionSettings
+        } else {
+            val vecSims = queryVectorSimilarities(
+                targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+                conversationId = conversationId,
+                queryText = content,
+                candidates = allSessionSettings.map { it.id to sessionMemoryEmbeddingText(it) }
+            )
+            val topRelevant = com.aiassistant.utils.LongTermMemoryEngine.rankMemories(
                 query = content,
-                candidates = allGlobal,
-                maxResults = 5,
+                candidates = allSessionSettings,
+                vectorSimilarities = vecSims,
+                maxResults = 12,
                 minRelevanceThreshold = 0.05f
             ).map { it.memory }
-            similar.ifEmpty { allGlobal.take(5) }
+            val coreOrAddress = allSessionSettings.filter { mem ->
+                mem.isPinned ||
+                    com.aiassistant.utils.EchoMemoryCategory.fromKey(mem.category).isStaticCore ||
+                    mem.content.contains("称呼") || mem.content.contains("称谓") || mem.content.contains("叫")
+            }
+            (topRelevant + coreOrAddress + allSessionSettings.take(6)).distinctBy { it.id }.take(24)
+        }
+        val existingGlobalForSmartAdd = if (!sessionScoped) {
+            val allGlobal = memoryDao.getAllActiveGlobalMemories()
+            if (allGlobal.isEmpty()) emptyList() else {
+                val vecSims = queryVectorSimilarities(
+                    targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                    conversationId = null,
+                    queryText = content,
+                    candidates = allGlobal.map { it.id to it.content }
+                )
+                val similar = com.aiassistant.utils.LongTermMemoryEngine.rankMemories(
+                    query = content,
+                    candidates = allGlobal,
+                    vectorSimilarities = vecSims,
+                    maxResults = 6,
+                    minRelevanceThreshold = 0.05f
+                ).map { it.memory }
+                // 始终附带核心身份/称呼/约束条目，防止新旧称呼因词面零重叠而漏检冲突
+                val coreIdentityAndRules = allGlobal.filter { mem ->
+                    com.aiassistant.utils.EchoMemoryCategory.fromKey(mem.category).isStaticCore ||
+                        mem.content.contains("称呼") || mem.content.contains("称谓") || mem.content.contains("叫")
+                }.take(8)
+                (similar + coreIdentityAndRules).distinctBy { it.id }.take(12).ifEmpty { allGlobal.take(6) }
+            }
         } else emptyList()
         val settingContract = if (sessionScoped) {
             SessionSettingReconciler.contract(existingSettings) + "\n" +
@@ -5507,12 +5832,12 @@ class AiRepository(
         // The per-conversation switch is authoritative for both background proposals and context injection.
         if (conversation.enableTimeline == false) return@withContext null
 
-        val isRoleplay = hasConversationTag(conversation, "roleplay") || hasConversationTag(conversation, "story")
+        val isRoleplay = isRoleplayConversation(conversation)
         val currentTimelineNodes = timelineNodeDao?.getTimelineNodes(conversationId) ?: emptyList()
 
-        // 核心规范：时间线功能与会话记忆联动，或只要存在时空节点/时间线数据即自动开启
+        // 核心规范：时间线功能与会话记忆联动（默认开启，显式关闭则静默），或只要存在时空节点/时间线数据即自动开启
         val effectiveMemoryEnabled = sessionMemoryEnabled ?: conversation.enableSessionMemory
-        val isSessionMemoryEnabled = effectiveMemoryEnabled == true || (isRoleplay && effectiveMemoryEnabled != false)
+        val isSessionMemoryEnabled = effectiveMemoryEnabled != false
         val hasActiveTimeline = !conversation.currentStoryTime.isNullOrBlank() || currentTimelineNodes.isNotEmpty()
         if (!isSessionMemoryEnabled && !hasActiveTimeline) {
             return@withContext null
@@ -6095,8 +6420,27 @@ class AiRepository(
 
     private data class SplitMemoryResult(
         val staticPrefixBlock: String?,
-        val dynamicTurnBlock: String?
+        val dynamicTurnBlock: String?,
+        val embeddingQueryCtx: EmbeddingQueryContext? = null
     )
+
+    private data class EmbeddingQueryContext(
+        val config: ApiConfig,
+        val model: String,
+        val normalizedUrl: String,
+        val spaceId: String,
+        val dimension: Int,
+        val queryVector: FloatArray,
+        val queryText: String
+    )
+
+    private fun sessionMemoryEmbeddingText(item: MemoryItem): String = item.content.trim()
+
+    private fun timelineNodeEmbeddingText(node: TimelineNode): String =
+        if (node.timeTag.isNotBlank()) "[${node.timeTag.trim()}] ${node.event.trim()}" else node.event.trim()
+
+    private fun summaryChunkEmbeddingText(chunk: ConversationSummaryChunk): String =
+        "${chunk.timeRangeTag.orEmpty()} ${chunk.summaryText}".trim()
 
     // ============ M2 可选 Embedding 语义向量客户端（关闭或无可用嵌入模型时 100% 静默回退 M1 本地引擎） ============
 
@@ -6131,6 +6475,7 @@ class AiRepository(
             val body = response.body()
             if (!response.isSuccessful || body == null || body.error != null || body.data.isNullOrEmpty()) {
                 val errMsg = body?.error?.message ?: "HTTP ${response.code()}"
+                lastEmbeddingError = "嵌入模型 $model 请求失败：$errMsg"
                 recordUsage(ApiUsageStat(apiConfigId = config.id, provider = config.provider, modelName = model,
                     responseTime = elapsed, success = false, errorMessage = errMsg.take(180),
                     requestKind = "embedding", tokenSource = "unknown", completionStatus = "failed"))
@@ -6139,64 +6484,87 @@ class AiRepository(
             val ordered = body.data.sortedBy { it.index }.mapNotNull { it.embedding?.takeIf { vec -> vec.isNotEmpty() } }
             val promptTokens = body.usage?.prompt_tokens ?: inputs.sumOf(::estimateTokenCount)
             val totalTokens = body.usage?.total_tokens ?: promptTokens
+            val ok = ordered.size == inputs.size
+            if (ok) {
+                lastEmbeddingError = null
+            } else {
+                lastEmbeddingError = "嵌入接口返回条数不完整（期望 ${inputs.size}，实得 ${ordered.size}）"
+            }
             recordUsage(ApiUsageStat(apiConfigId = config.id, provider = config.provider, modelName = model,
                 inputTokens = promptTokens, outputTokens = 0, totalTokens = totalTokens, responseTime = elapsed,
-                success = ordered.size == inputs.size, requestKind = "embedding",
+                success = ok, requestKind = "embedding",
                 tokenSource = if (body.usage?.prompt_tokens != null) "reported" else "estimated",
-                completionStatus = if (ordered.size == inputs.size) "completed" else "failed"))
-            if (ordered.size == inputs.size) ordered else null
+                completionStatus = if (ok) "completed" else "failed"))
+            if (ok) ordered else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            lastEmbeddingError = "嵌入请求异常：${e.message?.take(120) ?: e.javaClass.simpleName}"
             Log.w(tag, "Embedding 请求异常（自动降级本地混合检索）: ${e.message}")
             null
         }
     }
 
-    private suspend fun queryVectorSimilarities(
-        targetType: String,
-        conversationId: Long?,
+    private suspend fun prepareEmbeddingQueryContext(
         queryText: String,
-        candidates: List<Pair<Long, String>>
-    ): Map<Long, Float> = withContext(Dispatchers.IO) {
-        if (queryText.isBlank() || candidates.isEmpty()) return@withContext emptyMap()
-        val pair = resolveEmbeddingConfig() ?: return@withContext emptyMap()
-        val dao = effectiveVectorEmbeddingDao() ?: return@withContext emptyMap()
+        conversationId: Long? = null
+    ): EmbeddingQueryContext? = withContext(Dispatchers.IO) {
+        val cleanQuery = queryText.trim()
+        if (cleanQuery.isBlank()) return@withContext null
+        val pair = resolveEmbeddingConfig() ?: return@withContext null
         val (config, model) = pair
         val normalizedUrl = normalizeApiBaseUrl(config.baseUrl, config.apiType)
-        val queryVecList = fetchEmbeddings(config, model, listOf(queryText.take(1500)), conversationId ?: 0L)?.firstOrNull()
-            ?: return@withContext emptyMap()
+        val queryVecList = fetchEmbeddings(config, model, listOf(cleanQuery.take(1500)), conversationId ?: 0L)?.firstOrNull()
+            ?: return@withContext null
         val dim = queryVecList.size
-        if (dim <= 0) return@withContext emptyMap()
+        if (dim <= 0) return@withContext null
         val spaceId = com.aiassistant.utils.SemanticEmbeddingEngine.computeSpaceId(normalizedUrl, model, dim)
-        val queryArr = queryVecList.toFloatArray()
+        EmbeddingQueryContext(
+            config = config,
+            model = model,
+            normalizedUrl = normalizedUrl,
+            spaceId = spaceId,
+            dimension = dim,
+            queryVector = queryVecList.toFloatArray(),
+            queryText = cleanQuery
+        )
+    }
 
-        val existingRows = if (conversationId != null && targetType != com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY) {
-            dao.getByTypeConversationAndSpace(targetType, conversationId, spaceId)
+    private suspend fun scoreCandidatesWithEmbedding(
+        queryCtx: EmbeddingQueryContext?,
+        targetType: String,
+        conversationId: Long?,
+        candidates: List<Pair<Long, String>>
+    ): Map<Long, Float> = withContext(Dispatchers.IO) {
+        if (queryCtx == null || candidates.isEmpty()) return@withContext emptyMap()
+        val dao = effectiveVectorEmbeddingDao() ?: return@withContext emptyMap()
+        val isGlobalTarget = targetType == com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY
+        val existingRows = if (!isGlobalTarget && conversationId != null) {
+            dao.getByTypeConversationAndSpace(targetType, conversationId, queryCtx.spaceId)
         } else {
-            dao.getByTypeAndSpace(targetType, spaceId)
+            dao.getByTypeAndSpace(targetType, queryCtx.spaceId)
         }
         val rowById = existingRows.associateBy { it.targetId }.toMutableMap()
 
-        // 按需补齐少量缺失或内容变更的候选向量（每轮最多 16 条，防止拖慢聊天）
+        // 按需补齐缺失或内容变更的候选向量（每池每轮最多 16 条，防止拖慢聊天）
         val missing = candidates.filter { (id, text) ->
             val currentHash = com.aiassistant.utils.SemanticEmbeddingEngine.computeContentHash(text)
             rowById[id]?.contentHash != currentHash
         }.take(com.aiassistant.utils.SemanticEmbeddingEngine.MAX_BATCH_ITEMS)
         if (missing.isNotEmpty()) {
-            val vectors = fetchEmbeddings(config, model, missing.map { it.second.take(1500) }, conversationId ?: 0L)
+            val vectors = fetchEmbeddings(queryCtx.config, queryCtx.model, missing.map { it.second.take(1500) }, conversationId ?: 0L)
             if (vectors != null && vectors.size == missing.size) {
                 val now = System.currentTimeMillis()
                 val entities = missing.mapIndexedNotNull { idx, (id, text) ->
                     val vec = vectors[idx]
-                    if (vec.size != dim) return@mapIndexedNotNull null
+                    if (vec.size != queryCtx.dimension) return@mapIndexedNotNull null
                     VectorEmbeddingEntity(
                         targetType = targetType,
                         targetId = id,
-                        conversationId = conversationId,
+                        conversationId = if (isGlobalTarget) null else conversationId,
                         contentHash = com.aiassistant.utils.SemanticEmbeddingEngine.computeContentHash(text),
-                        embeddingSpaceId = spaceId,
-                        dimension = dim,
+                        embeddingSpaceId = queryCtx.spaceId,
+                        dimension = queryCtx.dimension,
                         vectorBlob = com.aiassistant.utils.SemanticEmbeddingEngine.encodeVector(vec),
                         updatedAt = now
                     )
@@ -6211,67 +6579,218 @@ class AiRepository(
         val sims = HashMap<Long, Float>(candidates.size)
         for ((id, _) in candidates) {
             val entity = rowById[id] ?: continue
-            if (entity.dimension != dim) continue
+            if (entity.dimension != queryCtx.dimension) continue
             val docArr = com.aiassistant.utils.SemanticEmbeddingEngine.decodeVector(entity.vectorBlob)
-            val sim = com.aiassistant.utils.SemanticEmbeddingEngine.cosineSimilarity(queryArr, docArr)
+            val sim = com.aiassistant.utils.SemanticEmbeddingEngine.cosineSimilarity(queryCtx.queryVector, docArr)
             if (sim > 0f) sims[id] = sim
         }
         sims
     }
 
+    private suspend fun queryVectorSimilarities(
+        targetType: String,
+        conversationId: Long?,
+        queryText: String,
+        candidates: List<Pair<Long, String>>
+    ): Map<Long, Float> = withContext(Dispatchers.IO) {
+        if (queryText.isBlank() || candidates.isEmpty()) return@withContext emptyMap()
+        val queryCtx = prepareEmbeddingQueryContext(queryText, conversationId) ?: return@withContext emptyMap()
+        scoreCandidatesWithEmbedding(queryCtx, targetType, conversationId, candidates)
+    }
+
+    private data class IndexTargetRecord(
+        val targetType: String,
+        val targetId: Long,
+        val conversationId: Long?,
+        val text: String
+    )
+
+    private suspend fun collectAllEmbeddingTargets(): List<IndexTargetRecord> {
+        val records = mutableListOf<IndexTargetRecord>()
+        memoryDao.getAllActiveGlobalMemories().forEach { mem ->
+            val t = mem.content.trim()
+            if (t.isNotBlank()) {
+                records += IndexTargetRecord(
+                    targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                    targetId = mem.id,
+                    conversationId = null,
+                    text = t
+                )
+            }
+        }
+        runCatching {
+            val db = com.aiassistant.AiAssistantApp.instance.database.openHelper.readableDatabase
+            db.query(
+                "SELECT id, conversationId, content FROM memory_items WHERE scope = 'conversation' AND isEnabled = 1 AND archivedAt IS NULL"
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val convId = if (c.isNull(1)) null else c.getLong(1)
+                    val content = c.getString(2).orEmpty().trim()
+                    if (convId != null && content.isNotBlank()) {
+                        records += IndexTargetRecord(
+                            targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+                            targetId = id,
+                            conversationId = convId,
+                            text = content
+                        )
+                    }
+                }
+            }
+            db.query("SELECT id, conversationId, timeTag, eventContent FROM timeline_nodes").use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val convId = c.getLong(1)
+                    val timeTag = c.getString(2).orEmpty().trim()
+                    val event = c.getString(3).orEmpty().trim()
+                    val text = if (timeTag.isNotBlank()) "[$timeTag] $event" else event
+                    if (text.isNotBlank()) {
+                        records += IndexTargetRecord(
+                            targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE,
+                            targetId = id,
+                            conversationId = convId,
+                            text = text
+                        )
+                    }
+                }
+            }
+            val chunksByConv = linkedMapOf<Long, MutableList<ConversationSummaryChunk>>()
+            db.query(
+                "SELECT id, conversationId, chunkIndex, startMessageId, endMessageId, messageCount, summaryText, keywords, timeRangeTag, isPinned, sourceKind, status, tokenCount, createdAt, updatedAt FROM conversation_summary_chunks ORDER BY conversationId ASC, chunkIndex ASC"
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val chunk = ConversationSummaryChunk(
+                        id = c.getLong(0),
+                        conversationId = c.getLong(1),
+                        chunkIndex = c.getInt(2),
+                        startMessageId = c.getLong(3),
+                        endMessageId = c.getLong(4),
+                        messageCount = c.getInt(5),
+                        summaryText = c.getString(6).orEmpty(),
+                        keywords = if (c.isNull(7)) null else c.getString(7),
+                        timeRangeTag = if (c.isNull(8)) null else c.getString(8),
+                        isPinned = c.getInt(9) != 0,
+                        sourceKind = c.getString(10).orEmpty(),
+                        status = c.getString(11).orEmpty(),
+                        tokenCount = c.getInt(12),
+                        createdAt = c.getLong(13),
+                        updatedAt = c.getLong(14)
+                    )
+                    chunksByConv.getOrPut(chunk.conversationId) { mutableListOf() }.add(chunk)
+                }
+            }
+            chunksByConv.forEach { (convId, convChunks) ->
+                com.aiassistant.utils.LongTermMemoryEngine.filterIndependentPlotChunks(convChunks).forEach { chunk ->
+                    val text = summaryChunkEmbeddingText(chunk)
+                    if (text.isNotBlank()) {
+                        records += IndexTargetRecord(
+                            targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SUMMARY_CHUNK,
+                            targetId = chunk.id,
+                            conversationId = convId,
+                            text = text
+                        )
+                    }
+                }
+            }
+        }
+        return records
+    }
+
     suspend fun getEmbeddingIndexStats(): EmbeddingIndexStats = withContext(Dispatchers.IO) {
         val settings = personalizationManager.getSettings()
-        val total = memoryDao.getAllActiveGlobalMemories().size
+        val allTargets = collectAllEmbeddingTargets()
+        val globalTargets = allTargets.filter { it.targetType == com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY }
+        val sessionTargets = allTargets.filter { it.targetType == com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY }
+        val timelineTargets = allTargets.filter { it.targetType == com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE }
+        val chunkTargets = allTargets.filter { it.targetType == com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SUMMARY_CHUNK }
+        val totalGlobal = globalTargets.size
         val pair = resolveEmbeddingConfig()
         if (!settings.embeddingEnabled) {
-            return@withContext EmbeddingIndexStats(enabled = false, configured = false, totalGlobalMemories = total,
-                message = "未开启（当前使用零费用本地混合检索）")
+            return@withContext EmbeddingIndexStats(
+                enabled = false,
+                configured = false,
+                totalGlobalMemories = totalGlobal,
+                totalSessionItems = sessionTargets.size,
+                totalTimelineNodes = timelineTargets.size,
+                totalSummaryChunks = chunkTargets.size,
+                message = "未开启（当前使用零费用本地混合检索）"
+            )
         }
         if (pair == null) {
-            return@withContext EmbeddingIndexStats(enabled = true, configured = false, totalGlobalMemories = total,
-                modelName = settings.embeddingModel, message = "请选择支持 /embeddings 接口的 OpenAI 兼容配置并填写嵌入模型名")
+            return@withContext EmbeddingIndexStats(
+                enabled = true,
+                configured = false,
+                totalGlobalMemories = totalGlobal,
+                totalSessionItems = sessionTargets.size,
+                totalTimelineNodes = timelineTargets.size,
+                totalSummaryChunks = chunkTargets.size,
+                modelName = settings.embeddingModel,
+                message = "请选择支持 /embeddings 接口的 OpenAI 兼容配置并填写嵌入模型名",
+                lastError = lastEmbeddingError
+            )
         }
         val dao = effectiveVectorEmbeddingDao()
         val (config, model) = pair
         val normalizedUrl = normalizeApiBaseUrl(config.baseUrl, config.apiType)
-        val probeRows = dao?.getByTypeAndSpace(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, "").orEmpty()
-        // 通过最新空间指纹匹配已索引条数
-        val allMemIds = memoryDao.getAllActiveGlobalMemories().map { it.id }
-        var matchedCount = 0
+        var indexedGlobal = 0
+        var indexedSession = 0
+        var indexedTimeline = 0
+        var indexedChunks = 0
         var dim = 0
         var spaceId = ""
-        if (dao != null && allMemIds.isNotEmpty()) {
-            // 探测常见维度对应的最新空间或从最新一行读出
+        if (dao != null) {
             val db = com.aiassistant.AiAssistantApp.instance.database.openHelper.readableDatabase
-            db.query("SELECT embeddingSpaceId, dimension, COUNT(*) FROM vector_embeddings WHERE targetType='memory' GROUP BY embeddingSpaceId ORDER BY MAX(updatedAt) DESC LIMIT 1").use { c ->
-                if (c.moveToFirst()) {
+            db.query("SELECT embeddingSpaceId, dimension FROM vector_embeddings GROUP BY embeddingSpaceId ORDER BY MAX(updatedAt) DESC LIMIT 4").use { c ->
+                while (c.moveToNext()) {
                     val foundSpace = c.getString(0)
                     val foundDim = c.getInt(1)
                     val expectedSpace = com.aiassistant.utils.SemanticEmbeddingEngine.computeSpaceId(normalizedUrl, model, foundDim)
                     if (foundSpace == expectedSpace) {
                         spaceId = foundSpace
                         dim = foundDim
-                        matchedCount = dao.getByIdsAndSpace(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, allMemIds, foundSpace).size
+                        break
                     }
                 }
             }
+            if (spaceId.isNotBlank()) {
+                val globalIds = globalTargets.map { it.targetId }.toSet()
+                val sessionIds = sessionTargets.map { it.targetId }.toSet()
+                val timelineIds = timelineTargets.map { it.targetId }.toSet()
+                val chunkIds = chunkTargets.map { it.targetId }.toSet()
+                indexedGlobal = dao.getByTypeAndSpace(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, spaceId).count { it.targetId in globalIds }
+                indexedSession = dao.getByTypeAndSpace(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY, spaceId).count { it.targetId in sessionIds }
+                indexedTimeline = dao.getByTypeAndSpace(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE, spaceId).count { it.targetId in timelineIds }
+                indexedChunks = dao.getByTypeAndSpace(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SUMMARY_CHUNK, spaceId).count { it.targetId in chunkIds }
+            }
         }
-        val statusText = if (total == 0) "全局记忆库为空，添加记忆后将自动建索"
-        else if (matchedCount >= total && dim > 0) "已就绪 · $matchedCount/$total 条全局记忆已建索（${dim}维）"
-        else "待建索 · $matchedCount/$total 条已同步，点击下方按钮可立即构建或补齐向量索引"
+        val totalAll = allTargets.size
+        val indexedAll = indexedGlobal + indexedSession + indexedTimeline + indexedChunks
+        val breakdown = "全局 $indexedGlobal/$totalGlobal · 会话设定 $indexedSession/${sessionTargets.size} · 时间线 $indexedTimeline/${timelineTargets.size} · 剧情块 $indexedChunks/${chunkTargets.size}"
+        val statusText = when {
+            totalAll == 0 -> "记忆与时间线均为空，新增内容后将自动按需建索"
+            indexedAll >= totalAll && dim > 0 -> "已就绪（${dim}维）· $breakdown"
+            else -> "待建索（$indexedAll/$totalAll）· $breakdown"
+        }
         EmbeddingIndexStats(
             enabled = true,
             configured = true,
-            indexedGlobalMemories = matchedCount,
-            totalGlobalMemories = total,
+            indexedGlobalMemories = indexedGlobal,
+            totalGlobalMemories = totalGlobal,
+            indexedSessionItems = indexedSession,
+            totalSessionItems = sessionTargets.size,
+            indexedTimelineNodes = indexedTimeline,
+            totalTimelineNodes = timelineTargets.size,
+            indexedSummaryChunks = indexedChunks,
+            totalSummaryChunks = chunkTargets.size,
             dimension = dim,
             modelName = model,
             spaceId = spaceId,
-            message = statusText
+            message = statusText,
+            lastError = lastEmbeddingError
         )
     }
 
-    /** 断点可续传的全局记忆向量索引测试与构建（切换模型后自动隔离旧空间并重建）。 */
+    /** 断点可续传的全量向量索引测试与构建（覆盖全局记忆、会话设定、时间线节点与独立剧情块；切换模型后自动隔离旧空间并重建）。 */
     suspend fun rebuildGlobalMemoryEmbeddings(
         onProgress: ((done: Int, total: Int) -> Unit)? = null
     ): Result<EmbeddingIndexStats> = withContext(Dispatchers.IO) {
@@ -6281,38 +6800,47 @@ class AiRepository(
             val dao = effectiveVectorEmbeddingDao() ?: error("向量索引存储不可用")
             val (config, model) = pair
             val normalizedUrl = normalizeApiBaseUrl(config.baseUrl, config.apiType)
-            val memories = memoryDao.getAllActiveGlobalMemories()
-            // 即使记忆库为空，也做一次最小连通性探针校验模型可用
-            val probeText = memories.firstOrNull()?.content ?: "Echo embedding connectivity check"
+            val allTargets = collectAllEmbeddingTargets()
+            // 即使全部记忆为空，也做一次最小连通性探针校验模型可用
+            val probeText = allTargets.firstOrNull()?.text ?: "Echo embedding connectivity check"
             val probeVec = fetchEmbeddings(config, model, listOf(probeText.take(1500)))?.firstOrNull()
-                ?: error("嵌入模型请求失败，请检查所选渠道是否支持 /embeddings 及模型名是否正确")
+                ?: error(lastEmbeddingError ?: "嵌入模型请求失败，请检查所选渠道是否支持 /embeddings 及模型名是否正确")
             val dim = probeVec.size
             check(dim > 0) { "嵌入模型返回的向量维度无效" }
             val spaceId = com.aiassistant.utils.SemanticEmbeddingEngine.computeSpaceId(normalizedUrl, model, dim)
             dao.purgeStaleSpaces(spaceId)
 
-            val existing = dao.getByTypeAndSpace(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, spaceId)
-                .associateBy { it.targetId }
-            val toIndex = memories.filter { mem ->
-                val hash = com.aiassistant.utils.SemanticEmbeddingEngine.computeContentHash(mem.content)
-                existing[mem.id]?.contentHash != hash
+            val existingByKey = HashMap<Pair<String, Long>, String>()
+            listOf(
+                com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+                com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE,
+                com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SUMMARY_CHUNK
+            ).forEach { targetType ->
+                dao.getByTypeAndSpace(targetType, spaceId).forEach { row ->
+                    existingByKey[targetType to row.targetId] = row.contentHash
+                }
             }
-            var processed = memories.size - toIndex.size
-            onProgress?.invoke(processed, memories.size)
-            val batches = com.aiassistant.utils.SemanticEmbeddingEngine.batchByTokenBudget(toIndex, { it.content })
+            val toIndex = allTargets.filter { rec ->
+                val hash = com.aiassistant.utils.SemanticEmbeddingEngine.computeContentHash(rec.text)
+                existingByKey[rec.targetType to rec.targetId] != hash
+            }
+            var processed = allTargets.size - toIndex.size
+            onProgress?.invoke(processed, allTargets.size)
+            val batches = com.aiassistant.utils.SemanticEmbeddingEngine.batchByTokenBudget(toIndex, { it.text })
             for (batch in batches) {
                 currentCoroutineContext().ensureActive()
-                val vectors = fetchEmbeddings(config, model, batch.map { it.content.take(1500) })
+                val vectors = fetchEmbeddings(config, model, batch.map { it.text.take(1500) })
                     ?: error("构建向量索引在第 ${processed + 1} 条附近中断，已保存前面进度，可点击重试继续")
                 val now = System.currentTimeMillis()
-                val entities = batch.mapIndexedNotNull { idx, mem ->
+                val entities = batch.mapIndexedNotNull { idx, rec ->
                     val vec = vectors.getOrNull(idx) ?: return@mapIndexedNotNull null
                     if (vec.size != dim) return@mapIndexedNotNull null
                     VectorEmbeddingEntity(
-                        targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
-                        targetId = mem.id,
-                        conversationId = null,
-                        contentHash = com.aiassistant.utils.SemanticEmbeddingEngine.computeContentHash(mem.content),
+                        targetType = rec.targetType,
+                        targetId = rec.targetId,
+                        conversationId = rec.conversationId,
+                        contentHash = com.aiassistant.utils.SemanticEmbeddingEngine.computeContentHash(rec.text),
                         embeddingSpaceId = spaceId,
                         dimension = dim,
                         vectorBlob = com.aiassistant.utils.SemanticEmbeddingEngine.encodeVector(vec),
@@ -6321,7 +6849,7 @@ class AiRepository(
                 }
                 if (entities.isNotEmpty()) dao.upsertAll(entities)
                 processed += batch.size
-                onProgress?.invoke(processed, memories.size)
+                onProgress?.invoke(processed, allTargets.size)
             }
             getEmbeddingIndexStats()
         }.onFailure { if (it is CancellationException) throw it }
@@ -6332,12 +6860,14 @@ class AiRepository(
         currentUserMessage: String,
         tokenBudget: Int,
         options: ChatRequestOptions? = null,
-        recentMessagesHint: List<Message> = emptyList()
+        recentMessagesHint: List<Message> = emptyList(),
+        allowRemoteEmbedding: Boolean = true
     ): SplitMemoryResult {
+        val isStudioRoleplay = isStudioRoleplayConversation(conversation)
         val isRoleplay = isRoleplayConversation(conversation)
         val settings = personalizationManager.getSettings()
-        // 角色扮演会话中严格隔离跨会话全局长期记忆，防止外部工作/代码等日常偏好污染小说剧情
-        val extMemoryEnabled = if (isRoleplay) false else (options?.enableExternalMemory ?: conversation.enableExternalMemory ?: false)
+        // 仅创作工坊会话由 RoleplayRepository 独立管理跨会话记忆开关；普通对话（含普通对话角色扮演）完全遵从用户显式开关（默认关闭）
+        val extMemoryEnabled = if (isStudioRoleplay) false else (options?.enableExternalMemory ?: conversation.enableExternalMemory ?: false)
 
         // 取消 LIMIT 80 硬截断：会话专属记忆与全局长期记忆分别全量读取活跃未归档记录
         val sessionMemories = if ((options?.enableSessionMemory ?: conversation.enableSessionMemory) == false) {
@@ -6365,9 +6895,9 @@ class AiRepository(
             val lower = memory.content.lowercase(java.util.Locale.ROOT)
             val constraintMarkers = listOf(
                 "行为约束", "用户偏好", "约束", "规则", "规范",
-                "不允许", "禁止", "切勿", "不要", "避免", "严禁", "不许", "不得", "不能",
-                "必须", "始终", "永远", "称呼", "叫我", "自称", "身份", "尊称", "规矩",
-                "雷区", "禁忌", "别叫", "不要叫", "格式要求", "不准", "特助", "老板"
+                "不允许", "禁止", "切勿", "严禁", "不许", "不得", "不准",
+                "必须", "始终", "永远", "称呼", "称谓", "改叫", "改称", "叫我", "自称", "尊称", "规矩",
+                "雷区", "禁忌", "别叫", "不要叫", "格式要求"
             )
             return constraintMarkers.any { lower.contains(it) }
         }
@@ -6395,28 +6925,37 @@ class AiRepository(
             return true
         }
 
-        // 1. Zone 1 静态核心画像与已确认约束（优雅预算上限，绝不再因规则较多而抛异常阻断聊天！）
+        // 1. Zone 1 静态核心画像与已确认约束：预算溢出时按「置顶 > 最新修改(updatedAt DESC)」优先保留新修订，
+        // 选定后再恢复稳定顺序（置顶 > createdAt ASC）写入 Zone 1，同时保障最新称呼/规则不被挤掉与前缀缓存稳定。
         val overflowDirectives = mutableListOf<MemoryItem>()
         if (allDirectives.isNotEmpty()) {
             val directiveBudget = if (sessionMemories.isNotEmpty() || !conversation.currentStoryTime.isNullOrBlank()) {
                 (tokenBudget * 0.55f).toInt().coerceAtLeast(minOf(tokenBudget, 400))
             } else tokenBudget
-            val lines = mutableListOf<String>()
-            var cost = 48
-            for (item in allDirectives) {
+            fun formatDirectiveLine(item: MemoryItem): String {
                 val catPrefix = if (item.scope != "conversation") {
                     val cat = com.aiassistant.utils.EchoMemoryCategory.fromKey(item.category)
                     if (cat.isStaticCore && !item.content.trim().startsWith("【")) "【${cat.displayName}】" else ""
                 } else ""
-                val line = "- $catPrefix${SmartMemoryExtractor.sanitizeMetaLanguage(item.content.trim())}"
-                val lineCost = estimateTokenCount(line) + 4
-                if (cost + lineCost <= directiveBudget || lines.isEmpty()) {
-                    lines += line
+                return "- $catPrefix${SmartMemoryExtractor.sanitizeMetaLanguage(item.content.trim())}"
+            }
+            val prioritized = allDirectives.sortedWith(
+                compareByDescending<MemoryItem> { it.isPinned }
+                    .thenByDescending { it.updatedAt }
+                    .thenByDescending { it.id }
+            )
+            val chosenIds = mutableSetOf<Long>()
+            var cost = 48
+            for (item in prioritized) {
+                val lineCost = estimateTokenCount(formatDirectiveLine(item)) + 4
+                if (cost + lineCost <= directiveBudget || chosenIds.isEmpty()) {
+                    chosenIds += item.id
                     cost += lineCost
                 } else {
                     overflowDirectives += item
                 }
             }
+            val lines = allDirectives.filter { it.id in chosenIds }.map(::formatDirectiveLine)
             if (lines.isNotEmpty()) {
                 val block = "<confirmed_constraints>\n已确认的核心画像、会话规则与行为约束（持久生效，冲突时以用户最新明确修订为准）：\n${lines.joinToString("\n")}\n</confirmed_constraints>"
                 staticBlocks += block
@@ -6426,7 +6965,7 @@ class AiRepository(
 
         // 2. 独立时间线注入 (<session_timeline>)：
         // Zone 1 使用确定性时序窗口（不随本轮用户输入重排，保持前缀缓存命中）；
-        // 若超长故事时间线溢出窗口，则在 Zone 3 中按本轮相关性补充召回。
+        // 若超长故事时间线溢出窗口，则在 Zone 3 中按本轮高阈值混合相关性补充召回。
         val timelineNodes = try {
             timelineNodeDao?.getTimelineNodes(conversation.id) ?: emptyList()
         } catch (_: Exception) {
@@ -6461,66 +7000,123 @@ class AiRepository(
                 !TimelineMemoryHelper.isExplicitTimelineEvent(trimmed)
             }
             .distinctBy { SmartMemoryExtractor.sanitizeMetaLanguage(it.content.trim()) }
-        val cleanSessionSettings = cleanSessionSettingItems.map { SmartMemoryExtractor.sanitizeMetaLanguage(it.content.trim()) }
 
-        val overflowSessionSettings = mutableListOf<String>()
-        if (cleanSessionSettings.isNotEmpty()) {
+        val overflowSessionSettingItems = mutableListOf<MemoryItem>()
+        if (cleanSessionSettingItems.isNotEmpty()) {
             val lines = mutableListOf<String>()
             var cost = 48
-            for (setting in cleanSessionSettings) {
+            for (item in cleanSessionSettingItems) {
+                val setting = SmartMemoryExtractor.sanitizeMetaLanguage(item.content.trim())
                 val line = "- $setting"
                 val tokens = estimateTokenCount(line) + 4
                 if (cost + tokens <= tokenBudget - usedTokens) {
                     lines += line
                     cost += tokens
                 } else {
-                    overflowSessionSettings += setting
+                    overflowSessionSettingItems += item
                 }
             }
             if (lines.isNotEmpty()) appendStaticBudgeted("<session_memory>\n【当前会话专属设定与规则】：\n${lines.joinToString("\n")}\n</session_memory>")
         }
 
         // 4. Zone 3 本轮动态检索与近端锚点强化（完全位于当前用户消息尾部，0% 缓存击穿！）
+        // 仅当用户本轮发言极短（<=10字，如“继续”“好的”）时才借用上一条助手回复末尾语境，避免长回复引入无关历史关键词
+        val cleanUserQuery = currentUserMessage.trim()
         val sceneQuery = buildString {
-            if (currentUserMessage.isNotBlank()) append(currentUserMessage)
-            recentMessagesHint.lastOrNull { it.role == "assistant" }?.content?.take(180)?.let {
-                if (isNotEmpty()) append('\n')
-                append(it)
+            if (cleanUserQuery.isNotBlank()) append(cleanUserQuery)
+            if (cleanUserQuery.length <= 10) {
+                recentMessagesHint.lastOrNull { it.role == "assistant" }?.content?.takeLast(120)?.trim()?.let { tail ->
+                    if (tail.isNotBlank()) {
+                        if (isNotEmpty()) append('\n')
+                        append(tail)
+                    }
+                }
             }
         }
 
-        // 4a. 解决痛点 #1（已保存设定与时间线被模型忘记）：在 Zone 3 注入紧凑的近端场景锚点提醒
+        val allSettingPool = (sessionDirectives + cleanSessionSettingItems).distinctBy { it.id }
+        val activeTimelinePool = if (shouldInjectTimelineContext) timelineNodes else emptyList()
+        val dynamicGlobalPool = (normalLongTermMemories + overflowDirectives.filter { it.scope != "conversation" }).distinctBy { it.id }
+
+        // 单轮一次查询向量编码，跨「会话设定 / 时间线 / 跨会话长期记忆 / 剧情块(M3)」全面复用，避免重复网络请求
+        val needsVectorLookup = allowRemoteEmbedding && sceneQuery.isNotBlank() &&
+            (allSettingPool.isNotEmpty() || activeTimelinePool.isNotEmpty() || dynamicGlobalPool.isNotEmpty())
+        val embeddingQueryCtx = if (needsVectorLookup) {
+            prepareEmbeddingQueryContext(sceneQuery, conversation.id)
+        } else null
+
+        val settingVectorScores = if (embeddingQueryCtx != null && allSettingPool.isNotEmpty()) {
+            scoreCandidatesWithEmbedding(
+                queryCtx = embeddingQueryCtx,
+                targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY,
+                conversationId = conversation.id,
+                candidates = allSettingPool.map { it.id to sessionMemoryEmbeddingText(it) }
+            )
+        } else emptyMap()
+
+        val timelineVectorScores = if (embeddingQueryCtx != null && activeTimelinePool.isNotEmpty()) {
+            scoreCandidatesWithEmbedding(
+                queryCtx = embeddingQueryCtx,
+                targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE,
+                conversationId = conversation.id,
+                candidates = activeTimelinePool.map { it.id to timelineNodeEmbeddingText(it) }
+            )
+        } else emptyMap()
+
+        // 4a. 近端连续性锚点：拆分“当前生效状态/设定”与“过往背景时间线”，并传入自适应语义向量分数
         if (settings.enableSettingContinuityAnchor && sceneQuery.isNotBlank() &&
-            (sessionMemories.isNotEmpty() || (shouldInjectTimelineContext && (timelineNodes.isNotEmpty() || currentStoryTime != null)))) {
-            val allSettingPool = (sessionDirectives + cleanSessionSettingItems).distinctBy { it.id }
-            val activeTimelinePool = if (shouldInjectTimelineContext) timelineNodes else emptyList()
+            (allSettingPool.isNotEmpty() || (shouldInjectTimelineContext && (activeTimelinePool.isNotEmpty() || currentStoryTime != null)))) {
             val anchorBlock = com.aiassistant.utils.LongTermMemoryEngine.selectSceneRelevantContinuityAnchors(
                 query = sceneQuery,
                 sessionSettings = allSettingPool,
                 timelineNodes = activeTimelinePool,
                 currentStoryTime = if (shouldInjectTimelineContext) currentStoryTime else null,
+                settingVectorScores = settingVectorScores,
+                timelineVectorScores = timelineVectorScores,
                 maxSettings = 4,
                 maxTimelineNodes = 3,
                 maxTokens = minOf(420, ((tokenBudget - usedTokens).coerceAtLeast(240)))
             )
             if (!anchorBlock.isNullOrBlank()) {
-                // 近端锚点本身极精简（<=420 token），即便主预算吃紧也尽量附带确保不遗忘设定
                 if (!appendDynamicBudgeted(anchorBlock)) {
                     dynamicBlocks += anchorBlock
                 }
             }
         }
 
-        if (overflowTimelineNodes.isNotEmpty() && currentUserMessage.isNotBlank()) {
+        if (overflowTimelineNodes.isNotEmpty() && sceneQuery.isNotBlank()) {
             val bm25 = com.aiassistant.utils.LongTermMemoryEngine.scoreDocumentsBm25(sceneQuery, overflowTimelineNodes) {
                 "${it.timeTag} ${it.event}"
             }
-            val recalled = bm25.entries.sortedByDescending { it.value }.map { overflowTimelineNodes[it.key] }
+            val vecThreshold = com.aiassistant.utils.SemanticEmbeddingEngine.adaptiveVectorThreshold(
+                overflowTimelineNodes.mapNotNull { timelineVectorScores[it.id] }
+            )
+            val bm25Gate = com.aiassistant.utils.LongTermMemoryEngine.bm25HitThreshold(overflowTimelineNodes.size, 1.15f)
+            val recalled = overflowTimelineNodes.mapIndexedNotNull { idx, node ->
+                val rawBm25 = bm25[idx] ?: 0f
+                val vecSim = timelineVectorScores[node.id] ?: 0f
+                val bm25Hit = rawBm25 >= bm25Gate
+                val vecHit = vecSim >= vecThreshold
+                if (!bm25Hit && !vecHit) null else {
+                    val score = (if (bm25Hit) com.aiassistant.utils.LongTermMemoryEngine.saturateBm25(rawBm25) * 0.55f else 0f) +
+                        (if (vecHit) vecSim * 0.45f else 0f)
+                    node to score
+                }
+            }.sortedByDescending { it.second }
+                .take(3)
+                .map { it.first }
+                .sortedWith(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt })
+
             if (recalled.isNotEmpty()) {
                 val lines = mutableListOf<String>()
-                var cost = 48
+                var cost = 56
                 for (node in recalled) {
-                    val line = "- [${node.timeTag}] ${node.event}"
+                    val relHint = if (!currentStoryTime.isNullOrBlank() && node.timeTag.isNotBlank()) {
+                        TimelineMemoryHelper.calculateRelativeTime(node.timeTag, currentStoryTime)
+                            ?.takeIf { it.isNotBlank() && it != "同一时间" }
+                            ?.let { "（$it · 已发生）" } ?: "（较早节点 · 已发生）"
+                    } else "（较早节点 · 已发生）"
+                    val line = "- [${node.timeTag}]$relHint ${node.event}"
                     val tokens = estimateTokenCount(line) + 4
                     if (cost + tokens <= tokenBudget - usedTokens) {
                         lines += line
@@ -6528,18 +7124,35 @@ class AiRepository(
                     }
                 }
                 if (lines.isNotEmpty()) {
-                    appendDynamicBudgeted("<recalled_timeline_context>\n【本轮关联的早期时间线回忆】：\n${lines.joinToString("\n")}\n</recalled_timeline_context>")
+                    appendDynamicBudgeted(
+                        "<recalled_timeline_context>\n【本轮关联的过往时间线背景（已发生的早期经历，仅供回忆参考，切勿当成当前未办计划重复执行）】：\n${lines.joinToString("\n")}\n</recalled_timeline_context>"
+                    )
                 }
             }
         }
 
-        if (overflowSessionSettings.isNotEmpty() && currentUserMessage.isNotBlank()) {
-            val bm25 = com.aiassistant.utils.LongTermMemoryEngine.scoreDocumentsBm25(sceneQuery, overflowSessionSettings) { it }
-            val recalledSettings = bm25.entries.sortedByDescending { it.value }.map { overflowSessionSettings[it.key] }
+        if (overflowSessionSettingItems.isNotEmpty() && sceneQuery.isNotBlank()) {
+            val bm25 = com.aiassistant.utils.LongTermMemoryEngine.scoreDocumentsBm25(sceneQuery, overflowSessionSettingItems) { it.content }
+            val vecThreshold = com.aiassistant.utils.SemanticEmbeddingEngine.adaptiveVectorThreshold(
+                overflowSessionSettingItems.mapNotNull { settingVectorScores[it.id] }
+            )
+            val bm25Gate = com.aiassistant.utils.LongTermMemoryEngine.bm25HitThreshold(overflowSessionSettingItems.size, 1.05f)
+            val recalledSettings = overflowSessionSettingItems.mapIndexedNotNull { idx, item ->
+                val rawBm25 = bm25[idx] ?: 0f
+                val vecSim = settingVectorScores[item.id] ?: 0f
+                val bm25Hit = rawBm25 >= bm25Gate
+                val vecHit = vecSim >= vecThreshold
+                if (!bm25Hit && !vecHit) null else {
+                    val score = (if (bm25Hit) com.aiassistant.utils.LongTermMemoryEngine.saturateBm25(rawBm25) * 0.55f else 0f) +
+                        (if (vecHit) vecSim * 0.45f else 0f)
+                    item to score
+                }
+            }.sortedByDescending { it.second }.take(4).map { it.first }
             if (recalledSettings.isNotEmpty()) {
                 val lines = mutableListOf<String>()
                 var cost = 48
-                for (setting in recalledSettings) {
+                for (item in recalledSettings) {
+                    val setting = SmartMemoryExtractor.sanitizeMetaLanguage(item.content.trim())
                     val line = "- $setting"
                     val tokens = estimateTokenCount(line) + 4
                     if (cost + tokens <= tokenBudget - usedTokens) {
@@ -6553,17 +7166,18 @@ class AiRepository(
             }
         }
 
-        val dynamicGlobalPool = (normalLongTermMemories + overflowDirectives.filter { it.scope != "conversation" }).distinctBy { it.id }
-        if (dynamicGlobalPool.isNotEmpty() && currentUserMessage.isNotBlank()) {
-            // M2 可选 Embedding 语义向量相似度（关闭或无可用嵌入模型时返回 emptyMap，零耗时无感走 M1 BM25 混合引擎）
-            val vectorSims = queryVectorSimilarities(
-                targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
-                conversationId = null,
-                queryText = currentUserMessage,
-                candidates = dynamicGlobalPool.map { it.id to it.content }
-            )
+        if (dynamicGlobalPool.isNotEmpty() && sceneQuery.isNotBlank()) {
+            // M2 可选 Embedding 语义向量相似度（复用单轮查询向量，关闭或无可用嵌入模型时返回 emptyMap，零耗时无感走 M1 BM25 混合引擎）
+            val vectorSims = if (embeddingQueryCtx != null) {
+                scoreCandidatesWithEmbedding(
+                    queryCtx = embeddingQueryCtx,
+                    targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
+                    conversationId = null,
+                    candidates = dynamicGlobalPool.map { it.id to it.content }
+                )
+            } else emptyMap()
             val ranked = com.aiassistant.utils.LongTermMemoryEngine.rankMemories(
-                query = currentUserMessage,
+                query = sceneQuery,
                 candidates = dynamicGlobalPool,
                 vectorSimilarities = vectorSims,
                 maxResults = 8
@@ -6593,7 +7207,11 @@ class AiRepository(
             "<system_memory_context>\n$memoryBody\n\n上述已确认的人物设定、规则约束与时间线事实构成本会话持续生效的权威基准，本轮回复必须严格保持一致，不得遗忘、篡改或违背；冲突时遵循用户最新明确修订，被省略的历史不代表不存在。\n</system_memory_context>"
         }
         val dynamicBlock = if (dynamicBlocks.isEmpty()) null else dynamicBlocks.joinToString("\n\n")
-        return SplitMemoryResult(staticPrefixBlock = staticBlock, dynamicTurnBlock = dynamicBlock)
+        return SplitMemoryResult(
+            staticPrefixBlock = staticBlock,
+            dynamicTurnBlock = dynamicBlock,
+            embeddingQueryCtx = embeddingQueryCtx
+        )
     }
 
     private fun scoreMemory(
@@ -7878,20 +8496,30 @@ class AiRepository(
     suspend fun addTimelineNode(node: TimelineNode): Long =
         timelineNodeDao?.insertTimelineNode(node) ?: -1L
 
-    suspend fun updateTimelineNode(node: TimelineNode) =
+    suspend fun updateTimelineNode(node: TimelineNode) {
         timelineNodeDao?.updateTimelineNode(node)
+        effectiveVectorEmbeddingDao()?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE, node.id)
+    }
 
-    suspend fun deleteTimelineNode(node: TimelineNode) =
+    suspend fun deleteTimelineNode(node: TimelineNode) {
         timelineNodeDao?.deleteTimelineNode(node)
+        effectiveVectorEmbeddingDao()?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE, node.id)
+    }
 
-    suspend fun deleteTimelineNodeById(id: Long) =
+    suspend fun deleteTimelineNodeById(id: Long) {
         timelineNodeDao?.deleteTimelineNodeById(id)
+        effectiveVectorEmbeddingDao()?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE, id)
+    }
 
-    suspend fun clearTimeline(conversationId: Long) =
+    suspend fun clearTimeline(conversationId: Long) {
         timelineNodeDao?.clearTimelineByConversation(conversationId)
+        effectiveVectorEmbeddingDao()?.deleteByTypeAndConversation(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE, conversationId)
+    }
 
-    suspend fun replaceTimelineNodes(conversationId: Long, nodes: List<TimelineNode>) =
+    suspend fun replaceTimelineNodes(conversationId: Long, nodes: List<TimelineNode>) {
         timelineNodeDao?.replaceTimelineNodes(conversationId, nodes)
+        effectiveVectorEmbeddingDao()?.deleteByTypeAndConversation(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_TIMELINE, conversationId)
+    }
 
     suspend fun updateStoryTime(conversationId: Long, storyTime: String?) = withContext(Dispatchers.IO) {
         val conv = conversationDao.getConversationById(conversationId) ?: return@withContext

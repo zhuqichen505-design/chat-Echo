@@ -58,10 +58,17 @@ object ChatContextAssemblyHelper {
         return if (stopped) prefix else content
     }
 
-    fun isRoleplayConversation(conversation: Conversation?): Boolean {
+    /** 仅识别创作工作室会话（带 roleplay/story 标签），用于与跨会话全局记忆物理隔离。 */
+    fun isStudioRoleplayConversation(conversation: Conversation?): Boolean {
         if (conversation == null) return false
         return hasConversationTag(conversation, "roleplay") ||
-            hasConversationTag(conversation, "story") ||
+            hasConversationTag(conversation, "story")
+    }
+
+    /** 识别沉浸式角色扮演/剧情会话（含创作工作室会话与普通对话内显式声明角色扮演的系统提示词）。 */
+    fun isRoleplayConversation(conversation: Conversation?): Boolean {
+        if (conversation == null) return false
+        return isStudioRoleplayConversation(conversation) ||
             conversation.systemPrompt?.contains("Role Definition", ignoreCase = true) == true ||
             conversation.systemPrompt?.contains("角色扮演", ignoreCase = true) == true ||
             conversation.systemPrompt?.contains("剧情扮演", ignoreCase = true) == true

@@ -47,14 +47,16 @@ class MemoryAndCompressionEngineTest {
     }
 
     @Test fun revisionsNeedExplicitSelectionAndModelCannotPromoteStoryFactsToGlobal() {
-        val parsed = SessionSettingReconciler.parse(JsonParser.parseString("""{"action":"REVISE","targetMemoryId":41,"targetScope":"global","content":"合成角色已不再练琴","evidence":"旧伤使她决定放弃弹奏","changeReason":"正文明确修订"}""").asJsonObject)!!
-        assertFalse(parsed.isSelected)
-        assertEquals("session", parsed.targetScope)
+        val parsedWithEvidence = SessionSettingReconciler.parse(JsonParser.parseString("""{"action":"REVISE","targetMemoryId":41,"targetScope":"global","content":"合成角色已不再练琴","evidence":"旧伤使她决定放弃弹奏","changeReason":"正文明确修订"}""").asJsonObject)!!
+        assertTrue("带原文依据的 REVISE 按交互偏好默认勾选以便快速确认覆盖旧设定", parsedWithEvidence.isSelected)
+        assertEquals("session", parsedWithEvidence.targetScope)
+        val parsedWithoutEvidence = SessionSettingReconciler.parse(JsonParser.parseString("""{"action":"REVISE","targetMemoryId":41,"content":"合成角色已不再练琴","evidence":"","changeReason":"无依据猜测"}""").asJsonObject)!!
+        assertFalse("缺少原文依据的 REVISE 仍须默认不勾选防止误改", parsedWithoutEvidence.isSelected)
         val old = MemoryItem(id = 41, scope = "conversation", conversationId = 7, content = "【习惯偏好】合成角色每天练琴")
-        val revision = SessionSettingReconciler.reconcileCandidates(listOf(parsed), listOf(old)).single()
+        val revision = SessionSettingReconciler.reconcileCandidates(listOf(parsedWithEvidence), listOf(old)).single()
         assertEquals(old.content, revision.previousContent)
         assertEquals("REVISE", revision.action)
-        assertFalse(revision.isSelected)
+        assertTrue(revision.isSelected)
         assertTrue(SessionSettingReconciler.contract(listOf(old)).contains("\"id\":41"))
         assertEquals("conversation", SmartMemoryExtractor.extractCandidate("【设定：主角名为合成领航员，代号星舟】")!!.suggestedScope)
     }
@@ -252,11 +254,20 @@ class MemoryAndCompressionEngineTest {
             transcript = "用户: 推进第4天情节\n助手: 好的，第4天故事开始...",
             tokenBudget = 800
         )
-        assertTrue(prompt.contains("【核心背景与用户固定约束】"))
-        assertTrue(prompt.contains("【历史关键里程碑与决策推进】"))
-        assertTrue(prompt.contains("【当前未决议题与待办上下文】"))
+        assertTrue(prompt.contains("【当前最新有效状态（最新进展覆盖旧值）】"))
+        assertTrue(prompt.contains("【仍有效的长期约束与未决伏笔】"))
+        assertTrue(prompt.contains("【已完结的过往脉络（仅背景，非今日待办）】"))
         assertTrue(prompt.contains("前期已知背景设定"))
         assertTrue(prompt.contains("推进第4天情节"))
+
+        val dualPrompt = AdvancedMemoryEngine.buildStructuredSummaryPrompt(
+            existingSummary = "前期已知背景设定",
+            transcript = "用户: 改口叫阿航",
+            tokenBudget = 800,
+            includeSegmentOutput = true
+        )
+        assertTrue(dualPrompt.contains("<segment_summary>"))
+        assertTrue(dualPrompt.contains("<rolling_summary>"))
     }
 
     @Test

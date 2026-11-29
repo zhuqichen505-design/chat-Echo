@@ -709,6 +709,10 @@ private fun SummaryChunksPreviewCard(
     onDeleteChunk: ((com.aiassistant.domain.model.ConversationSummaryChunk) -> Unit)?
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val independentChunkIds = remember(chunks) {
+        com.aiassistant.utils.LongTermMemoryEngine.filterIndependentPlotChunks(chunks).map { it.id }.toSet()
+    }
+    val hasLegacyCumulative = chunks.isNotEmpty() && independentChunkIds.size < chunks.size
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -724,11 +728,15 @@ private fun SummaryChunksPreviewCard(
                     val fallbackCount = chunks.count { it.sourceKind == "LOCAL_FALLBACK" }
                     Text(
                         buildString {
-                            append("星标伏笔 $pinnedCount 段常驻前文；其余早期段落按本轮剧情自动召回")
+                            if (hasLegacyCumulative) {
+                                append("检测到旧版累计快照分块，已自动暂停召回以免混淆时间线；点上方「从头重建」可升级为独立分段")
+                            } else {
+                                append("星标伏笔 $pinnedCount 段常驻前文；独立增量分块按本轮语义精准召回")
+                            }
                             if (fallbackCount > 0) append(" · 含 $fallbackCount 段本地安全摘录")
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (hasLegacyCumulative) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Icon(
@@ -739,6 +747,14 @@ private fun SummaryChunksPreviewCard(
             }
             if (expanded) {
                 chunks.forEach { chunk ->
+                    val isLegacyChunk = chunk.id !in independentChunkIds
+                    val timePart = chunk.timeRangeTag?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    val kindTag = when {
+                        chunk.sourceKind == "LOCAL_FALLBACK" -> " · 安全摘录"
+                        isLegacyChunk -> " · 旧版累计快照"
+                        chunk.sourceKind.endsWith("_DELTA") -> " · 独立分段"
+                        else -> ""
+                    }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -750,8 +766,7 @@ private fun SummaryChunksPreviewCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "第 ${chunk.chunkIndex + 1} 段 · ${chunk.messageCount} 条" +
-                                        if (chunk.sourceKind == "LOCAL_FALLBACK") " · 安全摘录" else "",
+                                    text = "第 ${chunk.chunkIndex + 1} 段 · ${chunk.messageCount} 条$timePart$kindTag",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (chunk.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)

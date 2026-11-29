@@ -50,7 +50,7 @@ object SmartMemoryExtractor {
                 val cleanFact = sanitizeMetaLanguage(fact)
                 val isConv = isConversationScoped(cleanFact.lowercase(Locale.ROOT))
                 val isPref = listOf("喜欢", "偏好", "习惯", "希望", "要求", "必须", "注释", "语言", "回答", "代码").any { cleanFact.contains(it) }
-                val isRoleOrWorld = listOf("身份", "角色", "设定", "关系", "视对方为", "哥哥", "姐姐", "妹妹", "弟弟", "恋人", "朋友", "搭档").any { cleanFact.contains(it) }
+                val isRoleOrWorld = listOf("角色设定", "身份设定", "世界观", "扮演", "视对方为", "剧情设定").any { cleanFact.contains(it) }
                 val prefix = if (isRoleOrWorld) "角色设定：" else if (isPref) "用户偏好：" else "用户设定："
                 return PendingMemoryCandidate(
                     distilledContent = "$prefix$cleanFact",
@@ -260,18 +260,20 @@ object SmartMemoryExtractor {
             }
         }
 
-        // 9. 真实持久身份、姓名、职业与技术栈习惯
-        val identityRegex = Regex("""(?:我叫|我的名字是|我名字叫)\s*([A-Za-z0-9\u4e00-\u9fa5]{2,10})""")
+        // 9. 真实持久身份、姓名、称呼变更、职业与技术栈习惯
+        val identityRegex = Regex("""(?:我叫|我的名字是|我名字叫|(?:以后|之后|现在)?(?:改叫|改称|请叫|叫)我(?:为)?|(?:以后|之后)?称呼我(?:为)?)\s*[「“"']?([A-Za-z0-9\u4e00-\u9fa5]{1,10})[」”"']?""")
         identityRegex.find(trimmed)?.let { match ->
             val name = match.groupValues[1]
-            return PendingMemoryCandidate(
-                distilledContent = "用户事实：用户姓名/称呼为「$name」",
-                originalSnippet = trimmed.take(80),
-                suggestedScope = "user",
-                conversationId = conversationId,
-                sourceMessageId = messageId,
-                category = "FACT"
-            )
+            if (name.length >= 2) {
+                return PendingMemoryCandidate(
+                    distilledContent = "用户事实：称呼为「$name」",
+                    originalSnippet = trimmed.take(80),
+                    suggestedScope = defaultScope,
+                    conversationId = conversationId,
+                    sourceMessageId = messageId,
+                    category = "FACT"
+                )
+            }
         }
 
         val careerRegex = Regex("""(?:我是(?:一名|一个)?)\s*([A-Za-z0-9\u4e00-\u9fa5\s]{0,25}?(?:工程师|程序员|开发者|架构师|学生|老师|设计师|产品经理|医生|律师|作家|学者|研究员))""")
@@ -362,8 +364,8 @@ object SmartMemoryExtractor {
         text = sanitizeMetaLanguage(text)
 
         val isPreference = listOf("喜欢", "偏好", "习惯", "讨厌", "风格", "爱喝", "爱吃", "倾向", "简短", "精炼", "注释").any { text.contains(it) }
-        val isConstraint = listOf("不要", "别", "禁止", "严禁", "必须", "避免", "务必", "始终", "格式", "规范", "限制", "不许", "不允许", "不得", "不准", "切勿", "称呼", "叫我", "自称").any { text.contains(it) }
-        val isRoleOrWorld = listOf("身份", "角色", "设定", "世界观", "背景", "关系", "扮演", "你是一个", "你是", "视对方为", "哥哥", "姐姐", "妹妹", "弟弟", "恋人", "朋友", "搭档").any { text.contains(it) }
+        val isConstraint = listOf("不要", "别", "禁止", "严禁", "必须", "避免", "务必", "始终", "格式", "规范", "限制", "不许", "不允许", "不得", "不准", "切勿", "称呼", "称谓", "改叫", "改称", "叫我", "自称").any { text.contains(it) }
+        val isRoleOrWorld = listOf("角色设定", "身份设定", "世界观", "剧情设定", "扮演", "你是一个", "视对方为").any { text.contains(it) }
 
         return when {
             isConstraint -> "行为约束：$text" to "PREFERENCE"

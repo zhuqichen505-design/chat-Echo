@@ -214,8 +214,11 @@ fun PromptsMemoryTab(
     var showEmbeddingConfigDropdown by remember { mutableStateOf(false) }
     var isBuildingEmbeddings by remember { mutableStateOf(false) }
     var embeddingStatusText by remember { mutableStateOf<String?>(null) }
+    var embeddingLastError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(embeddingEnabled, embeddingApiConfigId, embeddingModel, globalMemories.size) {
-        embeddingStatusText = runCatching { repository.getEmbeddingIndexStats().message }.getOrNull()
+        val stats = runCatching { repository.getEmbeddingIndexStats() }.getOrNull()
+        embeddingStatusText = stats?.message
+        embeddingLastError = stats?.lastError
     }
 
     // M1/M3/容错压缩高级选项状态
@@ -807,7 +810,7 @@ fun PromptsMemoryTab(
                 SettingsGlassCard(hazeState = hazeState) {
                     EchoSettingRow(
                         title = "语义向量检索（Embedding · 可选）",
-                        subtitle = "关闭或无嵌入模型时自动使用零费用本地混合检索（BM25+中文分词），全流程正常可用；开启后可增强跨词语义联想。",
+                        subtitle = "关闭或无嵌入模型时自动使用零费用本地混合检索（BM25+中文分词）；开启后可对全局记忆、会话设定、时间线与独立剧情块统一进行跨词语义联想与自适应降噪。",
                         icon = Icons.Default.Hub,
                         contentPaddingHorizontal = 0.dp
                     ) {
@@ -903,28 +906,39 @@ fun PromptsMemoryTab(
                                 )
                             }
 
+                            embeddingLastError?.takeIf { it.isNotBlank() }?.let { err ->
+                                Text(
+                                    text = "最近一次嵌入异常：$err（已自动平滑降级本地混合检索）",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 FilledTonalButton(
                                     enabled = !isBuildingEmbeddings && embeddingApiConfigId > 0L && embeddingModel.isNotBlank(),
                                     onClick = {
                                         coroutineScope.launch {
                                             isBuildingEmbeddings = true
-                                            embeddingStatusText = "正在测试嵌入模型并构建向量索引..."
+                                            embeddingLastError = null
+                                            embeddingStatusText = "正在测试嵌入模型并构建全量向量索引..."
                                             val result = repository.rebuildGlobalMemoryEmbeddings { done, total ->
                                                 embeddingStatusText = "正在构建向量索引：$done / $total..."
                                             }
                                             isBuildingEmbeddings = false
                                             result.onSuccess { stats ->
                                                 embeddingStatusText = stats.message
-                                                savedMessage = "向量索引已就绪（${stats.dimension} 维）"
+                                                embeddingLastError = stats.lastError
+                                                savedMessage = "全量向量索引已就绪（${stats.dimension} 维）"
                                             }.onFailure { err ->
                                                 embeddingStatusText = err.message ?: "向量索引构建失败"
+                                                embeddingLastError = err.message
                                                 savedMessage = err.message ?: "向量索引构建失败，聊天仍将自动使用本地检索"
                                             }
                                         }
                                     }
                                 ) {
-                                    Text(if (isBuildingEmbeddings) "正在建索..." else "测试并构建向量索引")
+                                    Text(if (isBuildingEmbeddings) "正在建索..." else "测试并构建全量向量索引")
                                 }
                             }
                         }

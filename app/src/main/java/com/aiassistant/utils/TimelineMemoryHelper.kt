@@ -1444,15 +1444,23 @@ object TimelineMemoryHelper {
 
     fun buildTimelineNodesPromptContext(nodes: List<TimelineNode>, currentStoryTime: String? = null): String {
         if (nodes.isEmpty() && currentStoryTime.isNullOrBlank()) return ""
+        val cleanCurrent = currentStoryTime?.trim()?.takeIf { it.isNotBlank() && it != "未确定" && it != "未知" }
+        val sorted = nodes.sortedWith(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt })
         return buildString {
             append("<session_timeline>\n")
-            if (!currentStoryTime.isNullOrBlank()) append("【当前故事时间节点】：$currentStoryTime\n")
-            nodes.sortedWith(compareBy<TimelineNode> { it.orderIndex }.thenBy { it.createdAt }).forEachIndexed { index, node ->
+            if (cleanCurrent != null) append("【当前故事时间节点】：$cleanCurrent\n")
+            sorted.forEachIndexed { index, node ->
                 val tag = if (node.timeTag.isNotBlank()) "[${node.timeTag}] " else ""
-                append("[${index + 1}] $tag【${TimelineCategory.fromKey(node.category).displayName}】${node.event.trim()}\n")
+                val rel = cleanCurrent?.let { calculateRelativeTime(node.timeTag, it) }
+                val relSuffix = when {
+                    !rel.isNullOrBlank() && rel != "今天" -> "（相对于当前：$rel · 已发生）"
+                    index < sorted.lastIndex && rel == null -> "（较早节点 · 已发生）"
+                    else -> ""
+                }
+                append("[${index + 1}] $tag$relSuffix【${TimelineCategory.fromKey(node.category).displayName}】${node.event.trim()}\n")
             }
-            append("请严格基于该时序脉络推进。当前节点仅是交互开始时的基准；无时间证据时保持当前时段。明确的时间跳跃以新原文为准。节点编号是叙事顺序；时间标签才是故事发生时间，回忆/并行线不能据编号强行改为次日。\n")
-            append("回忆、计划和假设不等于已发生；近期明确修订优先。保留周/月/模糊跨度和它们的参照事件，无法确定的日期不换算成第几天或昨天。这里只列出本轮相关节点，未列出的历史不代表不存在。\n")
+            append("请严格基于该时序脉络推进。当前节点仅是交互开始时的基准；无时间证据时保持当前时段，明确的时间跳跃以新原文为准。较早节点均属于已发生的过往历史，切勿把早期已结束的日程（如吃饭、购物）当作今日待办重复执行。节点编号是叙事顺序；时间标签才是故事发生时间，回忆/并行线不能据编号强行改为次日。\n")
+            append("回忆、计划和假设不等于已发生；近期明确修订优先（如称呼变更、关系演变等均以最新状态为准）。保留周/月/模糊跨度和它们的参照事件，无法确定的日期不换算成第几天或昨天。这里只列出本轮相关节点，未列出的历史不代表不存在。\n")
             append("</session_timeline>")
         }
     }
