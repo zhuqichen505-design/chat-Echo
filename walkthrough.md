@@ -14,6 +14,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，6 分 04 秒（364.048 �
 
 APK 审计：454 条目（0 新增 / 0 删除 / 7 项变更：`AndroidManifest.xml`、2 项协程服务描述符、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.7 一致；DEX 8,329,176 字节（+512,648 字节），字符串 35,208 条（唯一 35,202 条，较 2.9.7 +3,594 / -2,075），599 条新增可读中文经人工逐条核验均为本版功能文案、提示词、关于页更新说明与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（252 → 253 文件，251 → 252 APK），全部历史包保留。
 
+发布核验：版本提交 `cd34f4b` 与 annotated 标签 `v2.9.8`（对象 `d5c89f5`）已推送，远端 main 与 peeled 标签一致；Release 为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（45,999,327 字节）均与本机一致；远端旧 v2.9.7 Release / 标签已撤，本机 `v2.9.7` 标签（`44cec09`）与全部历史 APK 保留。
+
 设备边界：未连接真机；真机 v38→v39 覆盖升级安装、创作工作台 HUD 与 5 分区排版、双端自定义指令 Diff 改写、`.md`/`.epub` 文件选择器导出及真实网关缓存写入/命中表现待人工实机复验。
 
 ## 2026-11-29 · 2.9.7 长对话记忆/时间线防混淆修复、M3/向量检索正向化、硬编码清理与设定/时间线检索工作台
