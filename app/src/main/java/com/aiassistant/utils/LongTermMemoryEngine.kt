@@ -184,6 +184,7 @@ object LongTermMemoryEngine {
         val pinnedChunks: List<ConversationSummaryChunk>,
         val recentChunks: List<ConversationSummaryChunk>,
         val recalledDistantChunks: List<ConversationSummaryChunk>,
+        val randomAwakenedChunks: List<ConversationSummaryChunk> = emptyList(),
         val staticSummaryBlock: String?,
         val dynamicRecalledBlock: String?
     )
@@ -617,11 +618,12 @@ object LongTermMemoryEngine {
     }
 
     /**
-     * M3 长篇创作 / 角色扮演独立剧情记忆块（HypaV3 四分预算范式）：
+     * M3 长篇创作 / 角色扮演独立剧情记忆块（HypaV3 四分预算 + simpleCC + childToParentRRF 完整版）：
      * 1. 可选【当前最新有效状态头】+ 星标伏笔块（isPinned）-> Zone 1 静态前缀；
-     * 2. 最近 2 段连续独立剧情块 -> Zone 1 静态前缀；
-     * 3. 远古非置顶独立块 -> 严格绝对 BM25 + 自适应向量门控 RRF 召回 Top-K -> Zone 3 尾注（显式声明为已结束过往回忆）；
-     * 4. 全部选中的块严格按原始 chunkIndex 升序重排，杜绝时序倒错。
+     * 2. 最近 N 段连续独立剧情块 -> Zone 1 静态前缀；
+     * 3. 远古非置顶独立块 -> 多查询线性时间加权 simpleCC + 段落子块 childToParentRRF (k=60) + 自适应向量门控 -> Zone 3 尾注；
+     * 4. 第 4 桶随机远古唤醒（randomMemoryRatio > 0 且存在剩余预算时）-> 模拟人类偶发伏笔联想；
+     * 5. 全部选中的块严格按原始 chunkIndex 升序重排，杜绝时序倒错。
      */
     fun selectPlotChunksForContext(
         chunks: List<ConversationSummaryChunk>,
@@ -631,10 +633,13 @@ object LongTermMemoryEngine {
         maxDistantRecalled: Int = 3,
         staticTokenBudget: Int = 1800,
         dynamicTokenBudget: Int = 900,
-        currentStateHeader: String? = null
+        currentStateHeader: String? = null,
+        recentQueries: List<String> = emptyList(),
+        randomMemoryRatio: Float = 0.0f,
+        randomSeed: Long? = null
     ): PlotChunkContextSplit {
         if (chunks.isEmpty()) {
-            return PlotChunkContextSplit(emptyList(), emptyList(), emptyList(), null, null)
+            return PlotChunkContextSplit(emptyList(), emptyList(), emptyList(), emptyList(), null, null)
         }
         val ordered = chunks.sortedWith(compareBy<ConversationSummaryChunk> { it.chunkIndex }.thenBy { it.id })
         val pinned = ordered.filter { it.isPinned }
@@ -663,17 +668,78 @@ object LongTermMemoryEngine {
         }
         val staticSorted = chosenStatic.sortedWith(compareBy<ConversationSummaryChunk> { it.chunkIndex }.thenBy { it.id })
 
-        // 2. 召回 Zone 3 远古伏笔剧情块（严格绝对相关性门控，杜绝低分巧合或高基线向量误召回）
+        // 2. 召回 Zone 3 远古伏笔剧情块（HypaV3: 多查询时间加权 simpleCC + 段落子块 childToParentRRF）
         val distantPool = ordered.filter { it.id !in staticIds }
-        val recalledDistant = if (distantPool.isNotEmpty() && query.isNotBlank() && maxDistantRecalled > 0) {
+        val effectiveQueries = buildList {
+            recentQueries.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(it) }
+            val q = query.trim()
+            if (q.isNotBlank() && (isEmpty() || last() != q)) add(q)
+        }
+
+        val similarBudget = if (randomMemoryRatio > 0f) {
+            (dynamicTokenBudget * (1f - randomMemoryRatio.coerceIn(0f, 0.35f))).toInt().coerceAtLeast(120)
+        } else dynamicTokenBudget
+
+        var dynUsed = 56
+        val recalledDistant = if (distantPool.isNotEmpty() && effectiveQueries.isNotEmpty() && maxDistantRecalled > 0) {
             val distantIds = distantPool.mapTo(mutableSetOf()) { it.id }
             val distantVecs = vectorSimilarities.filterKeys { it in distantIds }
             val vecThreshold = SemanticEmbeddingEngine.adaptiveVectorThreshold(distantVecs.values, baseMin = 0.42f)
-            val bm25 = scoreDocumentsBm25(query, distantPool) {
-                "${it.timeRangeTag.orEmpty()} ${it.summaryText} ${it.keywords.orEmpty()}"
+
+            // 将每段剧情块按自然段切分为子块，执行多查询线性时间加权 simpleCC -> childToParentRRF (k=60)
+            data class ChildChunk(val parentId: Long, val text: String)
+            val childChunks = distantPool.flatMap { parent ->
+                val header = "${parent.timeRangeTag.orEmpty()} ${parent.keywords.orEmpty()}".trim()
+                val paras = parent.summaryText.split(Regex("\n\\s*\n|\n"))
+                    .map { it.trim() }.filter { it.length >= 8 }
+                    .ifEmpty { listOf(parent.summaryText.trim()) }
+                paras.map { p -> ChildChunk(parent.id, if (header.isNotBlank()) "$header $p" else p) }
             }
-            val chunkBm25Gate = bm25HitThreshold(distantPool.size, minMatchedTermEquiv = 1.15f)
-            val bmIds = bm25.entries.filter { it.value >= chunkBm25Gate }.sortedByDescending { it.value }.map { distantPool[it.key].id }
+
+            // 线性递增时间权重：w_i = (i + 1) / (M*(M+1)/2)
+            val m = effectiveQueries.size
+            val weightDenom = (m * (m + 1) / 2.0).toFloat()
+            val childSimpleCc = FloatArray(childChunks.size)
+            val parentRawBm25 = HashMap<Long, Float>()
+            val parentGate = bm25HitThreshold(distantPool.size, minMatchedTermEquiv = 1.15f)
+            val childGate = bm25HitThreshold(childChunks.size, minMatchedTermEquiv = 1.05f)
+
+            effectiveQueries.forEachIndexed { qIdx, qText ->
+                val weight = (qIdx + 1).toFloat() / weightDenom
+                val subQueries = qText.split(Regex("\n\\s*\n")).map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { listOf(qText) }
+                val subWeight = weight / subQueries.size.toFloat()
+                for (sq in subQueries) {
+                    val cBm = scoreDocumentsBm25(sq, childChunks) { it.text }
+                    cBm.forEach { (cIdx, raw) ->
+                        if (raw >= childGate) {
+                            childSimpleCc[cIdx] += subWeight * saturateBm25(raw, kSat = 2.2f)
+                        }
+                    }
+                    val pBm = scoreDocumentsBm25(sq, distantPool) {
+                        "${it.timeRangeTag.orEmpty()} ${it.summaryText} ${it.keywords.orEmpty()}"
+                    }
+                    pBm.forEach { (pIdx, raw) ->
+                        val pid = distantPool[pIdx].id
+                        parentRawBm25[pid] = maxOf(parentRawBm25[pid] ?: 0f, raw)
+                    }
+                }
+            }
+
+            // childToParentRRF (k = 60)：按子块 simpleCC 降序排名聚合回父剧情块
+            val rankedChildren = childSimpleCc.indices
+                .filter { childSimpleCc[it] > 0f }
+                .sortedByDescending { childSimpleCc[it] }
+            val parentChildRrf = HashMap<Long, Float>()
+            rankedChildren.forEachIndexed { rank, cIdx ->
+                val pid = childChunks[cIdx].parentId
+                parentChildRrf[pid] = (parentChildRrf[pid] ?: 0f) + (1f / (SemanticEmbeddingEngine.DEFAULT_RRF_K + rank + 1).toFloat())
+            }
+            val maxChildRrf = parentChildRrf.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
+
+            val bmIds = distantPool
+                .filter { (parentRawBm25[it.id] ?: 0f) >= parentGate || (parentChildRrf[it.id] ?: 0f) > 0f }
+                .sortedByDescending { (parentChildRrf[it.id] ?: 0f) / maxChildRrf + saturateBm25(parentRawBm25[it.id] ?: 0f, 2.2f) }
+                .map { it.id }
             val vecIds = distantVecs.entries
                 .filter { it.value >= vecThreshold }
                 .sortedByDescending { it.value }
@@ -681,39 +747,61 @@ object LongTermMemoryEngine {
             val rrf = if (vecIds.isNotEmpty()) SemanticEmbeddingEngine.fuseRrf(bmIds, vecIds) else emptyMap()
             val maxRrf = rrf.values.maxOrNull()?.takeIf { it > 0f } ?: 1f
 
-            val scored = distantPool.mapIndexedNotNull { idx, chunk ->
-                val rawBm = bm25[idx] ?: 0f
+            val scored = distantPool.mapNotNull { chunk ->
+                val rawBm = parentRawBm25[chunk.id] ?: 0f
                 val bm = saturateBm25(rawBm, kSat = 2.2f)
+                val childNorm = ((parentChildRrf[chunk.id] ?: 0f) / maxChildRrf).coerceIn(0f, 1f)
                 val vec = (distantVecs[chunk.id] ?: 0f).coerceIn(0f, 1f)
-                val hasLexical = rawBm >= chunkBm25Gate
+                val hasLexical = rawBm >= parentGate || childNorm > 0f
                 val hasVector = vec >= vecThreshold
-                if (!hasLexical && !hasVector) return@mapIndexedNotNull null
+                if (!hasLexical && !hasVector) return@mapNotNull null
+                val lexicalComposite = if (childNorm > 0f) maxOf(bm, 0.55f * bm + 0.45f * childNorm) else bm
                 val score = if (vecIds.isNotEmpty()) {
-                    0.45f * ((rrf[chunk.id] ?: 0f) / maxRrf) + 0.30f * bm + 0.25f * vec
-                } else bm
+                    0.45f * ((rrf[chunk.id] ?: 0f) / maxRrf) + 0.30f * lexicalComposite + 0.25f * vec
+                } else lexicalComposite
                 if (score >= 0.32f) chunk to score else null
             }.sortedByDescending { it.second }
 
             val picked = mutableListOf<ConversationSummaryChunk>()
-            var dynUsed = 56
             for ((chunk, _) in scored) {
                 if (picked.size >= maxDistantRecalled) break
                 val cost = TokenEstimationHelper.estimateTokenCount(chunk.summaryText) + 16
-                if (dynUsed + cost <= dynamicTokenBudget) {
+                if (dynUsed + cost <= similarBudget) {
                     picked += chunk
                     dynUsed += cost
                 }
             }
-            picked.sortedWith(compareBy<ConversationSummaryChunk> { it.chunkIndex }.thenBy { it.id })
+            picked
         } else {
             emptyList()
         }
+
+        // 3. 第 4 桶：随机远古唤醒（未使用完的相似预算自动结转，零浪费）
+        val recalledIds = recalledDistant.mapTo(mutableSetOf()) { it.id }
+        val randomPool = distantPool.filter { it.id !in recalledIds }
+        val randomPicked = mutableListOf<ConversationSummaryChunk>()
+        if (randomMemoryRatio > 0f && randomPool.isNotEmpty() && dynUsed < dynamicTokenBudget - 32) {
+            val rng = java.util.Random(randomSeed ?: (query.hashCode().toLong() xor ordered.size.toLong()))
+            val shuffled = randomPool.shuffled(rng)
+            for (chunk in shuffled) {
+                if (randomPicked.size >= 1) break
+                val cost = TokenEstimationHelper.estimateTokenCount(chunk.summaryText) + 16
+                if (dynUsed + cost <= dynamicTokenBudget) {
+                    randomPicked += chunk
+                    dynUsed += cost
+                }
+            }
+        }
+
+        val allDynamicSorted = (recalledDistant + randomPicked)
+            .distinctBy { it.id }
+            .sortedWith(compareBy<ConversationSummaryChunk> { it.chunkIndex }.thenBy { it.id })
 
         val chunksText = staticSorted.takeIf { it.isNotEmpty() }?.joinToString("\n\n") { chunk ->
             formatChunkEntry(chunk)
         }
         val staticBlock = listOfNotNull(cleanHeader, chunksText).joinToString("\n\n").ifBlank { null }
-        val dynamicBlock = recalledDistant.takeIf { it.isNotEmpty() }?.let { list ->
+        val dynamicBlock = allDynamicSorted.takeIf { it.isNotEmpty() }?.let { list ->
             val body = list.joinToString("\n\n") { formatChunkEntry(it, isDistantRecall = true) }
             "<recalled_plot_chunks>\n【本轮关联的早期已结束历史片段回忆（按发生顺序排列；均为过往背景，非当前时间或今日待办；若称呼/状态与当前最新状态或近期对话冲突，一律以最新状态为准）】：\n$body\n</recalled_plot_chunks>"
         }
@@ -721,7 +809,8 @@ object LongTermMemoryEngine {
         return PlotChunkContextSplit(
             pinnedChunks = pinned,
             recentChunks = recent,
-            recalledDistantChunks = recalledDistant,
+            recalledDistantChunks = recalledDistant.sortedWith(compareBy<ConversationSummaryChunk> { it.chunkIndex }.thenBy { it.id }),
+            randomAwakenedChunks = randomPicked,
             staticSummaryBlock = staticBlock,
             dynamicRecalledBlock = dynamicBlock
         )

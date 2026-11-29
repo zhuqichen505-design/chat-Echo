@@ -1,5 +1,6 @@
 package com.aiassistant.domain.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -36,7 +37,9 @@ data class CharacterProfile(
     val isFavorite: Boolean = false,
     val isDefault: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** P2-3: 角色随章节/时间线演进状态补丁 JSON */
+    val progressionsJson: String? = null
 )
 
 /**
@@ -122,7 +125,13 @@ data class RoleplaySession(
     val enableWorldBook: Boolean = false,
     val activeWorldBookIds: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** P2-1: 当前写作章节 ID（null 表示未启用分章或自由写作） */
+    val activeChapterId: Long? = null,
+    /** P2-4: 样章提炼风格 DNA JSON */
+    val styleDnaJson: String? = null,
+    /** P2-4: 文风权重模式 BALANCED / STYLE_FIRST / LORE_STRICT */
+    @ColumnInfo(defaultValue = "'BALANCED'") val prosePriorityMode: String = ProsePriorityMode.BALANCED.code
 ) {
     fun getEffectiveCharacterIds(): List<Long> {
         if (!characterIds.isNullOrBlank()) {

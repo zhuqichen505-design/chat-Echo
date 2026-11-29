@@ -70,7 +70,25 @@ object PromptCacheHelper {
         val hitRate: Float,
         val status: PromptCacheStatus,
         val timestamp: Long = System.currentTimeMillis()
-    )
+    ) {
+        fun humanStatusTitle(): String = when (status) {
+            PromptCacheStatus.HIT -> "前缀缓存已命中 (${(hitRate * 100).toInt()}%)"
+            PromptCacheStatus.COLD_START -> "本轮首次建立前缀缓存"
+            PromptCacheStatus.MISS_MODEL_CHANGED -> "切换模型/协议，本轮重建缓存"
+            PromptCacheStatus.MISS_SYSTEM_CHANGED -> "设定/记忆/偏好已更新，本轮重建缓存"
+            PromptCacheStatus.MISS_HISTORY_REWRITTEN -> "历史消息已编辑或裁剪，本轮重建缓存"
+            PromptCacheStatus.MISS_UPSTREAM_NO_CACHE -> "上游暂未返回缓存命中"
+        }
+
+        fun humanStatusHint(): String = when (status) {
+            PromptCacheStatus.HIT -> "前文稳定前缀已被服务端复用，下轮继续保持高命中。"
+            PromptCacheStatus.COLD_START -> "首轮已写入前文缓存，后续连续对话将自动复用。"
+            PromptCacheStatus.MISS_MODEL_CHANGED -> "更换模型后需重新建立缓存，下轮保持同模型即可恢复命中。"
+            PromptCacheStatus.MISS_SYSTEM_CHANGED -> "你的最新修改已立刻生效，下轮在不继续改动前文时自动恢复命中。"
+            PromptCacheStatus.MISS_HISTORY_REWRITTEN -> "修改或裁剪历史后需重建前文缓存，下轮起自动恢复命中。"
+            PromptCacheStatus.MISS_UPSTREAM_NO_CACHE -> "可能未达厂商最低缓存门槛（如 1024 tokens）、超出保留时长，或当前中转不支持缓存统计。"
+        }
+    }
 
     /** 5m 为 Anthropic 默认 TTL，不输出 ttl 字段；仅 1h 显式携带 ttl="1h"。 */
     fun cacheControlForTtl(ttl: String?): AnthropicCacheControl {
@@ -236,20 +254,34 @@ object PromptCacheHelper {
         return WorldBookZoneSplit(constantBlock, dynamicBlock)
     }
 
-    /** 构造 Zone 3 本轮动态尾注块；无内容时返回 null。 */
+    /** 构造 Zone 3 本轮动态尾注块；无内容时返回 null。所有开关态、导演便签、快捷风格、章节节拍均置于断点之后零缓存击穿。 */
     fun buildTurnContextTail(
         dynamicMemoryBlock: String? = null,
         dynamicWorldBookBlock: String? = null,
         replyDirection: String? = null,
-        planningInstruction: String? = null
+        planningInstruction: String? = null,
+        runtimeFeatureNote: String? = null,
+        directorNote: String? = null,
+        modeChipInstructions: String? = null,
+        chapterBeatNote: String? = null
     ): String? {
         val sections = mutableListOf<String>()
         val dynamicRefs = listOfNotNull(
             dynamicMemoryBlock?.trim()?.takeIf { it.isNotEmpty() },
-            dynamicWorldBookBlock?.trim()?.takeIf { it.isNotEmpty() }
+            dynamicWorldBookBlock?.trim()?.takeIf { it.isNotEmpty() },
+            chapterBeatNote?.trim()?.takeIf { it.isNotEmpty() }
         )
         if (dynamicRefs.isNotEmpty()) {
             sections += "<turn_context>\n本轮动态检索参考（仅用于辅助本轮回复，不覆盖系统设定与既往历史事实）：\n${dynamicRefs.joinToString("\n\n")}\n</turn_context>"
+        }
+        directorNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            sections += "<director_note>\n【本轮导演便签（高优先级近端语气与节奏指引）】：\n$it\n</director_note>"
+        }
+        modeChipInstructions?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            sections += "<mode_injection>\n【本轮风格模式要求】：\n$it\n</mode_injection>"
+        }
+        runtimeFeatureNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            sections += "<runtime_mode>\n$it\n</runtime_mode>"
         }
         replyDirection?.trim()?.takeIf { it.isNotEmpty() }?.let { sections += it }
         planningInstruction?.trim()?.takeIf { it.isNotEmpty() }?.let { sections += it }
@@ -294,6 +326,38 @@ object PromptCacheHelper {
         val overflow = totalMessages - maxKeepMessages
         val drops = ((overflow - 1) / stride) + 1
         return (drops * stride).coerceAtMost((totalMessages - keepCount).coerceAtLeast(0))
+    }
+
+    /**
+     * LT 直接截断的阶梯步进算法：
+     * - 常规对话（< 24 轮）精确按所选比例截断，100% 保持既有精确语义；
+     * - 长对话（>= 24 轮）将截断轮数向下对齐到固定步幅（默认 4 轮），
+     *   使连续多轮追加新对话时截断起点保持纹丝不动，大幅提升 KV Cache 命中率。
+     */
+    fun computeSteppedTruncateTurnCut(
+        totalTurns: Int,
+        truncatePercent: Int,
+        stepTurns: Int = 4,
+        longChatThresholdTurns: Int = 24
+    ): Int {
+        if (totalTurns <= 1) return 0
+        val pct = truncatePercent.coerceIn(10, 90)
+        val rawCut = ((totalTurns.toLong() * pct) / 100L).toInt().coerceIn(0, totalTurns - 1)
+        if (totalTurns < longChatThresholdTurns || stepTurns <= 1) return rawCut
+        return ((rawCut / stepTurns) * stepTurns).coerceIn(0, totalTurns - 1)
+    }
+
+    /**
+     * 安全 @D 深度插点计算（复刻 RikkaHub findSafeInsertIndex）：
+     * depth=0 表示紧跟在最后一条消息之后（即末尾）；depth=1 表示插在最后一条消息之前。
+     * 自动避免落在连续同角色消息中间或越界。
+     */
+    fun findSafeDepthInsertIndex(roles: List<String>, depth: Int): Int {
+        if (roles.isEmpty()) return 0
+        val safeDepth = depth.coerceAtLeast(0)
+        val firstNonSystem = roles.indexOfFirst { it != "system" }.let { if (it < 0) roles.size else it }
+        val target = (roles.size - safeDepth).coerceIn(firstNonSystem, roles.size)
+        return target
     }
 
     fun sha256Hex(text: String): String {

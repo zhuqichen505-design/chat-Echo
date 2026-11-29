@@ -1,5 +1,32 @@
 # 维护记录
 
+## 2026-11-29 · 发布 Echo 2.9.8（P0/P1/P2 对话与创作体系全面升级、双端可控 Diff 改写、创作 UI 重设计与关于页更新）
+
+版本由 2.9.7/242 递增至 2.9.8/243（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 由 v38（22 个实体）显式升级至 **v39（25 个实体）**，经 `MIGRATION_38_39` 保留全部既有数据并导出 `app/schemas/com.aiassistant.data.local.AppDatabase/39.json`。
+
+改动：
+1. **Room v39 数据库扩展与便携备份兼容**：
+   - 新增 `CreationWorkbenchModels.kt`、`WorkbenchDaos.kt` 与 `story_chapters`、`foreshadowing_items`、`regex_rules` 三张实体表；扩展 `ApiUsageStat`（`cacheCreationTokens`）、`Conversation`（`directorNote`、`activeModeChips`、`chatVarsJson`、`currentChapterId`、`prosePriorityMode`、`styleDnaJson` 及高级采样参数列）、`CharacterProfile`（`progressionsJson`）与 `WorldBookEntry`（次关键词、4 逻辑、正则/大小写/整词、概率、扫描深度、`sticky/cooldown/delay`、递归控制、`@D` 深度与演进补丁列）。
+   - `AppDatabase.kt` 与 `AppDatabaseMigrations.kt` 落地 `MIGRATION_38_39` 并纳入 `LEGACY_REPAIR_MIGRATIONS`；`BackupGraphStore.kt` 支持 v39 新表与扩展字段读写并向下兼容导入旧版 v38 / v37 备份。
+2. **P0 · 前缀缓存分层、同前缀滚动压缩与静默可观测性**：
+   - `PromptCacheHelper.kt`、`AiRepository.kt`、`ContextCompressionPlanner.kt` 将思考/联网等动态能力指令移至 Zone 3 `<runtime_turn_context>`；System Prompt 采用方案 A 稳定度排序且中途修改即时生效（无冻结快照、无打断弹窗）；单批同模型且旧摘要合法时启用同前缀滚动摘要压缩（含自动回退）；`LT` 长对话 24 轮以上按 4 轮阶梯滞后截断。
+   - `StatsScreen.kt` 新增「缓存写入」统计胶囊，`ChatContextComponents.kt` 新增「最近一轮前缀缓存诊断」卡片，`ChatSettingsDialogs.kt` 在「输入注入回复」下方补充静默缓存提示。
+3. **P1 · 无损语气控制、高级采样、完整世界书、宏/双模式正则/手动 OOC 与记忆补齐**：
+   - `PersonalizationManager.kt`、`SettingsPromptsMemoryTab.kt`、`SettingsPersonalizationTab.kt` 新增独立 `structuredSoulEnabled`（默认关闭）及三段式人格字段（永不覆盖原 `aboutUser`），普通对话 `ordinaryChatToneToolsEnabled` 默认关闭实现零迁移成本。
+   - `ChatModelSelectors.kt` 与 `ChatSettingsDialogs.kt` 解锁非 Claude 温度上限至 2.0，新增默认折叠的「高级采样参数」抽屉（无 Assistant Prefill）。
+   - `WorldBookModels.kt`、`WorldBookActivation.kt`、`WorldBookImport.kt` 实装次关键词 4 逻辑、正则/整词/概率、`Sticky/Cooldown/Delay`（含 `historyHash` 防回滚）、最多 3 层级联递归、`@D` 深度插入、SillyTavern JSON 无损导入导出及「世界书命中透视」弹窗，普通与创作双端通用。
+   - 新增 `EchoMacroEngine.kt`、`EchoRegexEngine.kt`、`MemoryFtsIndexHelper.kt`、`MemoryTraceRecorder.kt`，激活环境变量/会话宏、双模式正则（展示态卡片折叠 / 发送态深度清洗）、辅助模型手动 OOC 审校、SQLite FTS5/FTS4 分词索引、记忆提取可观测轨迹及 `LongTermMemoryEngine.kt` M3 多查询 `simpleCC` + 段落级 `childToParentRRF` + 第 4 桶 `randomMemoryRatio`。
+4. **P2 · 双端可控原地 Diff 改写、长篇创作工作台与创作 UI 排版重设计**：
+   - 新增 `TextDiffHelper.kt`、`InPlaceDiffRefineDialog.kt`，在普通对话与创作对话的消息操作栏统一接入「原地精修 (Diff)」：支持整条或按连续自然段选择、快捷方向 + 自由编辑修改指令、红绿行内对照、多候选切换、追加微调重生及原地无损替换（旧版保留在消息历史分支中可随时撤销）。
+   - 新增 `CodexProgressionHelper.kt`、`ProseStyleEngine.kt`、`StoryExportHelper.kt`、`AiWorkbenchRuntimeHelper.kt` 并扩展 `RoleplaySmartAnalyzer.kt`，实现章节大纲/场景节拍、伏笔台账、角色/世界书演进补丁（Codex）、样本文风 DNA 提取、可编辑中文 AI 腔黑名单与默认关闭的提示胶囊、断点续扫逐章 Map-Reduce 拆书导入以及标准 Markdown (`.md`) / EPUB 3 (`.epub`) 整书导出。
+   - 新增 `StoryWorkbenchComponents.kt` 并重构 `StoryUnifiedSettingsDialog.kt`、`ChatStoryDialogs.kt`、`StoryReadingComponents.kt`、`PlotActionBar.kt`、`StoryWorkspaceState.kt`、`CharacterEditorScreen.kt`、`ChatViewModel.kt`、`ChatScreen.kt`、`ChatMessageComponents.kt`，落地顶部极简创作状态条（Studio HUD Strip）与 5 分区统一创作面板（章节伏笔 / 角色设定 / 剧情时间线 / 文风与 OOC / 工具与导出），同步更新 `UI_THEME_DESIGN_SPEC.md` 及 `SettingsScreen.kt` 关于页「本次更新 / 功能特性」。
+5. **回归测试**：
+   - 新增 `ApiChatExperienceUpgradesTest.kt`（19 项端到端测试），同步适配 `BackupGraphStoreTest.kt`（v38→v39 迁移回归）、`RoleplayParserAndStreamingTest.kt`、`V255FeaturesTest.kt` 并消除 `ChatRetryRepositoryTest.kt` 附件重生成用例的后台时间线并发抖动（总测试 99 → 100 套件、1,185 → 1,204 项）。
+
+验证：冻结验收 `20261129-213732-194` 脚本 / Gradle 退出 0，321.89 秒；100 套件 / 1,204 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，6 分 04 秒（364.048 秒）；排他复制为本机发布目录 `Echo-v2.9.8.apk`（252 → 253 文件、251 → 252 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.8.apk` 45,999,327 字节，SHA-256 `34acd591098fa91759a4fe9a2200309fd8d55a69364fd0346dad2bafa520273d`；`com.aiassistant`、2.9.8/243、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 7 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.7 一致；DEX 8,329,176 字节（+512,648 字节），字符串 35,208 条（唯一 35,202 条，较 2.9.7 +3,594 / -2,075），599 条新增可读中文经人工逐条核验均为本版功能、提示词、关于页文案与版本号，隐私扫描新增命中 0。未连接真机，真机 v38→v39 覆盖升级、创作工作台布局、双端 Diff 改写与真实模型缓存统计待人工验收。
+
 ## 2026-11-29 · 发布 Echo 2.9.7（长对话记忆/时间线防混淆修复、M3/向量检索正向化、硬编码清理与设定/时间线检索工作台）
 
 版本由 2.9.6/241 递增至 2.9.7/242（仅更新 `app/build.gradle.kts`）；Room 保持 **v38（22 个实体）**不变，无 schema 与备份格式变更。

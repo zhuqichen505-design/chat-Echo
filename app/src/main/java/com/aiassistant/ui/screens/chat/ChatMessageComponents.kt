@@ -501,7 +501,11 @@ internal fun MessageBubble(
     modelMarkColorOwner: ModelMarkColorMotion? = null,
     /** 收藏状态与切换入口：为空表示该气泡不提供收藏按钮 */
     isFavorite: Boolean = false,
-    onToggleFavorite: (() -> Unit)? = null
+    onToggleFavorite: (() -> Unit)? = null,
+    /** P2-2 双端通用：带自定义提示的原地 Diff 精修回调 */
+    onInPlaceRefine: ((com.aiassistant.domain.model.InPlaceRefinePreset?) -> Unit)? = null,
+    /** P1-4 双态正则展示清洗规则 */
+    regexRules: List<com.aiassistant.domain.model.RegexRuleEntity> = emptyList()
 ) {
     val isUser = message.role == "user"
     val personalizationSettings = rememberChatPersonalizationSettings()
@@ -888,8 +892,28 @@ internal fun MessageBubble(
                             )
                         }
                     } else {
+                        val visualResult = remember(displayContent, regexRules, personalizationSettings.regexEngineEnabled, isGenerating, isStory, message.conversationId) {
+                            if (!isGenerating && personalizationSettings.regexEngineEnabled && regexRules.isNotEmpty()) {
+                                com.aiassistant.utils.EchoRegexEngine.applyVisualRules(
+                                    rawContent = displayContent,
+                                    rules = regexRules,
+                                    isStory = isStory,
+                                    conversationId = message.conversationId
+                                )
+                            } else {
+                                com.aiassistant.utils.EchoRegexEngine.VisualRenderResult(displayContent, emptyList())
+                            }
+                        }
+                        val clicheMatches = remember(visualResult.displayContent, isStory, isGenerating, personalizationSettings.aiClicheHighlightEnabled, personalizationSettings.aiClicheBlacklist) {
+                            if (!isGenerating && isStory && personalizationSettings.aiClicheHighlightEnabled) {
+                                com.aiassistant.utils.ProseStyleEngine.findClicheMatches(
+                                    visualResult.displayContent,
+                                    personalizationSettings.aiClicheBlacklist
+                                )
+                            } else emptyList()
+                        }
                         MarkdownText(
-                            content = displayContent,
+                            content = visualResult.displayContent,
                             color = contentColor,
                             onCitationClick = { id ->
                                 activeCitation = citationForIndex(citations, id)
@@ -899,6 +923,85 @@ internal fun MessageBubble(
                             cursorFading = !isGenerating,
                             streamingAnimationStyle = personalizationSettings.streamingAnimationStyle
                         )
+                        if (visualResult.cards.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                visualResult.cards.forEachIndexed { cardIdx, card ->
+                                    var cardExpanded by remember(message.id, cardIdx) { mutableStateOf(false) }
+                                    Surface(
+                                        shape = EchoGlassSubPanelShape,
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .echoShapeClick(EchoGlassSubPanelShape) { cardExpanded = !cardExpanded }
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = card.title,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Icon(
+                                                    imageVector = if (cardExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            AnimatedVisibility(visible = cardExpanded) {
+                                                Text(
+                                                    text = card.body,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = contentColor.copy(alpha = 0.9f),
+                                                    modifier = Modifier.padding(top = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (clicheMatches.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            val semantic = rememberEchoSemanticColors()
+                            val uniqueTerms = remember(clicheMatches) { clicheMatches.map { it.phrase }.distinct() }
+                            Surface(
+                                shape = EchoGlassControlShape,
+                                color = semantic.warning.container.copy(alpha = 0.24f),
+                                border = BorderStroke(0.8.dp, semantic.warning.border.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "套话提示（${clicheMatches.size} 处）：${uniqueTerms.take(4).joinToString("、")}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = semantic.warning.main,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (onInPlaceRefine != null) {
+                                        TextButton(
+                                            onClick = { onInPlaceRefine(com.aiassistant.domain.model.InPlaceRefinePreset.DE_CLICHE) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("原地去套话", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (citations.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             CitationsCardsRow(
@@ -1880,6 +1983,7 @@ internal fun MessageBubble(
                         onToggleExclude = onToggleExclude?.let { cb -> { cb(message) } },
                         isFavorite = isFavorite,
                         onToggleFavorite = onToggleFavorite,
+                        onInPlaceRefine = onInPlaceRefine?.let { cb -> { cb(null) } },
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -1926,7 +2030,8 @@ internal fun MessageFooter(
     endAlignMetadata: Boolean = isUser,
     thinkingBubbleVisible: Boolean = true,
     isFavorite: Boolean = false,
-    onToggleFavorite: (() -> Unit)? = null
+    onToggleFavorite: (() -> Unit)? = null,
+    onInPlaceRefine: (() -> Unit)? = null
 ) {
     val thinkingTokensInThinkingBubble = thinkingBubbleVisible && message.role == "assistant" &&
         (!message.thinkingContent.isNullOrBlank() || message.thinkingTokens > 0)
@@ -2104,7 +2209,7 @@ internal fun MessageFooter(
 
             // 需求 3：将编辑、固定、排除功能收纳进二级菜单（同时整合删除操作，使工具栏紧凑优雅）
             var showMoreMenu by remember { mutableStateOf(false) }
-            val hasSecondaryActions = onEdit != null || onEditInPlace != null || onTogglePin != null || onToggleExclude != null || onDelete != null
+            val hasSecondaryActions = onInPlaceRefine != null || onEdit != null || onEditInPlace != null || onTogglePin != null || onToggleExclude != null || onDelete != null
 
             if (hasSecondaryActions) {
                 Box {
@@ -2119,6 +2224,30 @@ internal fun MessageFooter(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false }
                     ) {
+                        if (!isUser && onInPlaceRefine != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "原地精修 (Diff)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.AutoFixHigh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onInPlaceRefine()
+                                }
+                            )
+                        }
                         if (onEdit != null) {
                             DropdownMenuItem(
                                 text = { Text(if (isUser) "重新编辑" else "编辑回复", style = MaterialTheme.typography.bodyMedium) },

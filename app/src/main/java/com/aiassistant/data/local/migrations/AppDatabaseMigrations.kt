@@ -622,6 +622,126 @@ object AppDatabaseMigrations {
             }
         }
 
+        val MIGRATION_38_39 = object : Migration(38, 39) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // P0: api_usage_stats 持久化缓存写入量
+                addColumnIfMissing(db, "api_usage_stats", "cacheCreationTokens", "INTEGER NOT NULL DEFAULT 0")
+
+                // P1-2: api_configs 扩展高级采样参数
+                addColumnIfMissing(db, "api_configs", "minP", "REAL")
+                addColumnIfMissing(db, "api_configs", "repetitionPenalty", "REAL")
+                addColumnIfMissing(db, "api_configs", "extraBodyJson", "TEXT")
+
+                // P1-1 / P1-2 / P1-4: conversations 新增导演便签、快捷风格芯片、宏变量与会话级采样覆盖
+                addColumnIfMissing(db, "conversations", "directorNote", "TEXT")
+                addColumnIfMissing(db, "conversations", "activeModeChips", "TEXT")
+                addColumnIfMissing(db, "conversations", "chatVarsJson", "TEXT")
+                addColumnIfMissing(db, "conversations", "topK", "INTEGER")
+                addColumnIfMissing(db, "conversations", "frequencyPenalty", "REAL")
+                addColumnIfMissing(db, "conversations", "presencePenalty", "REAL")
+                addColumnIfMissing(db, "conversations", "stopSequences", "TEXT")
+                addColumnIfMissing(db, "conversations", "seed", "INTEGER")
+                addColumnIfMissing(db, "conversations", "minP", "REAL")
+                addColumnIfMissing(db, "conversations", "repetitionPenalty", "REAL")
+                addColumnIfMissing(db, "conversations", "extraBodyJson", "TEXT")
+
+                // P1-3 & P2-3: world_book_entries 完全体触发规则与演进补丁
+                addColumnIfMissing(db, "world_book_entries", "secondaryKeys", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "world_book_entries", "selectiveLogic", "TEXT NOT NULL DEFAULT 'AND_ANY'")
+                addColumnIfMissing(db, "world_book_entries", "useRegex", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "caseSensitive", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "matchWholeWords", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "probability", "INTEGER NOT NULL DEFAULT 100")
+                addColumnIfMissing(db, "world_book_entries", "scanDepth", "INTEGER")
+                addColumnIfMissing(db, "world_book_entries", "sticky", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "cooldown", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "delay", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "excludeRecursion", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "preventRecursion", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "delayUntilRecursion", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "world_book_entries", "insertionPosition", "TEXT NOT NULL DEFAULT 'AUTO'")
+                addColumnIfMissing(db, "world_book_entries", "insertionDepth", "INTEGER NOT NULL DEFAULT 1")
+                addColumnIfMissing(db, "world_book_entries", "insertionRole", "TEXT NOT NULL DEFAULT 'system'")
+                addColumnIfMissing(db, "world_book_entries", "progressionsJson", "TEXT")
+
+                // P2-3: character_profiles 演进补丁
+                addColumnIfMissing(db, "character_profiles", "progressionsJson", "TEXT")
+
+                // P2-1 & P2-4: roleplay_sessions 章节绑定、风格 DNA 与文风权重模式
+                addColumnIfMissing(db, "roleplay_sessions", "activeChapterId", "INTEGER")
+                addColumnIfMissing(db, "roleplay_sessions", "styleDnaJson", "TEXT")
+                addColumnIfMissing(db, "roleplay_sessions", "prosePriorityMode", "TEXT NOT NULL DEFAULT 'BALANCED'")
+
+                // P1-4: 双态正则规则表
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `regex_rules` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `pattern` TEXT NOT NULL,
+                        `replacement` TEXT NOT NULL,
+                        `isEnabled` INTEGER NOT NULL DEFAULT 1,
+                        `scope` TEXT NOT NULL DEFAULT 'GLOBAL',
+                        `conversationId` INTEGER,
+                        `visualOnly` INTEGER NOT NULL DEFAULT 1,
+                        `promptOnly` INTEGER NOT NULL DEFAULT 0,
+                        `minDepth` INTEGER NOT NULL DEFAULT 0,
+                        `maxDepth` INTEGER,
+                        `renderAsCard` INTEGER NOT NULL DEFAULT 0,
+                        `cardTitle` TEXT,
+                        `sortOrder` INTEGER NOT NULL DEFAULT 0,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_regex_rules_isEnabled` ON `regex_rules` (`isEnabled`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_regex_rules_scope` ON `regex_rules` (`scope`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_regex_rules_conversationId` ON `regex_rules` (`conversationId`)")
+
+                // P2-1: 作品章节与节拍表
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `story_chapters` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `conversationId` INTEGER NOT NULL,
+                        `chapterIndex` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `outline` TEXT NOT NULL DEFAULT '',
+                        `beatSheetJson` TEXT,
+                        `summary` TEXT NOT NULL DEFAULT '',
+                        `startMessageId` INTEGER,
+                        `endMessageId` INTEGER,
+                        `wordCount` INTEGER NOT NULL DEFAULT 0,
+                        `targetWords` INTEGER NOT NULL DEFAULT 3000,
+                        `status` TEXT NOT NULL DEFAULT 'DRAFT',
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_story_chapters_conversationId` ON `story_chapters` (`conversationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_story_chapters_conversationId_chapterIndex` ON `story_chapters` (`conversationId`, `chapterIndex`)")
+
+                // P2-1 & P2-4: 伏笔账本表
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `foreshadowing_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `conversationId` INTEGER NOT NULL,
+                        `chapterId` INTEGER,
+                        `title` TEXT NOT NULL,
+                        `description` TEXT NOT NULL DEFAULT '',
+                        `plantedAtLabel` TEXT NOT NULL DEFAULT '',
+                        `status` TEXT NOT NULL DEFAULT 'OPEN',
+                        `resolutionNote` TEXT NOT NULL DEFAULT '',
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_foreshadowing_items_conversationId` ON `foreshadowing_items` (`conversationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_foreshadowing_items_chapterId` ON `foreshadowing_items` (`chapterId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_foreshadowing_items_status` ON `foreshadowing_items` (`status`)")
+            }
+        }
+
         val LEGACY_REPAIR_MIGRATIONS: Array<Migration> = ((1..22)
             .map { startVersion ->
                 object : Migration(startVersion, 23) {
@@ -629,7 +749,7 @@ object AppDatabaseMigrations {
                         repairSchema(database)
                     }
                 }
-            } + MIGRATION_17_18 + MIGRATION_18_19 + MIGRATION_19_20 + MIGRATION_20_21 + MIGRATION_21_22 + MIGRATION_22_23 + MIGRATION_23_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27 + MIGRATION_27_28 + MIGRATION_28_29 + MIGRATION_29_30 + MIGRATION_30_31 + MIGRATION_31_32 + MIGRATION_32_33 + MIGRATION_33_34 + MIGRATION_34_35 + MIGRATION_35_36 + MIGRATION_36_37 + MIGRATION_37_38).toTypedArray()
+            } + MIGRATION_17_18 + MIGRATION_18_19 + MIGRATION_19_20 + MIGRATION_20_21 + MIGRATION_21_22 + MIGRATION_22_23 + MIGRATION_23_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27 + MIGRATION_27_28 + MIGRATION_28_29 + MIGRATION_29_30 + MIGRATION_30_31 + MIGRATION_31_32 + MIGRATION_32_33 + MIGRATION_33_34 + MIGRATION_34_35 + MIGRATION_35_36 + MIGRATION_36_37 + MIGRATION_37_38 + MIGRATION_38_39).toTypedArray()
 
         private fun repairSchema(database: SupportSQLiteDatabase) {
             database.execSQL("PRAGMA foreign_keys=OFF;")

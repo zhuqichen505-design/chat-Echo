@@ -867,4 +867,185 @@ object RoleplaySmartAnalyzer {
         val union = (set1 + set2).toList()
         return if (union.isEmpty()) null else union.joinToString(",")
     }
+
+    // ============ P2-4 断点续传分章 Map-Reduce 拆书引擎 ============
+
+    data class RawBookChapter(
+        val chapterIndex: Int,
+        val title: String,
+        val text: String
+    )
+
+    data class ChapterProgressionFinding(
+        val characterName: String,
+        val deltaNote: String
+    )
+
+    data class ChapterForeshadowingFinding(
+        val title: String,
+        val description: String,
+        val status: String = "OPEN"
+    )
+
+    data class ChapterLoreFinding(
+        val name: String,
+        val keys: List<String>,
+        val content: String
+    )
+
+    data class ChapterAnalysisResult(
+        val chapterIndex: Int,
+        val title: String,
+        val outline: String,
+        val summary: String,
+        val beats: List<String> = emptyList(),
+        val characterProgressions: List<ChapterProgressionFinding> = emptyList(),
+        val foreshadowings: List<ChapterForeshadowingFinding> = emptyList(),
+        val worldLoreEntries: List<ChapterLoreFinding> = emptyList(),
+        val wordCount: Int = 0
+    )
+
+    private val chapterHeadingRegex = Regex(
+        """(?m)^[\t ]*(第[0-9一二三四五六七八九十百千万零〇两]+[章节回卷幕][^\n]{0,40}|Chapter\s+\d+[^\n]{0,40}|#{1,3}\s+[^\n]{1,40})[\t ]*$"""
+    )
+
+    /** 将整本长文按章节标题自动切分；若无章节标题则按最大字数在段落边界均匀切分。 */
+    fun splitBookIntoChapters(rawBookText: String, fallbackChunkChars: Int = 3200): List<RawBookChapter> {
+        val trimmed = rawBookText.trim()
+        if (trimmed.isBlank()) return emptyList()
+        val matches = chapterHeadingRegex.findAll(trimmed).toList()
+        if (matches.size >= 2) {
+            val chapters = mutableListOf<RawBookChapter>()
+            val prelude = trimmed.substring(0, matches.first().range.first).trim()
+            if (prelude.length >= 80) {
+                chapters += RawBookChapter(0, "序章 / 引言", prelude)
+            }
+            matches.forEachIndexed { idx, m ->
+                val title = m.value.trim().removePrefix("#").removePrefix("#").removePrefix("#").trim()
+                val start = m.range.last + 1
+                val end = matches.getOrNull(idx + 1)?.range?.first ?: trimmed.length
+                val body = trimmed.substring(start, end).trim()
+                if (body.isNotBlank()) {
+                    chapters += RawBookChapter(chapters.size + 1, title.ifBlank { "第 ${chapters.size + 1} 章" }, body)
+                }
+            }
+            if (chapters.isNotEmpty()) return chapters
+        }
+
+        // 无显式章标题：按自然段累加至 fallbackChunkChars 切分
+        val paragraphs = trimmed.split(Regex("\n\\s*\n")).map { it.trim() }.filter { it.isNotBlank() }
+        val result = mutableListOf<RawBookChapter>()
+        val buf = StringBuilder()
+        for (p in paragraphs) {
+            if (buf.isNotEmpty() && buf.length + p.length > fallbackChunkChars) {
+                val idx = result.size + 1
+                result += RawBookChapter(idx, "第 $idx 节", buf.toString().trim())
+                buf.clear()
+            }
+            if (buf.isNotEmpty()) buf.append("\n\n")
+            buf.append(p)
+        }
+        if (buf.isNotEmpty()) {
+            val idx = result.size + 1
+            result += RawBookChapter(idx, "第 $idx 节", buf.toString().trim())
+        }
+        return result
+    }
+
+    fun buildChapterAnalysisPrompt(chapter: RawBookChapter, priorCharacterNames: List<String> = emptyList()): String {
+        val knownChars = priorCharacterNames.takeIf { it.isNotEmpty() }?.joinToString("、") ?: "暂无"
+        return """
+            你是专业长篇小说拆书编辑。请阅读以下单章原文，提炼出该章细纲、剧情节拍、人物状态变化、新增世界观设定与伏笔线索，严格只输出一个 JSON 对象：
+            {
+              "outline": "40~100字本章核心细纲",
+              "summary": "60~140字本章剧情摘要（保留关键事实与结果）",
+              "beats": ["节拍1", "节拍2", "节拍3"],
+              "characterProgressions": [
+                {"characterName": "人物名", "deltaNote": "本章发生的状态/立场/伤势/关系变化"}
+              ],
+              "foreshadowings": [
+                {"title": "伏笔短标题", "description": "埋设的线索或未解悬念", "status": "OPEN|PROGRESSED|RESOLVED"}
+              ],
+              "worldLoreEntries": [
+                {"name": "词条名", "keys": ["触发词1", "触发词2"], "content": "本章新增的地点/器物/组织/规则设定"}
+              ]
+            }
+            已知出场人物参考：$knownChars
+
+            【第 ${chapter.chapterIndex} 章 · ${chapter.title}】：
+            ${chapter.text.take(6000)}
+        """.trimIndent()
+    }
+
+    fun parseChapterAnalysisResult(chapter: RawBookChapter, rawOutput: String): ChapterAnalysisResult {
+        val cleaned = rawOutput.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        val fallbackSummary = chapter.text.take(140).replace("\n", " ")
+        if (start < 0 || end <= start) {
+            return ChapterAnalysisResult(
+                chapterIndex = chapter.chapterIndex,
+                title = chapter.title,
+                outline = fallbackSummary,
+                summary = fallbackSummary,
+                wordCount = chapter.text.length
+            )
+        }
+        return runCatching {
+            val obj = com.google.gson.JsonParser.parseString(cleaned.substring(start, end + 1)).asJsonObject
+            fun str(k: String) = obj.get(k)?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+            val beats = obj.get("beats")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull { it.takeUnless { el -> el.isJsonNull }?.asString?.trim()?.takeIf { s -> s.isNotBlank() } }
+                .orEmpty()
+            val progs = obj.get("characterProgressions")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull { el ->
+                    val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val name = o.get("characterName")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    val delta = o.get("deltaNote")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    if (name.isNotBlank() && delta.isNotBlank()) ChapterProgressionFinding(name, delta) else null
+                }.orEmpty()
+            val foreshadows = obj.get("foreshadowings")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull { el ->
+                    val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val title = o.get("title")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    val desc = o.get("description")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    val status = o.get("status")?.takeUnless { it.isJsonNull }?.asString?.trim()?.uppercase().orEmpty()
+                        .takeIf { it in setOf("OPEN", "PROGRESSED", "RESOLVED") } ?: "OPEN"
+                    if (title.isNotBlank()) ChapterForeshadowingFinding(title, desc, status) else null
+                }.orEmpty()
+            val lores = obj.get("worldLoreEntries")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.mapNotNull { el ->
+                    val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val name = o.get("name")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    val content = o.get("content")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    val keys = o.get("keys")?.takeIf { it.isJsonArray }?.asJsonArray
+                        ?.mapNotNull { k -> k.takeUnless { it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotBlank() } }
+                        .orEmpty().ifEmpty { listOf(name) }
+                    if (name.isNotBlank() && content.isNotBlank()) ChapterLoreFinding(name, keys, content) else null
+                }.orEmpty()
+            ChapterAnalysisResult(
+                chapterIndex = chapter.chapterIndex,
+                title = chapter.title,
+                outline = str("outline").ifBlank { fallbackSummary },
+                summary = str("summary").ifBlank { str("outline").ifBlank { fallbackSummary } },
+                beats = beats,
+                characterProgressions = progs,
+                foreshadowings = foreshadows,
+                worldLoreEntries = lores,
+                wordCount = chapter.text.length
+            )
+        }.getOrElse {
+            ChapterAnalysisResult(
+                chapterIndex = chapter.chapterIndex,
+                title = chapter.title,
+                outline = fallbackSummary,
+                summary = fallbackSummary,
+                wordCount = chapter.text.length
+            )
+        }
+    }
 }

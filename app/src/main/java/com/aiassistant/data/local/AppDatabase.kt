@@ -31,9 +31,12 @@ import com.aiassistant.domain.model.*
         TimelineNode::class,
         BackupIdentity::class,
         ConversationSummaryChunk::class,
-        VectorEmbeddingEntity::class
+        VectorEmbeddingEntity::class,
+        StoryChapter::class,
+        ForeshadowingItem::class,
+        RegexRuleEntity::class
     ],
-    version = 38,
+    version = 39,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -56,6 +59,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun timelineNodeDao(): TimelineNodeDao
     abstract fun summaryChunkDao(): SummaryChunkDao
     abstract fun vectorEmbeddingDao(): VectorEmbeddingDao
+    abstract fun storyChapterDao(): StoryChapterDao
+    abstract fun foreshadowingDao(): ForeshadowingDao
+    abstract fun regexRuleDao(): RegexRuleDao
 
     companion object {
         @Volatile
@@ -77,6 +83,7 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_35_36: Migration get() = AppDatabaseMigrations.MIGRATION_35_36
         val MIGRATION_36_37: Migration get() = AppDatabaseMigrations.MIGRATION_36_37
         val MIGRATION_37_38: Migration get() = AppDatabaseMigrations.MIGRATION_37_38
+        val MIGRATION_38_39: Migration get() = AppDatabaseMigrations.MIGRATION_38_39
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {

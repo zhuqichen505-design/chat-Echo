@@ -80,21 +80,25 @@ object BackupGraphStore {
 
     val tables = listOf("folders", "api_configs", "character_profiles", "roleplay_scenarios", "character_tags",
         "world_books", "world_book_entries", "conversations", "messages", "roleplay_sessions", "roleplay_memories",
-        "memory_items", "timeline_nodes", "conversation_summary_chunks", "conversation_branches", "selected_models",
+        "memory_items", "timeline_nodes", "conversation_summary_chunks", "story_chapters", "foreshadowing_items",
+        "regex_rules", "conversation_branches", "selected_models",
         "environment_variables", "prompt_templates", "api_usage_stats", "character_tag_cross_ref")
 
-    private val optionalRestoreTables = setOf("conversation_summary_chunks")
+    private val optionalRestoreTables = setOf("conversation_summary_chunks", "story_chapters", "foreshadowing_items", "regex_rules")
 
     private val references = mapOf(
         "folders" to mapOf("parentId" to "folders"),
         "conversations" to mapOf("apiConfigId" to "api_configs", "folderId" to "folders", "summaryUpdatedMessageId" to "messages"),
         "messages" to mapOf("conversationId" to "conversations", "injectionTargetMessageId" to "messages"),
         "world_book_entries" to mapOf("bookId" to "world_books"),
-        "roleplay_sessions" to mapOf("conversationId" to "conversations", "characterId" to "character_profiles", "scenarioId" to "roleplay_scenarios"),
+        "roleplay_sessions" to mapOf("conversationId" to "conversations", "characterId" to "character_profiles", "scenarioId" to "roleplay_scenarios", "activeChapterId" to "story_chapters"),
         "roleplay_memories" to mapOf("sessionId" to "roleplay_sessions", "sourceMessageId" to "messages"),
         "memory_items" to mapOf("conversationId" to "conversations", "sourceMessageId" to "messages", "supersededById" to "memory_items"),
         "timeline_nodes" to mapOf("conversationId" to "conversations"),
         "conversation_summary_chunks" to mapOf("conversationId" to "conversations", "startMessageId" to "messages", "endMessageId" to "messages"),
+        "story_chapters" to mapOf("conversationId" to "conversations", "startMessageId" to "messages", "endMessageId" to "messages"),
+        "foreshadowing_items" to mapOf("conversationId" to "conversations", "chapterId" to "story_chapters"),
+        "regex_rules" to mapOf("conversationId" to "conversations"),
         "conversation_branches" to mapOf("parentConversationId" to "conversations", "childConversationId" to "conversations", "branchMessageId" to "messages"),
         "selected_models" to mapOf("apiConfigId" to "api_configs"),
         "api_usage_stats" to mapOf("apiConfigId" to "api_configs"),
@@ -121,9 +125,10 @@ object BackupGraphStore {
         else {
             selected.getValue("conversations").addAll(all.getValue("conversations").filter { id(it) == conversationId })
             require(selected.getValue("conversations").isNotEmpty()) { "对话不存在" }
-            listOf("messages", "memory_items", "timeline_nodes", "conversation_summary_chunks", "roleplay_sessions").forEach { table ->
+            listOf("messages", "memory_items", "timeline_nodes", "conversation_summary_chunks", "story_chapters", "foreshadowing_items", "roleplay_sessions").forEach { table ->
                 selected.getValue(table).addAll(all.getValue(table).filter { id(it, "conversationId") == conversationId })
             }
+            selected.getValue("regex_rules").addAll(all.getValue("regex_rules").filter { id(it, "conversationId") == conversationId })
             val sessions = selected.getValue("roleplay_sessions").mapNotNull { id(it) }.toSet()
             selected.getValue("roleplay_memories").addAll(all.getValue("roleplay_memories").filter { id(it, "sessionId") in sessions })
             var changed: Boolean
@@ -482,6 +487,52 @@ object BackupGraphStore {
         if (table == "conversations") {
             if (!item.has("enableInputInjection")) item.addProperty("enableInputInjection", false)
             if (!item.has("inputInjectionTrigger")) item.add("inputInjectionTrigger", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("directorNote")) item.add("directorNote", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("activeModeChips")) item.add("activeModeChips", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("chatVarsJson")) item.add("chatVarsJson", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("topK")) item.add("topK", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("frequencyPenalty")) item.add("frequencyPenalty", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("presencePenalty")) item.add("presencePenalty", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("stopSequences")) item.add("stopSequences", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("seed")) item.add("seed", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("minP")) item.add("minP", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("repetitionPenalty")) item.add("repetitionPenalty", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("extraBodyJson")) item.add("extraBodyJson", com.google.gson.JsonNull.INSTANCE)
+        }
+        if (table == "api_configs") {
+            if (!item.has("minP")) item.add("minP", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("repetitionPenalty")) item.add("repetitionPenalty", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("extraBodyJson")) item.add("extraBodyJson", com.google.gson.JsonNull.INSTANCE)
+        }
+        if (table == "api_usage_stats") {
+            if (!item.has("cacheCreationTokens")) item.addProperty("cacheCreationTokens", 0)
+        }
+        if (table == "world_book_entries") {
+            if (!item.has("secondaryKeys")) item.addProperty("secondaryKeys", "")
+            if (!item.has("selectiveLogic")) item.addProperty("selectiveLogic", "AND_ANY")
+            if (!item.has("useRegex")) item.addProperty("useRegex", false)
+            if (!item.has("caseSensitive")) item.addProperty("caseSensitive", false)
+            if (!item.has("matchWholeWords")) item.addProperty("matchWholeWords", false)
+            if (!item.has("probability")) item.addProperty("probability", 100)
+            if (!item.has("scanDepth")) item.add("scanDepth", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("sticky")) item.addProperty("sticky", 0)
+            if (!item.has("cooldown")) item.addProperty("cooldown", 0)
+            if (!item.has("delay")) item.addProperty("delay", 0)
+            if (!item.has("excludeRecursion")) item.addProperty("excludeRecursion", false)
+            if (!item.has("preventRecursion")) item.addProperty("preventRecursion", false)
+            if (!item.has("delayUntilRecursion")) item.addProperty("delayUntilRecursion", false)
+            if (!item.has("insertionPosition")) item.addProperty("insertionPosition", "AUTO")
+            if (!item.has("insertionDepth")) item.addProperty("insertionDepth", 1)
+            if (!item.has("insertionRole")) item.addProperty("insertionRole", "system")
+            if (!item.has("progressionsJson")) item.add("progressionsJson", com.google.gson.JsonNull.INSTANCE)
+        }
+        if (table == "character_profiles") {
+            if (!item.has("progressionsJson")) item.add("progressionsJson", com.google.gson.JsonNull.INSTANCE)
+        }
+        if (table == "roleplay_sessions") {
+            if (!item.has("activeChapterId")) item.add("activeChapterId", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("styleDnaJson")) item.add("styleDnaJson", com.google.gson.JsonNull.INSTANCE)
+            if (!item.has("prosePriorityMode")) item.addProperty("prosePriorityMode", "BALANCED")
         }
         if (table == "messages") {
             if (!item.has("modelContent")) item.add("modelContent", com.google.gson.JsonNull.INSTANCE)
@@ -509,7 +560,7 @@ object BackupGraphStore {
                 replacement = db.query("SELECT id FROM api_configs WHERE isEnabled=1 ORDER BY isDefault DESC LIMIT 1").use { if (it.moveToFirst()) it.getLong(0) else null }
                 require(replacement != null) { "请先配置可用的 API，再导入旧备份" }
             }
-            val bestEffortRef = field in setOf("sourceMessageId", "summaryUpdatedMessageId", "supersededById", "startMessageId", "endMessageId")
+            val bestEffortRef = field in setOf("sourceMessageId", "summaryUpdatedMessageId", "supersededById", "startMessageId", "endMessageId", "activeChapterId", "chapterId")
             if (old != null && replacement == null && !state.legacy && !bestEffortRef) {
                 if (!state.tolerant) error("备份关联缺失：$table.$field")
                 // These columns carry no foreign key, so a device can hold references to rows deleted earlier.

@@ -2,6 +2,7 @@ package com.aiassistant
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
 import com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
 import com.aiassistant.ui.screens.settings.V255UserUpdates
 import com.aiassistant.ui.theme.EchoSemanticColors
@@ -21,10 +22,11 @@ class V255FeaturesTest {
         assertTrue("必须包含角色扮演工坊实时检索说明", V255UserUpdates.any { it.contains("角色扮演工坊实时检索与防误触优化") })
         assertNotSame("当前版本更新日志不得继续引用 V2.5.5 历史列表", V255UserUpdates, CurrentVersionUserUpdates)
         assertFalse("当前版本更新内容应与 V2.5.5 历史内容分离", CurrentVersionUserUpdates == V255UserUpdates)
-        assertTrue("当前版本应介绍两种可选首页布局", CurrentVersionUserUpdates.any {
+        assertTrue("CurrentVersionUserUpdates 数量必须大于等于 5 项满足历史单测基准", CurrentVersionUserUpdates.size >= 5)
+        assertTrue("功能特性应介绍两种可选首页布局", CurrentFeatureHighlights.any {
             it.contains("聚焦对话") && it.contains("侧栏工作台")
         })
-        assertTrue("当前版本应介绍统一的四入口导航", CurrentVersionUserUpdates.any {
+        assertTrue("功能特性应介绍统一的四入口导航", CurrentFeatureHighlights.any {
             it.contains("会话、创作、统计和设置")
         })
     }

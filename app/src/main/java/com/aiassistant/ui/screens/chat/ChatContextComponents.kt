@@ -398,7 +398,8 @@ internal fun ContextUsageDialog(
     onPreviewCompressionSettings: ((Int, Int) -> Unit)? = null,
     summaryChunks: List<com.aiassistant.domain.model.ConversationSummaryChunk> = emptyList(),
     onToggleChunkPinned: ((com.aiassistant.domain.model.ConversationSummaryChunk) -> Unit)? = null,
-    onDeleteChunk: ((com.aiassistant.domain.model.ConversationSummaryChunk) -> Unit)? = null
+    onDeleteChunk: ((com.aiassistant.domain.model.ConversationSummaryChunk) -> Unit)? = null,
+    promptCacheSnapshot: com.aiassistant.data.repository.helpers.PromptCacheHelper.PromptCacheSnapshot? = null
 ) {
     val usage = state.usage
     val busy = state.isCompressing || state.isGeneratingSummary
@@ -459,6 +460,11 @@ internal fun ContextUsageDialog(
                 ) {
                     item {
                         ContextUsageOverview(usage = usage, customLimit = customContextLimit)
+                    }
+                    if (promptCacheSnapshot != null) {
+                        item {
+                            ContextPromptCacheCard(snapshot = promptCacheSnapshot)
+                        }
                     }
                     item {
                         ContextCompressionTierSelectorCard(
@@ -1064,6 +1070,78 @@ internal fun ContextLimitSettingsCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun ContextPromptCacheCard(
+    snapshot: com.aiassistant.data.repository.helpers.PromptCacheHelper.PromptCacheSnapshot
+) {
+    val hitPct = (snapshot.hitRate * 100f).roundToInt()
+    val statusColor = when {
+        snapshot.cacheReadTokens > 0 -> MaterialTheme.colorScheme.primary
+        snapshot.cacheCreationTokens > 0 -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(EchoTokens.Radius.md),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(EchoTokens.Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Cached,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "最近一轮前缀缓存诊断",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = statusColor.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = snapshot.humanStatusTitle(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            ContextUsageRow(
+                label = "缓存命中 / 写入",
+                value = "${formatTokenCount(snapshot.cacheReadTokens)} 命中 ($hitPct%) · ${formatTokenCount(snapshot.cacheCreationTokens)} 写入"
+            )
+            ContextUsageRow(
+                label = "协议与断点",
+                value = "${snapshot.protocol.uppercase(Locale.ROOT)} · ${snapshot.cacheBreakpointsPlaced} 个锚点 · 输入 ${formatTokenCount(snapshot.inputTokens)}"
+            )
+            Text(
+                text = snapshot.humanStatusHint(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

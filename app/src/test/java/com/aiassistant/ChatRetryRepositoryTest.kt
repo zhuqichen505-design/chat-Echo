@@ -1901,6 +1901,9 @@ class ChatRetryRepositoryTest {
                             }.use { endpoint -> Fixture().use { f ->
                                 f.enableViewModel()
                                 val (_, id) = f.config(endpoint.url, protocol)
+                                f.db.conversationDao().updateConversation(
+                                    f.db.conversationDao().getConversationById(id)!!.copy(enableTimeline = false)
+                                )
                                 val userId = f.db.messageDao().insertMessage(Message(conversationId = id, role = "user", content = input,
                                     attachments = attachments, createdAt = 1L))
                                 val reply = Message(conversationId = id, role = "assistant",

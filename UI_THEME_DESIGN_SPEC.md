@@ -232,3 +232,4 @@ Echo 主题绝非单一换色，而是由 **11 个正交设计维度**共同塑�
 |---|---|---|
 | 2026-11-26 | 初始建立 Echo UI 与主题设计流程及规范文档；完整收录 15 套主题矩阵、设计令牌、13 组 WCAG AA 对比度红线、6 种创作阅读页排版、8 种创作正文字体、拖拽重排规范与自动更新触发机制。 | v2.9.3/238 基线 + 本轮阅读/字体/API 配置/拖拽重排优化 |
 | 2026-11-26 | 增补内置 14 款纯色背景粉彩/深色调校红线（§2.3）；新增 `EchoAnchoredDropdownPopup` 独立浮层选择器规范（§4.1）；将创作正文字体默认项改为 `system`（默认字体）并内置 5 款开源中文字体（`echo_literary/xiaowei/xihei/typewriter/calligraphy_regular.ttf`）与真实缩微排版预览卡 `StoryReadingPreviewCard`（§4.4）。 | v2.9.4/239 基线 + 10 项体验与视觉优化（未发版） |
+| 2026-11-29 | 全面重排创作模式 UI 与工作台排版：重构 `StoryUnifiedSettingsDialog` 为 6 分区居中 760dp 版心卡片化布局（写作/章节/人物/设定/时间线/工具），新增创作专属横滑状态条 `StoryStudioHudStrip` 与双端通用原地 Diff 精修弹窗 `InPlaceDiffRefineDialog`，升级 `StoryContextPanel` 与 `PlotActionDialog`（移除裸 Emoji 与硬编码 `14.sp`，统一 `EchoGlassCard`/`EchoSectionHeader`/`EchoTokens`/15 套主题自适应语义色）；普通对话默认零视觉侵入。 | API 对话体验全面升级（P0+P1+P2，未发版） |

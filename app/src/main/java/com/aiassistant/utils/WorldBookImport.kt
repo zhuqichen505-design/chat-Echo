@@ -143,30 +143,49 @@ object WorldBookImport {
         var disable = disableForBookSettings
         val baseFields = setOf(
             "uid", "id", "name", "comment", "content", "key", "keys", "constant", "enabled", "disable",
-            "order", "insertion_order", "priority", "extensions", "displayIndex", "addMemo"
+            "order", "insertion_order", "priority", "extensions", "displayIndex", "addMemo",
+            // P1-3 完全体世界书已原生支持字段（无损导入导出）
+            "keysecondary", "secondary_keys", "selective", "selectiveLogic", "selective_logic",
+            "useRegex", "use_regex", "regex", "caseSensitive", "case_sensitive",
+            "matchWholeWords", "match_whole_words", "probability", "useProbability", "use_probability",
+            "scanDepth", "scan_depth", "sticky", "cooldown", "delay",
+            "excludeRecursion", "exclude_recursion", "preventRecursion", "prevent_recursion",
+            "delayUntilRecursion", "delay_until_recursion",
+            "position", "depth", "role"
+        )
+        val supportedExtensionFields = setOf(
+            "position", "depth", "role", "probability", "useProbability", "use_probability",
+            "selectiveLogic", "selective_logic", "case_sensitive", "caseSensitive",
+            "match_whole_words", "matchWholeWords", "scan_depth", "scanDepth",
+            "sticky", "cooldown", "delay", "exclude_recursion", "excludeRecursion",
+            "prevent_recursion", "preventRecursion", "delay_until_recursion", "delayUntilRecursion",
+            "use_regex", "useRegex"
         )
         for ((field, value) in obj.entrySet()) {
             if (field !in baseFields && !isNeutralSetting(field, value, obj)) unsupported += field
         }
         val extensions = obj.get("extensions")
-        if (extensions != null && !extensions.isJsonNull) {
+        val extObj = if (extensions != null && !extensions.isJsonNull) {
             require(extensions.isJsonObject) { "$prefix 的 extensions 必须是对象" }
-            for ((field, value) in extensions.asJsonObject.entrySet()) {
-                if (!isNeutralSetting(field, value, extensions.asJsonObject)) unsupported += "extensions.$field"
+            extensions.asJsonObject
+        } else null
+        if (extObj != null) {
+            for ((field, value) in extObj.entrySet()) {
+                if (field !in supportedExtensionFields && !isNeutralSetting(field, value, extObj)) {
+                    unsupported += "extensions.$field"
+                }
             }
         }
-        if (keys.any { it.startsWith("/") && it.lastIndexOf('/') > 0 }) {
-            unsupported += "正则关键词"
-        }
-        if (keys.any { it.contains("{{") } || content.contains("{{") || content.lineSequence().any { it.trimStart().startsWith("@@") }) {
-            unsupported += "宏或脚本语法"
+        // @@ 装饰器脚本仍属未支持脚本语法；Echo 已支持 {{char}}/{{user}}/{{getvar}} 等统一宏与正则关键词
+        if (content.lineSequence().any { it.trimStart().startsWith("@@") }) {
+            unsupported += "装饰器脚本语法"
         }
         if (obj.has("key") && obj.has("keys") && readKeys(obj, "key") != keys) {
             unsupported += "key/keys 冲突"
         }
         if (unsupported.isNotEmpty()) {
             disable = true
-            warnings += "未支持 ${unsupported.joinToString("、")}；仅保留基础正文，词条默认停用"
+            warnings += "未支持 ${unsupported.joinToString("、")}；其余已支持字段已保留，词条默认停用"
         }
         if (!constant && keys.isEmpty()) {
             disable = true
@@ -177,19 +196,177 @@ object WorldBookImport {
         val order = insertionOrder ?: nativeOrder
         val priority = readInt(obj, "priority") ?: order ?: 100
         if (order != null) {
-            warnings += "外部插入顺序仅转为预算保留优先级；Echo 使用统一世界书段落，不保留原始插入顺序"
+            warnings += "外部插入顺序已映射为预算保留优先级"
         }
+
+        fun readBoolFromEither(vararg names: String): Boolean? {
+            for (n in names) {
+                readBoolean(obj, n)?.let { return it }
+                extObj?.let { readBoolean(it, n) }?.let { return it }
+            }
+            return null
+        }
+        fun readIntFromEither(vararg names: String): Int? {
+            for (n in names) {
+                val v1 = obj.get(n)
+                if (v1 != null && !v1.isJsonNull && v1.isJsonPrimitive && v1.asJsonPrimitive.isNumber) {
+                    readInt(obj, n)?.let { return it }
+                }
+                val v2 = extObj?.get(n)
+                if (v2 != null && !v2.isJsonNull && v2.isJsonPrimitive && v2.asJsonPrimitive.isNumber) {
+                    extObj.let { readInt(it, n) }?.let { return it }
+                }
+            }
+            return null
+        }
+        fun readStrFromEither(vararg names: String): String? {
+            for (n in names) {
+                val v1 = obj.get(n)
+                if (v1 != null && !v1.isJsonNull && v1.isJsonPrimitive && v1.asJsonPrimitive.isString) {
+                    readString(obj, n)?.let { return it }
+                }
+                val v2 = extObj?.get(n)
+                if (v2 != null && !v2.isJsonNull && v2.isJsonPrimitive && v2.asJsonPrimitive.isString) {
+                    extObj.let { readString(it, n) }?.let { return it }
+                }
+            }
+            return null
+        }
+
+        val secondaryKeyList = when {
+            obj.has("keysecondary") -> readKeys(obj, "keysecondary")
+            obj.has("secondary_keys") -> readKeys(obj, "secondary_keys")
+            else -> emptyList()
+        }
+        val selectiveEnabled = readBoolFromEither("selective") ?: secondaryKeyList.isNotEmpty()
+        val effectiveSecondaryJson = if (selectiveEnabled && secondaryKeyList.isNotEmpty()) {
+            JsonArray().apply { secondaryKeyList.forEach { add(it) } }.toString()
+        } else ""
+
+        val selectiveLogicInt = readIntFromEither("selectiveLogic", "selective_logic")
+        val selectiveLogicStr = readStrFromEither("selectiveLogic", "selective_logic")
+        val selectiveLogic = when {
+            selectiveLogicInt != null -> com.aiassistant.domain.model.WorldBookSelectiveLogic.fromStInt(selectiveLogicInt).code
+            selectiveLogicStr != null -> com.aiassistant.domain.model.WorldBookSelectiveLogic.fromCode(selectiveLogicStr).code
+            else -> com.aiassistant.domain.model.WorldBookSelectiveLogic.AND_ANY.code
+        }
+
+        val hasSlashRegex = keys.any { it.startsWith("/") && it.lastIndexOf('/') > 1 }
+        val useRegex = readBoolFromEither("useRegex", "use_regex", "regex") ?: hasSlashRegex
+        val caseSensitive = readBoolFromEither("caseSensitive", "case_sensitive") ?: false
+        val matchWholeWords = readBoolFromEither("matchWholeWords", "match_whole_words") ?: false
+        val useProbability = readBoolFromEither("useProbability", "use_probability") ?: true
+        val rawProb = readIntFromEither("probability") ?: 100
+        val probability = if (useProbability) rawProb.coerceIn(0, 100) else 100
+        val scanDepth = readIntFromEither("scanDepth", "scan_depth")?.takeIf { it > 0 }?.coerceAtMost(64)
+        val sticky = (readIntFromEither("sticky") ?: 0).coerceIn(0, 64)
+        val cooldown = (readIntFromEither("cooldown") ?: 0).coerceIn(0, 64)
+        val delay = (readIntFromEither("delay") ?: 0).coerceIn(0, 64)
+        val excludeRecursion = readBoolFromEither("excludeRecursion", "exclude_recursion") ?: false
+        val preventRecursion = readBoolFromEither("preventRecursion", "prevent_recursion") ?: false
+        val delayUntilRecursion = readBoolFromEither("delayUntilRecursion", "delay_until_recursion") ?: false
+
+        val posInt = readIntFromEither("position")
+        val posStr = readStrFromEither("position")
+        val insertionPosition = when {
+            posInt == 4 || posStr.equals("at_depth", ignoreCase = true) || posStr.equals("AT_DEPTH", ignoreCase = true) ->
+                com.aiassistant.domain.model.WorldBookInsertionPosition.AT_DEPTH.code
+            posInt in listOf(0, 1) || posStr.equals("before_char", ignoreCase = true) || posStr.equals("ZONE1_STATIC", ignoreCase = true) ->
+                if (constant) com.aiassistant.domain.model.WorldBookInsertionPosition.ZONE1_STATIC.code
+                else com.aiassistant.domain.model.WorldBookInsertionPosition.AUTO.code
+            posStr.equals("ZONE3_TAIL", ignoreCase = true) ->
+                com.aiassistant.domain.model.WorldBookInsertionPosition.ZONE3_TAIL.code
+            else -> com.aiassistant.domain.model.WorldBookInsertionPosition.AUTO.code
+        }
+        val insertionDepth = (readIntFromEither("depth") ?: 1).coerceIn(0, 32)
+        val roleInt = readIntFromEither("role")
+        val roleStr = readStrFromEither("role")
+        val insertionRole = when {
+            roleInt == 1 || roleStr.equals("user", ignoreCase = true) -> "user"
+            roleInt == 2 || roleStr.equals("assistant", ignoreCase = true) -> "assistant"
+            else -> "system"
+        }
+
         val keyJson = JsonArray().apply { keys.forEach { add(it) } }.toString()
         val title = readString(obj, "name")?.takeIf { it.isNotBlank() }
             ?: readString(obj, "comment")?.takeIf { it.isNotBlank() }
             ?: keys.firstOrNull() ?: "词条 ${index + 1}"
         return WorldBookImportEntry(
             draft = WorldBookEntry(
-                bookId = 0, name = title, keys = keyJson, content = content,
-                isEnabled = enabled && !disable, isConstant = constant, priority = priority
+                bookId = 0,
+                name = title,
+                keys = keyJson,
+                content = content,
+                isEnabled = enabled && !disable,
+                isConstant = constant,
+                priority = priority,
+                secondaryKeys = effectiveSecondaryJson,
+                selectiveLogic = selectiveLogic,
+                useRegex = useRegex,
+                caseSensitive = caseSensitive,
+                matchWholeWords = matchWholeWords,
+                probability = probability,
+                scanDepth = scanDepth,
+                sticky = sticky,
+                cooldown = cooldown,
+                delay = delay,
+                excludeRecursion = excludeRecursion,
+                preventRecursion = preventRecursion,
+                delayUntilRecursion = delayUntilRecursion,
+                insertionPosition = insertionPosition,
+                insertionDepth = insertionDepth,
+                insertionRole = insertionRole
             ),
             warnings = warnings.toList(), unsupportedFields = unsupported.distinct()
         )
+    }
+
+    /** 无损导出为 SillyTavern 兼容 JSON，完整保留次级词、正则、Sticky/Cooldown/Delay、递归与 @D 深度字段。 */
+    fun exportToSillyTavernJson(book: WorldBook, entries: List<WorldBookEntry>): String {
+        val root = JsonObject()
+        root.addProperty("name", book.name)
+        root.addProperty("description", book.description)
+        val entriesObj = JsonObject()
+        entries.forEachIndexed { idx, entry ->
+            val obj = JsonObject()
+            obj.addProperty("uid", idx)
+            obj.addProperty("comment", entry.name)
+            obj.add("key", JsonArray().apply { entry.getKeyList().forEach { add(it) } })
+            val sec = entry.getSecondaryKeyList()
+            obj.add("keysecondary", JsonArray().apply { sec.forEach { add(it) } })
+            obj.addProperty("selective", sec.isNotEmpty())
+            obj.addProperty(
+                "selectiveLogic",
+                com.aiassistant.domain.model.WorldBookSelectiveLogic.toStInt(
+                    com.aiassistant.domain.model.WorldBookSelectiveLogic.fromCode(entry.selectiveLogic)
+                )
+            )
+            obj.addProperty("content", entry.content)
+            obj.addProperty("constant", entry.isConstant)
+            obj.addProperty("disable", !entry.isEnabled)
+            obj.addProperty("order", entry.priority)
+            obj.addProperty("useRegex", entry.useRegex)
+            obj.addProperty("caseSensitive", entry.caseSensitive)
+            obj.addProperty("matchWholeWords", entry.matchWholeWords)
+            obj.addProperty("probability", entry.probability)
+            obj.addProperty("useProbability", entry.probability < 100)
+            entry.scanDepth?.let { obj.addProperty("scanDepth", it) }
+            obj.addProperty("sticky", entry.sticky)
+            obj.addProperty("cooldown", entry.cooldown)
+            obj.addProperty("delay", entry.delay)
+            obj.addProperty("excludeRecursion", entry.excludeRecursion)
+            obj.addProperty("preventRecursion", entry.preventRecursion)
+            obj.addProperty("delayUntilRecursion", entry.delayUntilRecursion)
+            val pos = com.aiassistant.domain.model.WorldBookInsertionPosition.fromCode(entry.insertionPosition)
+            if (pos == com.aiassistant.domain.model.WorldBookInsertionPosition.AT_DEPTH) {
+                obj.addProperty("position", 4)
+                obj.addProperty("depth", entry.insertionDepth)
+                obj.addProperty("role", when (entry.insertionRole) { "user" -> 1; "assistant" -> 2; else -> 0 })
+            }
+            entriesObj.add(idx.toString(), obj)
+        }
+        root.add("entries", entriesObj)
+        return com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(root)
     }
 
     private fun isNeutralSetting(field: String, value: JsonElement, owner: JsonObject): Boolean {

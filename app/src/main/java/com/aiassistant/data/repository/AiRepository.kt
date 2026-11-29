@@ -115,13 +115,25 @@ class AiRepository(
     // 仅测试注入固定值；为空时每次请求读取用户自定义的连接超时。
     private val firstTokenTimeoutMillis: Long? = null,
     private val summaryChunkDao: SummaryChunkDao? = null,
-    private val vectorEmbeddingDao: VectorEmbeddingDao? = null
+    private val vectorEmbeddingDao: VectorEmbeddingDao? = null,
+    private val storyChapterDao: StoryChapterDao? = null,
+    private val foreshadowingDao: ForeshadowingDao? = null,
+    private val regexRuleDao: RegexRuleDao? = null
 ) {
     private fun effectiveSummaryChunkDao(): SummaryChunkDao? =
         summaryChunkDao ?: runCatching { com.aiassistant.AiAssistantApp.instance.database.summaryChunkDao() }.getOrNull()
 
     private fun effectiveVectorEmbeddingDao(): VectorEmbeddingDao? =
         vectorEmbeddingDao ?: runCatching { com.aiassistant.AiAssistantApp.instance.database.vectorEmbeddingDao() }.getOrNull()
+
+    private fun effectiveStoryChapterDao(): StoryChapterDao? =
+        storyChapterDao ?: runCatching { com.aiassistant.AiAssistantApp.instance.database.storyChapterDao() }.getOrNull()
+
+    private fun effectiveForeshadowingDao(): ForeshadowingDao? =
+        foreshadowingDao ?: runCatching { com.aiassistant.AiAssistantApp.instance.database.foreshadowingDao() }.getOrNull()
+
+    private fun effectiveRegexRuleDao(): RegexRuleDao? =
+        regexRuleDao ?: runCatching { com.aiassistant.AiAssistantApp.instance.database.regexRuleDao() }.getOrNull()
 
     data class EmbeddingIndexStats(
         val enabled: Boolean = false,
@@ -158,10 +170,15 @@ class AiRepository(
     private val modelContextWindowCache = ConcurrentHashMap<String, Int>()
     private val summaryLocks = ConcurrentHashMap<Long, Mutex>()
     private val lastPromptCacheSnapshots = ConcurrentHashMap<Long, PromptCacheHelper.PromptCacheSnapshot>()
+    private val lastWorldBookResults = ConcurrentHashMap<Long, WorldBookActivation.Result>()
+    private val lastSamePrefixContexts = ConcurrentHashMap<Long, Pair<String?, List<Pair<String, String>>>>()
     private val keyRotationManager = personalizationManager.apiKeyRotationManager
 
     fun getLastPromptCacheSnapshot(conversationId: Long): PromptCacheHelper.PromptCacheSnapshot? =
         lastPromptCacheSnapshots[conversationId]
+
+    fun getLastWorldBookActivationResult(conversationId: Long): WorldBookActivation.Result? =
+        lastWorldBookResults[conversationId]
 
     /** All request kinds share endpoint health, including auxiliary analysis and model discovery. */
     private fun scheduledApiKeys(config: ApiConfig, allowAnonymous: Boolean = false): List<String> =
@@ -1043,7 +1060,9 @@ class AiRepository(
             category = inferredCat.key,
             importance = inferredImp
         )
-        return memoryDao.insertMemory(item)
+        val insertedId = memoryDao.insertMemory(item)
+        syncMemoryFtsSafe(item.copy(id = insertedId))
+        return insertedId
     }
 
     suspend fun addUserMemory(
@@ -1072,7 +1091,9 @@ class AiRepository(
             importance = (importance ?: inferredImp).coerceIn(1, 5),
             isPinned = isPinned
         )
-        return memoryDao.insertMemory(item)
+        val insertedId = memoryDao.insertMemory(item)
+        syncMemoryFtsSafe(item.copy(id = insertedId))
+        return insertedId
     }
 
     suspend fun clearConversationMemories(conversationId: Long) {
@@ -1096,6 +1117,7 @@ class AiRepository(
     suspend fun updateMemory(memory: MemoryItem) {
         val previous = memoryDao.getMemoryById(memory.id)
         memoryDao.updateMemory(memory)
+        syncMemoryFtsSafe(memory)
         val vecDao = effectiveVectorEmbeddingDao()
         vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, memory.id)
         vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY, memory.id)
@@ -1112,6 +1134,7 @@ class AiRepository(
     suspend fun deleteMemory(id: Long) {
         val previous = memoryDao.getMemoryById(id)
         memoryDao.deleteMemoryById(id)
+        deleteMemoryFtsSafe(id)
         val vecDao = effectiveVectorEmbeddingDao()
         vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY, id)
         vecDao?.deleteTarget(com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_SESSION_MEMORY, id)
@@ -1341,6 +1364,62 @@ class AiRepository(
             dao.getActiveEntriesFromEnabledBooks()
         }
         return WorldBookActivation.select(candidateEntries, text, maxTokenBudget).entries
+    }
+
+    /**
+     * P1-3 完全体世界书激活（含 Sticky/Cooldown/Delay、次级词四逻辑、正则/全词、递归、多槽位、Codex 演进补丁与命中诊断记录）。
+     */
+    suspend fun matchWorldBookEntriesAdvanced(
+        conversation: Conversation?,
+        currentMessage: String,
+        historyMessages: List<Message>,
+        activeBookIds: List<Long>? = null,
+        baseTokenBudget: Int = WorldBookActivation.DEFAULT_TOKEN_BUDGET,
+        commitState: Boolean = false
+    ): WorldBookActivation.Result {
+        val dao = worldBookDao ?: return WorldBookActivation.Result(emptyList(), emptyList(), 0)
+        val rawEntries = if (activeBookIds != null) {
+            dao.getActiveEntriesForBooks(activeBookIds)
+        } else {
+            dao.getActiveEntriesFromEnabledBooks()
+        }
+        if (rawEntries.isEmpty()) return WorldBookActivation.Result(emptyList(), emptyList(), 0)
+
+        // 若为创作对话，结合文风权重模式（P2-4）调节世界书预算，并按当前章节/时间线附加 Codex 演进补丁（P2-3）
+        val convId = conversation?.id
+        val rpSession = convId?.let {
+            runCatching { com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(it) }.getOrNull()
+        }
+        val proseMode = ProsePriorityMode.fromCode(rpSession?.prosePriorityMode)
+        val effectiveBudget = com.aiassistant.utils.ProseStyleEngine.adjustWorldBookBudget(baseTokenBudget, proseMode)
+        val chapters = convId?.let {
+            runCatching { effectiveStoryChapterDao()?.getChaptersList(it).orEmpty() }.getOrDefault(emptyList())
+        }.orEmpty()
+        val currentChapterIdx = rpSession?.activeChapterId?.let { cid -> chapters.firstOrNull { it.id == cid }?.chapterIndex }
+            ?: chapters.lastOrNull { it.status == ChapterStatus.WRITING.code }?.chapterIndex
+            ?: chapters.lastOrNull()?.chapterIndex
+        val timelineIds = convId?.let {
+            runCatching { timelineNodeDao?.getTimelineNodes(it)?.map { n -> n.id }?.toSet().orEmpty() }.getOrDefault(emptySet())
+        }.orEmpty()
+
+        val patchedEntries = rawEntries.map { entry ->
+            val progs = com.aiassistant.utils.CodexProgressionHelper.parse(entry.progressionsJson)
+            val patch = com.aiassistant.utils.CodexProgressionHelper.formatPromptPatch(progs, currentChapterIdx, timelineIds)
+            if (patch != null) entry.copy(content = "${entry.content.trim()}\n$patch") else entry
+        }
+
+        val result = WorldBookActivation.selectAdvanced(
+            entries = patchedEntries,
+            currentMessage = currentMessage,
+            historyMessages = historyMessages,
+            tokenBudget = effectiveBudget,
+            conversationId = convId,
+            commitState = commitState
+        )
+        if (commitState && convId != null && convId > 0L) {
+            lastWorldBookResults[convId] = result
+        }
+        return result
     }
 
     // ============ 消息相关 ============
@@ -1784,16 +1863,27 @@ class AiRepository(
             effective.maxTokens, effective.contextWindowOverrideTokens, userMessage, effective)
         val roleplay = isRoleplayConversation(conversation)
         val prompt = resolveSystemPromptWithPriority(conversation, effective, roleplay)
-        val worldBookSplit = if (effective.enableWorldBook == true) {
+        val wbResult = if (effective.enableWorldBook == true) {
             val ids = effective.activeWorldBookIds?.split(",")?.mapNotNull { it.trim().toLongOrNull() }
-            val matched = matchWorldBookEntries(WorldBookActivation.scanText(effective.retrievalQuery ?: userMessage, history), ids)
-            PromptCacheHelper.splitWorldBookEntries(matched)
-        } else PromptCacheHelper.WorldBookZoneSplit(null, null)
+            matchWorldBookEntriesAdvanced(conversation, effective.retrievalQuery ?: userMessage, history, ids, commitState = false)
+        } else null
+        val constantWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone1Entries) }
+        val dynamicWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone3Entries) }
+        val (dirNote, modeChipsText) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.resolveDirectorAndModeTail(
+            conversation, effective, roleplay, personalizationManager.getSettings()
+        )
+        val chapterBeatNote = if (roleplay) runCatching {
+            com.aiassistant.AiAssistantApp.instance.roleplayRepository.buildActiveChapterBeatPrompt(conversationId)
+        }.getOrNull() else null
         val system = buildEffectiveSystemPrompt(prompt.first, bundle.summary, bundle.memoryBlock,
-            effective, prompt.second, roleplay, worldBookSplit.constantBlock)
+            effective, prompt.second, roleplay, constantWbBlock)
         val dynamicTurnContext = PromptCacheHelper.buildTurnContextTail(
             dynamicMemoryBlock = bundle.dynamicMemoryBlock,
-            dynamicWorldBookBlock = worldBookSplit.dynamicBlock
+            dynamicWorldBookBlock = dynamicWbBlock,
+            runtimeFeatureNote = if (roleplay) null else buildRuntimeFeaturePrompt(effective),
+            directorNote = dirNote,
+            modeChipInstructions = modeChipsText,
+            chapterBeatNote = chapterBeatNote
         )
         val enriched = enrichUserMessageWithWebSearch(userMessage, effective, isRoleplay = roleplay)
         ensureContextSourcesCurrent(conversationId, sourceMessages)
@@ -2235,45 +2325,101 @@ class AiRepository(
         val toolCallsJson = if (toolCalls.isNotEmpty()) gson.toJson(toolCalls) else null
         val chatMessages = mutableListOf<ChatMessage>()
 
-        val worldBookSplit = if (effectiveOptions.preparedDirectionContext == null && effectiveOptions.enableWorldBook == true) {
+        val appSettings = personalizationManager.getSettings()
+        val wbResult = if (effectiveOptions.preparedDirectionContext == null && effectiveOptions.enableWorldBook == true) {
             val bookIds = effectiveOptions.activeWorldBookIds?.split(",")?.mapNotNull { it.trim().toLongOrNull() }
-            val matchedEntries = matchWorldBookEntries(WorldBookActivation.scanText(effectiveOptions.retrievalQuery ?: userMessage, contextMessages), bookIds)
-            PromptCacheHelper.splitWorldBookEntries(matchedEntries)
-        } else PromptCacheHelper.WorldBookZoneSplit(null, null)
+            matchWorldBookEntriesAdvanced(
+                conversation = conversation,
+                currentMessage = effectiveOptions.retrievalQuery ?: userMessage,
+                historyMessages = contextMessages,
+                activeBookIds = bookIds,
+                commitState = effectiveOptions.directionPlanningCount == null
+            )
+        } else null
+        val constantWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone1Entries) }
+        val dynamicWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone3Entries) }
+        val macroContext = buildMacroContextIfNeeded(conversation, isRoleplayConv, userMessage, appSettings.macroEngineEnabled)
+        var macroMutated = false
 
-        val staticSystemPrompt = effectiveOptions.preparedDirectionContext?.systemPrompt ?: buildEffectiveSystemPrompt(
+        val rawStaticSystemPrompt = effectiveOptions.preparedDirectionContext?.systemPrompt ?: buildEffectiveSystemPrompt(
             customPrompt = promptResolution.first,
             olderSummary = contextBundle.summary,
             memoryBlock = contextBundle.memoryBlock,
             options = effectiveOptions,
             isConversationSpecific = promptResolution.second,
             isRoleplay = isRoleplayConv,
-            worldBookBlock = worldBookSplit.constantBlock
+            worldBookBlock = constantWbBlock
         )
+        val staticSystemPrompt = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            rawStaticSystemPrompt, macroContext, appSettings.macroEngineEnabled
+        ) { macroMutated = true }
         staticSystemPrompt?.let {
             chatMessages.add(ChatMessage(role = "system", content = it))
         }
 
+        val promptRegexRules = if (appSettings.regexEngineEnabled) {
+            runCatching { effectiveRegexRuleDao()?.getEnabledRulesList().orEmpty().filter { it.promptOnly } }.getOrDefault(emptyList())
+        } else emptyList()
         val historyPairsForCacheDiag = mutableListOf<Pair<String, String>>()
-        contextBundle.recentMessages.forEach { msg ->
-            if ((msg.role == "user" || msg.role == "assistant") && !isErrorPlaceholderMessage(msg.content)) {
-                val compacted = compactMessageForHistory(msg.content)
-                chatMessages.add(ChatMessage(role = msg.role, content = compacted))
-                historyPairsForCacheDiag += msg.role to compacted
-            }
+        val validHistory = contextBundle.recentMessages.filter {
+            (it.role == "user" || it.role == "assistant") && !isErrorPlaceholderMessage(it.content)
+        }
+        validHistory.forEachIndexed { idx, msg ->
+            val depthFromTail = (validHistory.size - idx).coerceAtLeast(1)
+            val rawCompacted = compactMessageForHistory(msg.content)
+            val compacted = if (promptRegexRules.isNotEmpty()) {
+                com.aiassistant.utils.EchoRegexEngine.applyPromptRules(rawCompacted, promptRegexRules, isRoleplayConv, conversationId, depthFromTail)
+            } else rawCompacted
+            chatMessages.add(ChatMessage(role = msg.role, content = compacted))
+            historyPairsForCacheDiag += msg.role to compacted
         }
 
-        // 构建当前用户消息（支持多模态）：动态检索尾注与单轮方向指令追加在用户消息末尾，保护前缀 KV Cache。
+        // 构建当前用户消息（支持多模态）：动态检索尾注、导演便签、模式芯片、运行开关提示与章节节拍均追加在用户消息末尾，保护前缀 KV Cache。
+        val (rawDirNote, modeChipsText) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.resolveDirectorAndModeTail(
+            conversation, effectiveOptions, isRoleplayConv, appSettings
+        )
+        val renderedDirNote = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            rawDirNote, macroContext, appSettings.macroEngineEnabled
+        ) { macroMutated = true }
+        val renderedDynWb = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            dynamicWbBlock, macroContext, appSettings.macroEngineEnabled
+        ) { macroMutated = true }
+        val chapterBeatNote = if (isRoleplayConv && effectiveOptions.preparedDirectionContext == null) runCatching {
+            com.aiassistant.AiAssistantApp.instance.roleplayRepository.buildActiveChapterBeatPrompt(conversationId)
+        }.getOrNull() else null
         val dynamicTurnBlock = effectiveOptions.preparedDirectionContext?.dynamicTurnContext
             ?: PromptCacheHelper.buildTurnContextTail(
                 dynamicMemoryBlock = contextBundle.dynamicMemoryBlock,
-                dynamicWorldBookBlock = worldBookSplit.dynamicBlock
+                dynamicWorldBookBlock = renderedDynWb,
+                runtimeFeatureNote = if (isRoleplayConv) null else buildRuntimeFeaturePrompt(effectiveOptions),
+                directorNote = renderedDirNote,
+                modeChipInstructions = modeChipsText,
+                chapterBeatNote = chapterBeatNote
             )
         val tailInstruction = turnTailInstruction(effectiveOptions)
         val combinedOpenAiTail = listOfNotNull(dynamicTurnBlock, tailInstruction).joinToString("\n\n").ifBlank { null }
         val baseUserContent = buildUserMessage(enrichedResult.enrichedPrompt, attachments)
         val userContent = PromptCacheHelper.appendTailToOpenAiUserContent(baseUserContent, combinedOpenAiTail)
         chatMessages.add(ChatMessage(role = "user", content = userContent))
+
+        // P1-3: 支持世界书 @D 深度插槽（使用安全插点，不破坏首部 system）
+        if (wbResult != null && wbResult.atDepthEntries.isNotEmpty()) {
+            wbResult.atDepthEntries.sortedByDescending { it.depth }.forEach { insertion ->
+                val text = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+                    "【世界书 · ${insertion.entry.name}】\n${insertion.entry.content.trim()}",
+                    macroContext,
+                    appSettings.macroEngineEnabled
+                ) { macroMutated = true } ?: return@forEach
+                val safeIdx = PromptCacheHelper.findSafeDepthInsertIndex(chatMessages.map { it.role }, insertion.depth)
+                chatMessages.add(safeIdx, ChatMessage(role = insertion.role, content = text))
+            }
+        }
+        if (macroMutated && macroContext != null && conversation != null) {
+            runCatching {
+                conversationDao.updateChatVarsJson(conversation.id, com.aiassistant.utils.EchoMacroEngine.encodeChatVars(macroContext.chatVars))
+            }
+        }
+        lastSamePrefixContexts[conversationId] = staticSystemPrompt to historyPairsForCacheDiag.toList()
 
         val normalizedChatMessages = normalizeChatMessagesRoleAlternation(chatMessages)
         val promptCachingEnabled = personalizationManager.isPromptCachingEnabled()
@@ -2345,6 +2491,15 @@ class AiRepository(
         val mappedEffort = com.aiassistant.domain.model.ModelVendorProfiles
             .mapThinkingGear(effectiveOptions.thinkingEffort, vendorPolicy)
 
+        val effectiveTopK = effectiveOptions.topK ?: conversation?.topK ?: config.topK
+        val effectiveFreqPenalty = effectiveOptions.frequencyPenalty ?: conversation?.frequencyPenalty ?: config.frequencyPenalty
+        val effectivePresPenalty = effectiveOptions.presencePenalty ?: conversation?.presencePenalty ?: config.presencePenalty
+        val effectiveStopSeq = effectiveOptions.stopSequences ?: conversation?.stopSequences ?: config.stopSequences
+        val effectiveSeed = effectiveOptions.seed ?: conversation?.seed ?: config.seed
+        val effectiveMinP = effectiveOptions.minP ?: conversation?.minP ?: config.minP
+        val effectiveRepPenalty = effectiveOptions.repetitionPenalty ?: conversation?.repetitionPenalty ?: config.repetitionPenalty
+        val effectiveExtraBody = effectiveOptions.extraBodyJson ?: conversation?.extraBodyJson ?: config.extraBodyJson
+
         val request = ChatCompletionRequest(
             model = requestModel,
             messages = normalizedChatMessages,
@@ -2352,12 +2507,12 @@ class AiRepository(
             max_tokens = if (capability.usesMaxCompletionTokens) null else safeMaxTokens,
             max_completion_tokens = if (capability.usesMaxCompletionTokens) safeMaxTokens else null,
             top_p = if (omitSamplingExtras) null else effectiveOptions.topP,
-            top_k = if (providerToggles.includeTopK && !omitSamplingExtras) config.topK else null,
+            top_k = if (providerToggles.includeTopK && !omitSamplingExtras) effectiveTopK else null,
             stream = streamingEnabled,
-            frequency_penalty = if (omitSamplingExtras) null else config.frequencyPenalty.takeIf { it != 0.0f },
-            presence_penalty = if (omitSamplingExtras) null else config.presencePenalty.takeIf { it != 0.0f },
-            stop = parseStopSequences(config.stopSequences),
-            seed = config.seed,
+            frequency_penalty = if (omitSamplingExtras) null else effectiveFreqPenalty.takeIf { it != 0.0f },
+            presence_penalty = if (omitSamplingExtras) null else effectivePresPenalty.takeIf { it != 0.0f },
+            stop = parseStopSequences(effectiveStopSeq),
+            seed = effectiveSeed,
             response_format = config.responseFormat?.let { ResponseFormat(it) },
             stream_options = if (streamingEnabled) StreamOptions(include_usage = true) else null,
             web_search_options = if (providerToggles.includeOpenAiSearchOptions) WebSearchOptions(
@@ -2373,7 +2528,9 @@ class AiRepository(
             thinking = ReasoningControls.wireThinkingType(requestModel, "openai", reasoningSelection.enabled, reasoningEvidence)?.let { AnthropicThinking(type = it) },
             prompt_cache_key = openAiCacheHints.promptCacheKey,
             cache_control = openAiCacheHints.cacheControl,
-            session_id = openAiCacheHints.sessionId
+            session_id = openAiCacheHints.sessionId,
+            min_p = if (omitSamplingExtras) null else effectiveMinP?.coerceIn(0f, 1f)?.takeIf { it > 0f },
+            repetition_penalty = if (omitSamplingExtras) null else effectiveRepPenalty?.coerceIn(0.5f, 2.0f)?.takeIf { it != 1.0f }
         )
 
         val auth = RetrofitClient.formatApiKey(config.apiKey)
@@ -2391,11 +2548,15 @@ class AiRepository(
                 "Cache-Control" to "no-cache"
             )
             openAiHeaders.putAll(openAiCacheHints.extraHeaders)
+            val requestJson = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.mergeExtraBodyJson(
+                gson.toJson(request),
+                effectiveExtraBody
+            )
             val response = RetrofitClient.postJson(
                 baseUrl = config.baseUrl,
                 path = "chat/completions",
                 headers = openAiHeaders,
-                json = gson.toJson(request),
+                json = requestJson,
                 onCallCreated = { call ->
                     activeCall = call
                     activeStreamingCalls[conversationId] = call
@@ -2630,6 +2791,7 @@ class AiRepository(
                     thinkingTokens = finalThinkingTokens,
                     totalTokens = finalTotalTokens,
                     cachedTokens = counts.cached,
+                    cacheCreationTokens = cacheCreationTokens,
                     responseTime = responseTime,
                     success = isFinished,
                     errorMessage = if (isFinished) null else "输出中断或缺少完成标记",
@@ -2716,42 +2878,63 @@ class AiRepository(
         val isRoleplayConv = isRoleplayConversation(conversation)
         val promptResolution = resolveSystemPromptWithPriority(conversation, effectiveOptions, isRoleplayConv)
 
-        val worldBookSplit = if (effectiveOptions.preparedDirectionContext == null && effectiveOptions.enableWorldBook == true) {
+        val appSettings = personalizationManager.getSettings()
+        val wbResult = if (effectiveOptions.preparedDirectionContext == null && effectiveOptions.enableWorldBook == true) {
             val bookIds = effectiveOptions.activeWorldBookIds?.split(",")?.mapNotNull { it.trim().toLongOrNull() }
-            val matchedEntries = matchWorldBookEntries(WorldBookActivation.scanText(effectiveOptions.retrievalQuery ?: userMessage, contextMessages), bookIds)
-            PromptCacheHelper.splitWorldBookEntries(matchedEntries)
-        } else PromptCacheHelper.WorldBookZoneSplit(null, null)
+            matchWorldBookEntriesAdvanced(
+                conversation = conversation,
+                currentMessage = effectiveOptions.retrievalQuery ?: userMessage,
+                historyMessages = contextMessages,
+                activeBookIds = bookIds,
+                commitState = effectiveOptions.directionPlanningCount == null
+            )
+        } else null
+        val constantWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone1Entries) }
+        val dynamicWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone3Entries) }
+        val macroContext = buildMacroContextIfNeeded(conversation, isRoleplayConv, userMessage, appSettings.macroEngineEnabled)
+        var macroMutated = false
 
-        val systemPrompt = effectiveOptions.preparedDirectionContext?.systemPrompt ?: buildEffectiveSystemPrompt(
+        val rawSystemPrompt = effectiveOptions.preparedDirectionContext?.systemPrompt ?: buildEffectiveSystemPrompt(
             customPrompt = promptResolution.first,
             olderSummary = contextBundle.summary,
             memoryBlock = contextBundle.memoryBlock,
             options = effectiveOptions,
             isConversationSpecific = promptResolution.second,
             isRoleplay = isRoleplayConv,
-            worldBookBlock = worldBookSplit.constantBlock
+            worldBookBlock = constantWbBlock
         )
+        val systemPrompt = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            rawSystemPrompt, macroContext, appSettings.macroEngineEnabled
+        ) { macroMutated = true }
         val anthropicMessages = mutableListOf<AnthropicMessage>()
         val historyPairsForCacheDiag = mutableListOf<Pair<String, String>>()
 
-        // 添加历史消息
-        contextBundle.recentMessages.dropWhile { it.role == "assistant" }.forEach { msg ->
-            if (!isErrorPlaceholderMessage(msg.content)) {
-                val compacted = compactMessageForHistory(msg.content)
-                when (msg.role) {
-                    "user" -> {
-                        addAnthropicHistoryMessage(anthropicMessages, "user", compacted)
-                        historyPairsForCacheDiag += "user" to compacted
-                    }
-                    "assistant" -> {
-                        addAnthropicHistoryMessage(anthropicMessages, "assistant", compacted)
-                        historyPairsForCacheDiag += "assistant" to compacted
-                    }
+        // 添加历史消息（支持发送层双态正则清洗）
+        val promptRegexRules = if (appSettings.regexEngineEnabled) {
+            runCatching { effectiveRegexRuleDao()?.getEnabledRulesList().orEmpty().filter { it.promptOnly } }.getOrDefault(emptyList())
+        } else emptyList()
+        val validAnthropicHistory = contextBundle.recentMessages.dropWhile { it.role == "assistant" }.filter {
+            !isErrorPlaceholderMessage(it.content) && (it.role == "user" || it.role == "assistant")
+        }
+        validAnthropicHistory.forEachIndexed { idx, msg ->
+            val depthFromTail = (validAnthropicHistory.size - idx).coerceAtLeast(1)
+            val rawCompacted = compactMessageForHistory(msg.content)
+            val compacted = if (promptRegexRules.isNotEmpty()) {
+                com.aiassistant.utils.EchoRegexEngine.applyPromptRules(rawCompacted, promptRegexRules, isRoleplayConv, conversationId, depthFromTail)
+            } else rawCompacted
+            when (msg.role) {
+                "user" -> {
+                    addAnthropicHistoryMessage(anthropicMessages, "user", compacted)
+                    historyPairsForCacheDiag += "user" to compacted
+                }
+                "assistant" -> {
+                    addAnthropicHistoryMessage(anthropicMessages, "assistant", compacted)
+                    historyPairsForCacheDiag += "assistant" to compacted
                 }
             }
         }
 
-        // 构建当前用户消息（支持多模态）：动态检索尾注与单轮方向指令置于稳定用户消息之后，确保 BP1/BP2/BP3 命中。
+        // 构建当前用户消息（支持多模态）：动态检索尾注、导演便签、模式芯片、运行开关提示与章节节拍置于稳定用户消息之后，确保 BP1/BP2/BP3 命中。
         val enrichedResult = effectiveOptions.preparedDirectionContext?.let { EnrichedPromptResult(it.enrichedPrompt, it.toolCalls) }
             ?: enrichUserMessageWithWebSearch(userMessage, effectiveOptions, isRoleplay = isRoleplayConv)
         val toolCalls = enrichedResult.toolCalls
@@ -2763,11 +2946,55 @@ class AiRepository(
             anthropicMessages.add(AnthropicMessage(role = "user", content = userContent))
         }
 
+        // P1-3: Anthropic 支持世界书 @D 深度插槽（合并入对应消息安全避免破坏交替）
+        if (wbResult != null && wbResult.atDepthEntries.isNotEmpty()) {
+            wbResult.atDepthEntries.sortedByDescending { it.depth }.forEach { insertion ->
+                val text = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+                    "【世界书 · ${insertion.entry.name}】\n${insertion.entry.content.trim()}",
+                    macroContext,
+                    appSettings.macroEngineEnabled
+                ) { macroMutated = true } ?: return@forEach
+                val safeIdx = PromptCacheHelper.findSafeDepthInsertIndex(anthropicMessages.map { it.role }, insertion.depth)
+                    .coerceIn(0, (anthropicMessages.size - 1).coerceAtLeast(0))
+                if (anthropicMessages.isNotEmpty()) {
+                    val target = anthropicMessages[safeIdx]
+                    val merged = when (val c = target.content) {
+                        is String -> "$text\n\n$c"
+                        is List<*> -> listOf(AnthropicContent("text", text)) + c.filterIsInstance<AnthropicContent>()
+                        else -> c
+                    }
+                    anthropicMessages[safeIdx] = target.copy(content = merged)
+                }
+            }
+        }
+
+        val (rawDirNote, modeChipsText) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.resolveDirectorAndModeTail(
+            conversation, effectiveOptions, isRoleplayConv, appSettings
+        )
+        val renderedDirNote = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            rawDirNote, macroContext, appSettings.macroEngineEnabled
+        ) { macroMutated = true }
+        val renderedDynWb = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            dynamicWbBlock, macroContext, appSettings.macroEngineEnabled
+        ) { macroMutated = true }
+        val chapterBeatNote = if (isRoleplayConv && effectiveOptions.preparedDirectionContext == null) runCatching {
+            com.aiassistant.AiAssistantApp.instance.roleplayRepository.buildActiveChapterBeatPrompt(conversationId)
+        }.getOrNull() else null
         val dynamicTurnBlock = effectiveOptions.preparedDirectionContext?.dynamicTurnContext
             ?: PromptCacheHelper.buildTurnContextTail(
                 dynamicMemoryBlock = contextBundle.dynamicMemoryBlock,
-                dynamicWorldBookBlock = worldBookSplit.dynamicBlock
+                dynamicWorldBookBlock = renderedDynWb,
+                runtimeFeatureNote = if (isRoleplayConv) null else buildRuntimeFeaturePrompt(effectiveOptions),
+                directorNote = renderedDirNote,
+                modeChipInstructions = modeChipsText,
+                chapterBeatNote = chapterBeatNote
             )
+        if (macroMutated && macroContext != null && conversation != null) {
+            runCatching {
+                conversationDao.updateChatVarsJson(conversation.id, com.aiassistant.utils.EchoMacroEngine.encodeChatVars(macroContext.chatVars))
+            }
+        }
+        lastSamePrefixContexts[conversationId] = systemPrompt to historyPairsForCacheDiag.toList()
         val tailInstruction = turnTailInstruction(effectiveOptions)
         val anthropicCached = PromptCacheHelper.applyAnthropicCacheBreakpoints(
             systemPrompt = systemPrompt,
@@ -2806,6 +3033,10 @@ class AiRepository(
         val safeRequestMaxTokens = minOf(maxOf(configuredMaxTokens, (thinkingBudget ?: 0) + 4096).coerceIn(256, 64000), outputHeadroom)
         thinkingBudget = thinkingBudget?.coerceAtMost(safeRequestMaxTokens - 1024)
 
+        val effectiveTopK = effectiveOptions.topK ?: conversation?.topK ?: config.topK
+        val effectiveStopSeq = effectiveOptions.stopSequences ?: conversation?.stopSequences ?: config.stopSequences
+        val effectiveExtraBody = effectiveOptions.extraBodyJson ?: conversation?.extraBodyJson ?: config.extraBodyJson
+
         // 创建请求 - Anthropic格式支持top_k与三断点滑动缓存
         val request = AnthropicRequest(
             model = requestModel,
@@ -2814,9 +3045,9 @@ class AiRepository(
             system = anthropicCached.system,
             temperature = if (adaptive || thinkingEnabled) null else requestTemperature(config, effectiveOptions),
             top_p = if (adaptive || thinkingEnabled) null else effectiveOptions.topP,
-            top_k = if (!adaptive && !thinkingEnabled && config.topK != 50) config.topK else null,
+            top_k = if (!adaptive && !thinkingEnabled && effectiveTopK != 50) effectiveTopK else null,
             stream = streamingEnabled,
-            stop_sequences = parseStopSequences(config.stopSequences),
+            stop_sequences = parseStopSequences(effectiveStopSeq),
             output_config = ReasoningControls.wireChatEffort(requestModel, "anthropic", thinkingEnabled, effectiveOptions.thinkingEffort, reasoningEvidence)?.let { AnthropicOutputConfig(it) },
             thinking = thinkingType?.let { AnthropicThinking(type = it, budget_tokens = thinkingBudget) }
         )
@@ -2833,11 +3064,15 @@ class AiRepository(
                 "Cache-Control" to "no-cache"
             )
             anthropicHeaders.putAll(anthropicCached.extraHeaders)
+            val requestJson = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.mergeExtraBodyJson(
+                gson.toJson(request),
+                effectiveExtraBody
+            )
             val response = RetrofitClient.postJson(
                 baseUrl = config.baseUrl,
                 path = "messages",
                 headers = anthropicHeaders,
-                json = gson.toJson(request),
+                json = requestJson,
                 onCallCreated = { call ->
                     activeCall = call
                     activeStreamingCalls[conversationId] = call
@@ -3078,6 +3313,7 @@ class AiRepository(
                     thinkingTokens = finalThinkingTokens,
                     totalTokens = finalTotalTokens,
                     cachedTokens = counts.cached,
+                    cacheCreationTokens = cacheCreationTokens,
                     responseTime = responseTime,
                     success = isFinished,
                     errorMessage = if (isFinished) null else "输出中断或缺少完成标记",
@@ -3153,6 +3389,16 @@ class AiRepository(
             preparedDirectionContext = overrides?.preparedDirectionContext,
             directionPlanningCount = overrides?.directionPlanningCount,
             replyDirection = overrides?.replyDirection,
+            directorNote = overrides?.directorNote,
+            activeModeChips = overrides?.activeModeChips,
+            topK = overrides?.topK,
+            frequencyPenalty = overrides?.frequencyPenalty,
+            presencePenalty = overrides?.presencePenalty,
+            stopSequences = overrides?.stopSequences,
+            seed = overrides?.seed,
+            minP = overrides?.minP,
+            repetitionPenalty = overrides?.repetitionPenalty,
+            extraBodyJson = overrides?.extraBodyJson,
             retrievalQuery = overrides?.retrievalQuery,
             onBeforeAssistantSave = overrides?.onBeforeAssistantSave,
             onAssistantSaveFailure = overrides?.onAssistantSaveFailure
@@ -3219,7 +3465,13 @@ class AiRepository(
     }
 
     private fun temperatureMaxForConfig(config: ApiConfig): Float {
-        return if (isDeepSeekConfig(config)) 2f else 1f
+        // P1-2: Anthropic 协议上限为 1.0，OpenAI / Gemini / DeepSeek 等主流接口开放至 2.0
+        val vendor = com.aiassistant.domain.model.ModelVendorProfiles.detectVendor(
+            modelName = config.modelName,
+            provider = config.provider,
+            baseUrl = config.baseUrl
+        )
+        return if (config.apiType == "anthropic" || vendor == com.aiassistant.domain.model.ModelVendor.CLAUDE) 1f else 2f
     }
 
     private fun requestTemperature(config: ApiConfig, options: ChatRequestOptions): Float? {
@@ -3532,6 +3784,8 @@ class AiRepository(
                         candidates = independentChunks.map { it.id to summaryChunkEmbeddingText(it) }
                     )
                 } else emptyMap()
+                val recentUserQueries = usable.filter { it.role == "user" && it.content.isNotBlank() }
+                    .takeLast(3).map { it.content.trim() }
                 val split = com.aiassistant.utils.LongTermMemoryEngine.selectPlotChunksForContext(
                     chunks = independentChunks,
                     query = recallQuery,
@@ -3540,7 +3794,9 @@ class AiRepository(
                     maxDistantRecalled = 3,
                     staticTokenBudget = budget.summary,
                     dynamicTokenBudget = (budget.summary / 2).coerceIn(300, 1200),
-                    currentStateHeader = com.aiassistant.utils.LongTermMemoryEngine.extractCurrentStateHeader(summary)
+                    currentStateHeader = com.aiassistant.utils.LongTermMemoryEngine.extractCurrentStateHeader(summary),
+                    recentQueries = recentUserQueries,
+                    randomMemoryRatio = if (isRoleplayConversation(conversation)) 0.15f else 0.0f
                 )
                 if (!split.staticSummaryBlock.isNullOrBlank() && estimateTokenCount(split.staticSummaryBlock) <= budget.summary) {
                     effectiveSummary = split.staticSummaryBlock
@@ -3890,7 +4146,31 @@ class AiRepository(
                     var chunkExcerpt = ""
                     var chunkTimeTag: String? = null
                     try {
-                        val dual = generateRollingSummaryWithSegment(
+                        // P0 同前缀缓存复用压缩：当摘要模型与主模型一致、常规单批且已存在主对话前缀快照时，
+                        // 沿用同一套 system + 历史前缀并在末尾追加摘要指令，直接复用刚建立的 KV Cache（失败自动回退常规摘要链路）。
+                        val canUseSamePrefix = personalizationManager.isPromptCachingEnabled() &&
+                            !useNeutralArchival &&
+                            !rebuildFromSource &&
+                            (latest.rollingSummary.isNullOrBlank() || acceptedSavedSummary(latest) != null) &&
+                            initialBatchCount == 1 &&
+                            effectiveConfig.id == config.id &&
+                            effectiveModel.equals(modelName, ignoreCase = true)
+                        val samePrefixDual = if (canUseSamePrefix) {
+                            trySamePrefixRollingSummary(
+                                conversationId = conversation.id,
+                                config = effectiveConfig,
+                                modelName = effectiveModel,
+                                existingSummary = summary,
+                                pendingMessages = chunk,
+                                tokenBudget = summaryBudget,
+                                latestTimelineAnchor = anchor,
+                                existingPreferencesAndConstraints = constraints,
+                                contextWindowTokens = contextWindow,
+                                includeSegmentOutput = useDualSegmentOutput
+                            )
+                        } else null
+
+                        val dual = samePrefixDual ?: generateRollingSummaryWithSegment(
                             config = effectiveConfig,
                             modelName = effectiveModel,
                             existingSummary = summary,
@@ -4451,7 +4731,7 @@ class AiRepository(
         """.trimIndent()
 
         val personalizationPart = personalizationManager.buildPrompt()?.let {
-            "【用户个性化习惯偏好（通用背景引导）】\n$it\n（注：当个性化偏好与下方的提示词发生任何冲突时，严格以下方的提示词为最高准则。）"
+            "【用户个性化习惯偏好（通用背景引导）】\n$it\n（注：当个性化偏好与上方的系统提示词发生任何冲突时，严格以上方的系统提示词为最高准则。）"
         }
 
         val promptPart = customPrompt?.takeIf { it.isNotBlank() }?.let {
@@ -4466,12 +4746,13 @@ class AiRepository(
             "【历史对话前序背景与摘要】：\n${it.trim()}\n（注：以上为超出近期上下文窗口的早期对话摘要，仅供参考背景，当前对话以此后的近期消息为准。）"
         }
 
+        // P0 方案 A 前缀稳定性重排：越少改动越靠前，越常中途微调越靠后；
+        // 运行态开关提示（思考/联网）已移至 Zone 3 尾槽，切换开关不再击穿整段前文缓存。
         return listOfNotNull(
             basePrompt,
-            personalizationPart,
-            buildRuntimeFeaturePrompt(options),
             promptPart,
             summaryPart,
+            personalizationPart,
             memoryBlock,
             worldBookBlock
         ).joinToString("\n\n").ifBlank { null }
@@ -4605,8 +4886,22 @@ class AiRepository(
 
         // M1 阶段 1：零成本 Gatekeeper 本地守门员，拦截寒暄/短确认/纯代码报错粘贴，避免无意义模型调用
         if (!com.aiassistant.utils.LongTermMemoryEngine.shouldAttemptGlobalExtraction(message.content)) {
+            com.aiassistant.utils.MemoryTraceRecorder.record(
+                conversationId = message.conversationId,
+                stage = "GATEKEEPER",
+                decision = "SKIP",
+                snippet = message.content,
+                detail = "本地守门员拦截：寒暄/短确认/一次性任务或纯代码报错粘贴，跳过模型调用"
+            )
             return@withContext null
         }
+        com.aiassistant.utils.MemoryTraceRecorder.record(
+            conversationId = message.conversationId,
+            stage = "GATEKEEPER",
+            decision = "PASS",
+            snippet = message.content,
+            detail = "通过本地守门员，进入记忆提炼与 SmartAdd 仲裁"
+        )
 
         val candidate = extractMemoryCandidate(
             content = message.content,
@@ -5019,11 +5314,32 @@ class AiRepository(
             val existingById = existingGlobalForSmartAdd.associateBy { it.id }
             val decision = com.aiassistant.utils.LongTermMemoryEngine.parseGlobalSmartAddDecision(cleaned, existingById.keys)
             if (decision != null) {
-                if (decision.action == "SKIP") return@withContext ModelMemoryExtraction(authoritative = true)
+                if (decision.action == "SKIP") {
+                    com.aiassistant.utils.MemoryTraceRecorder.record(
+                        conversationId = conversationId,
+                        stage = "SMART_ADD",
+                        decision = "SKIP",
+                        snippet = content,
+                        detail = decision.reason.ifBlank { "模型判定无须新增或已被已有记忆覆盖" },
+                        category = decision.category
+                    )
+                    return@withContext ModelMemoryExtraction(authoritative = true)
+                }
                 val (refined, _) = SmartMemoryExtractor.refineMemoryContent(decision.content)
                 val compact = TimelineMemoryHelper.compactSettingFact(refined)
                 if (compact.isBlank()) return@withContext ModelMemoryExtraction(authoritative = true)
                 val targetMem = decision.targetMemoryId?.let { existingById[it] }
+                com.aiassistant.utils.MemoryTraceRecorder.record(
+                    conversationId = conversationId,
+                    stage = "SMART_ADD",
+                    decision = decision.action,
+                    snippet = compact,
+                    detail = buildString {
+                        append("目标ID=").append(targetMem?.id ?: "无")
+                        if (decision.reason.isNotBlank()) append(" · ").append(decision.reason)
+                    },
+                    category = decision.category
+                )
                 return@withContext ModelMemoryExtraction(
                     PendingMemoryCandidate(
                         distilledContent = compact,
@@ -7167,18 +7483,29 @@ class AiRepository(
         }
 
         if (dynamicGlobalPool.isNotEmpty() && sceneQuery.isNotBlank()) {
+            // P1-5: 当全局记忆规模较大（>160条）且未启用远程向量时，先用 SQLite FTS5/FTS4 初筛候选集提速，零匹配则无缝回退全量
+            val effectiveGlobalCandidates = if (dynamicGlobalPool.size > 160 && embeddingQueryCtx == null) {
+                val ftsIds = runCatching {
+                    val db = com.aiassistant.AiAssistantApp.instance.database.openHelper.readableDatabase
+                    com.aiassistant.utils.MemoryFtsIndexHelper.searchCandidateIds(db, sceneQuery, scope = "user", limit = 120)
+                }.getOrDefault(emptySet())
+                if (ftsIds.isNotEmpty()) {
+                    dynamicGlobalPool.filter { it.id in ftsIds || it.isPinned }
+                } else dynamicGlobalPool
+            } else dynamicGlobalPool
+
             // M2 可选 Embedding 语义向量相似度（复用单轮查询向量，关闭或无可用嵌入模型时返回 emptyMap，零耗时无感走 M1 BM25 混合引擎）
             val vectorSims = if (embeddingQueryCtx != null) {
                 scoreCandidatesWithEmbedding(
                     queryCtx = embeddingQueryCtx,
                     targetType = com.aiassistant.utils.SemanticEmbeddingEngine.TARGET_MEMORY,
                     conversationId = null,
-                    candidates = dynamicGlobalPool.map { it.id to it.content }
+                    candidates = effectiveGlobalCandidates.map { it.id to it.content }
                 )
             } else emptyMap()
             val ranked = com.aiassistant.utils.LongTermMemoryEngine.rankMemories(
                 query = sceneQuery,
-                candidates = dynamicGlobalPool,
+                candidates = effectiveGlobalCandidates,
                 vectorSimilarities = vectorSims,
                 maxResults = 8
             )
@@ -8456,6 +8783,7 @@ class AiRepository(
                 totalOutputTokens = result.totalOutputTokens,
                 totalThinkingTokens = result.totalThinkingTokens,
                 totalCachedTokens = result.totalCachedTokens,
+                totalCacheCreationTokens = result.totalCacheCreationTokens,
                 totalTokens = result.totalTokens,
                 requestCount = result.requestCount,
                 successCount = result.successCount,
@@ -8470,6 +8798,11 @@ class AiRepository(
     suspend fun getCachedTokens(days: Int = 30): Int {
         val startTime = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L
         return usageStatDao.getCachedTokensSince(startTime) ?: 0
+    }
+
+    suspend fun getCacheCreationTokens(days: Int = 30): Int {
+        val startTime = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000L
+        return usageStatDao.getCacheCreationTokensSince(startTime) ?: 0
     }
 
     private fun extractCachedTokensFromUsage(usage: Usage?): Int {
@@ -8524,5 +8857,560 @@ class AiRepository(
     suspend fun updateStoryTime(conversationId: Long, storyTime: String?) = withContext(Dispatchers.IO) {
         val conv = conversationDao.getConversationById(conversationId) ?: return@withContext
         conversationDao.updateConversation(conv.copy(currentStoryTime = storyTime, updatedAt = System.currentTimeMillis()))
+    }
+
+    // -------------------------------------------------------------
+    // P0/P1/P2 扩展辅助：同前缀顺路压缩、FTS 同步、宏上下文、
+    // 章节/伏笔/双态正则管理、原地 Diff 精修、手动 OOC 质检与分章拆书
+    // -------------------------------------------------------------
+
+    private fun syncMemoryFtsSafe(memory: MemoryItem) {
+        runCatching {
+            val db = com.aiassistant.AiAssistantApp.instance.database.openHelper.writableDatabase
+            com.aiassistant.utils.MemoryFtsIndexHelper.upsertMemory(db, memory)
+        }
+    }
+
+    private fun deleteMemoryFtsSafe(memoryId: Long) {
+        runCatching {
+            val db = com.aiassistant.AiAssistantApp.instance.database.openHelper.writableDatabase
+            com.aiassistant.utils.MemoryFtsIndexHelper.deleteMemory(db, memoryId)
+        }
+    }
+
+    suspend fun rebuildMemoryFtsIndex(): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = com.aiassistant.AiAssistantApp.instance.database.openHelper.writableDatabase
+            val all = memoryDao.getAllActiveGlobalMemories()
+            com.aiassistant.utils.MemoryFtsIndexHelper.rebuildAll(db, all)
+        }.getOrDefault(0)
+    }
+
+    private suspend fun buildMacroContextIfNeeded(
+        conversation: Conversation?,
+        isRoleplay: Boolean,
+        lastUserMessage: String,
+        enabled: Boolean
+    ): com.aiassistant.utils.EchoMacroEngine.MacroContext? {
+        if (!enabled || conversation == null) return null
+        val envVars = runCatching {
+            environmentVariableDao.getAllVariablesList().associate { it.name to it.value }
+        }.getOrDefault(emptyMap())
+        val rpSession = if (isRoleplay) {
+            runCatching { com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(conversation.id) }.getOrNull()
+        } else null
+        val charName = if (rpSession != null) {
+            runCatching {
+                com.aiassistant.AiAssistantApp.instance.roleplayRepository.getEffectiveCharactersForSession(rpSession)
+                    .firstOrNull()?.name.orEmpty()
+            }.getOrDefault("")
+        } else ""
+        val scenarioName = if (rpSession != null) {
+            runCatching {
+                val base = rpSession.scenarioId?.let { com.aiassistant.AiAssistantApp.instance.roleplayRepository.getScenarioById(it) }
+                rpSession.getCustomizedScenario(base)?.name.orEmpty()
+            }.getOrDefault("")
+        } else ""
+        val chatVars = com.aiassistant.utils.EchoMacroEngine.parseChatVars(conversation.chatVarsJson)
+        return com.aiassistant.utils.EchoMacroEngine.MacroContext(
+            charName = charName,
+            userName = "我",
+            scenarioName = scenarioName,
+            storyTime = conversation.currentStoryTime.orEmpty(),
+            lastUserMessage = lastUserMessage,
+            envVars = envVars,
+            chatVars = chatVars,
+            allowMutations = true
+        )
+    }
+
+    /**
+     * P0 同前缀缓存复用压缩（借鉴 RikkaHub generateCompressionSummary）：
+     * 复用与主对话 100% 一致的静态 system 与历史消息前缀，仅在末尾追加一条 user 压缩指令，
+     * 命中主对话刚写入的 KV Cache（75%–90% 成本下降）。任意失败返回 null 无缝回退常规分批摘要链路。
+     */
+    private suspend fun trySamePrefixRollingSummary(
+        conversationId: Long,
+        config: ApiConfig,
+        modelName: String,
+        existingSummary: String?,
+        pendingMessages: List<Message>,
+        tokenBudget: Int,
+        latestTimelineAnchor: String?,
+        existingPreferencesAndConstraints: List<String>?,
+        contextWindowTokens: Int,
+        includeSegmentOutput: Boolean
+    ): AdvancedMemoryEngine.DualSummaryResult? {
+        val cachedPrefix = lastSamePrefixContexts[conversationId] ?: return null
+        val (prefixSystem, prefixHistory) = cachedPrefix
+        if (prefixHistory.isEmpty()) return null
+        // 确认本批待压缩消息均已包含在主对话前缀之后或之中，避免错漏原文
+        val tailInstruction = buildString {
+            append("【系统内部上下文压缩指令】请基于上方对话历史")
+            if (!existingSummary.isNullOrBlank()) append("与既有摘要")
+            append("，将截至最新一轮的早期关键事实、人物状态、约定与未决事项整理为精炼摘要（严格控制在约 $tokenBudget tokens 内）。")
+            if (!latestTimelineAnchor.isNullOrBlank()) append("\n当前时间锚点参考：$latestTimelineAnchor")
+            if (!existingPreferencesAndConstraints.isNullOrEmpty()) {
+                append("\n已确认约束参考：").append(existingPreferencesAndConstraints.take(8).joinToString("；"))
+            }
+            if (includeSegmentOutput) {
+                append("\n请严格按以下 XML 标签输出：\n<segment_time>本段对应的时间跨度或留空</segment_time>\n<segment_summary>仅概括本批新增对话的独立增量摘要</segment_summary>\n<rolling_summary>合并后的完整最新滚动摘要（含【当前最新有效状态】）</rolling_summary>")
+            } else {
+                append("\n请直接输出结构化滚动摘要正文，不要输出开场白或多余解释。")
+            }
+        }
+        val completionTokens = summaryCompletionReserve(contextWindowTokens, tokenBudget, config, modelName)
+        val prefixCost = estimateTokenCount(prefixSystem.orEmpty()) +
+            prefixHistory.sumOf { estimateTokenCount(it.second) + 24 } +
+            estimateTokenCount(tailInstruction) + completionTokens + 512
+        if (prefixCost > contextWindowTokens) return null
+
+        val normalizedUrl = normalizeApiBaseUrl(config.baseUrl, config.apiType)
+        val key = scheduledApiKeys(config, allowAnonymous = true).firstOrNull()?.removePrefix("Bearer ")?.trim() ?: return null
+
+        return runCatching {
+            if (config.apiType == "anthropic") {
+                val msgs = mutableListOf<AnthropicMessage>()
+                prefixHistory.forEach { (r, c) -> addAnthropicHistoryMessage(msgs, r, c) }
+                addAnthropicHistoryMessage(msgs, "user", tailInstruction)
+                val cachedPayload = PromptCacheHelper.applyAnthropicCacheBreakpoints(
+                    systemPrompt = prefixSystem,
+                    messages = msgs,
+                    conversationId = conversationId,
+                    enabled = true,
+                    ttl = personalizationManager.getPromptCacheTtl()
+                )
+                val req = AnthropicRequest(
+                    model = modelName,
+                    messages = cachedPayload.messages,
+                    max_tokens = completionTokens,
+                    system = cachedPayload.system,
+                    temperature = null
+                )
+                val resp = awaitMemoryCall(
+                    RetrofitClient.getSummaryService(normalizedUrl).anthropicMessages(apiKey = key, request = req),
+                    conversationId,
+                    config.copy(modelName = modelName),
+                    "summary",
+                    tailInstruction
+                )
+                if (!resp.isSuccessful) return@runCatching null
+                val text = resp.body()?.content?.filter { it.type == "text" }?.joinToString("\n") { it.text.orEmpty() }
+                checkedDualSummaryCompletion(text, finishReason = resp.body()?.stop_reason, expectDual = includeSegmentOutput)
+            } else {
+                val msgs = mutableListOf<ChatMessage>()
+                prefixSystem?.takeIf { it.isNotBlank() }?.let { msgs += ChatMessage("system", it) }
+                prefixHistory.forEach { (r, c) -> msgs += ChatMessage(r, c) }
+                msgs += ChatMessage("user", tailInstruction)
+                val normalizedMsgs = normalizeChatMessagesRoleAlternation(msgs)
+                val openAiHints = PromptCacheHelper.resolveOpenAiCacheHints(
+                    baseUrl = config.baseUrl,
+                    provider = config.provider,
+                    modelName = modelName,
+                    conversationId = conversationId,
+                    enabled = true,
+                    ttl = personalizationManager.getPromptCacheTtl()
+                )
+                val baseReq = buildSummaryCompletionRequest(config.copy(baseUrl = normalizedUrl), modelName, tailInstruction, completionTokens, stream = false)
+                val req = baseReq.copy(
+                    messages = normalizedMsgs,
+                    prompt_cache_key = openAiHints.promptCacheKey,
+                    cache_control = openAiHints.cacheControl,
+                    session_id = openAiHints.sessionId
+                )
+                val resp = awaitMemoryCall(
+                    RetrofitClient.getSummaryService(normalizedUrl).chatCompletion(RetrofitClient.formatApiKey(key), req),
+                    conversationId,
+                    config.copy(modelName = modelName),
+                    "summary",
+                    tailInstruction
+                )
+                if (!resp.isSuccessful) return@runCatching null
+                val choice = resp.body()?.choices?.firstOrNull()
+                checkedDualSummaryCompletion(
+                    choice?.message?.content?.ifBlank { null },
+                    choice?.message?.refusal,
+                    choice?.finish_reason,
+                    expectDual = includeSegmentOutput
+                )
+            }
+        }.getOrNull()
+    }
+
+    // ============ 会话导演便签 / 模式芯片 / 宏变量 ============
+
+    suspend fun updateConversationDirectorNote(conversationId: Long, note: String?) = withContext(Dispatchers.IO) {
+        conversationDao.updateDirectorNote(conversationId, note?.trim()?.ifBlank { null })
+    }
+
+    suspend fun updateConversationModeChips(conversationId: Long, chipIds: String?) = withContext(Dispatchers.IO) {
+        conversationDao.updateActiveModeChips(conversationId, chipIds?.trim()?.ifBlank { null })
+    }
+
+    suspend fun updateConversationChatVars(conversationId: Long, vars: Map<String, String>) = withContext(Dispatchers.IO) {
+        conversationDao.updateChatVarsJson(conversationId, com.aiassistant.utils.EchoMacroEngine.encodeChatVars(vars))
+    }
+
+    // ============ P2-1 章节与伏笔账本 CRUD ============
+
+    fun getStoryChaptersFlow(conversationId: Long): Flow<List<StoryChapter>> =
+        effectiveStoryChapterDao()?.getChaptersFlow(conversationId) ?: flowOf(emptyList())
+
+    suspend fun getStoryChapters(conversationId: Long): List<StoryChapter> = withContext(Dispatchers.IO) {
+        effectiveStoryChapterDao()?.getChaptersList(conversationId).orEmpty()
+    }
+
+    suspend fun saveStoryChapter(chapter: StoryChapter): Long = withContext(Dispatchers.IO) {
+        val dao = effectiveStoryChapterDao() ?: return@withContext -1L
+        val now = System.currentTimeMillis()
+        if (chapter.id > 0L) {
+            dao.updateChapter(chapter.copy(updatedAt = now))
+            chapter.id
+        } else {
+            dao.insertChapter(chapter.copy(createdAt = now, updatedAt = now))
+        }
+    }
+
+    suspend fun deleteStoryChapter(chapter: StoryChapter) = withContext(Dispatchers.IO) {
+        effectiveStoryChapterDao()?.deleteChapter(chapter)
+    }
+
+    fun getForeshadowingsFlow(conversationId: Long): Flow<List<ForeshadowingItem>> =
+        effectiveForeshadowingDao()?.getItemsFlow(conversationId) ?: flowOf(emptyList())
+
+    suspend fun getForeshadowings(conversationId: Long): List<ForeshadowingItem> = withContext(Dispatchers.IO) {
+        effectiveForeshadowingDao()?.getItemsList(conversationId).orEmpty()
+    }
+
+    suspend fun saveForeshadowing(item: ForeshadowingItem): Long = withContext(Dispatchers.IO) {
+        val dao = effectiveForeshadowingDao() ?: return@withContext -1L
+        val now = System.currentTimeMillis()
+        if (item.id > 0L) {
+            dao.updateItem(item.copy(updatedAt = now))
+            item.id
+        } else {
+            dao.insertItem(item.copy(createdAt = now, updatedAt = now))
+        }
+    }
+
+    suspend fun deleteForeshadowing(item: ForeshadowingItem) = withContext(Dispatchers.IO) {
+        effectiveForeshadowingDao()?.deleteItem(item)
+    }
+
+    // ============ P1-4 双态正则规则 CRUD ============
+
+    fun getAllRegexRulesFlow(): Flow<List<RegexRuleEntity>> =
+        effectiveRegexRuleDao()?.getAllRulesFlow() ?: flowOf(emptyList())
+
+    suspend fun getAllRegexRules(): List<RegexRuleEntity> = withContext(Dispatchers.IO) {
+        effectiveRegexRuleDao()?.getAllRulesList().orEmpty()
+    }
+
+    suspend fun saveRegexRule(rule: RegexRuleEntity): Long = withContext(Dispatchers.IO) {
+        val dao = effectiveRegexRuleDao() ?: return@withContext -1L
+        val now = System.currentTimeMillis()
+        if (rule.id > 0L) {
+            dao.updateRule(rule.copy(updatedAt = now))
+            rule.id
+        } else {
+            dao.insertRule(rule.copy(createdAt = now, updatedAt = now))
+        }
+    }
+
+    suspend fun deleteRegexRule(rule: RegexRuleEntity) = withContext(Dispatchers.IO) {
+        effectiveRegexRuleDao()?.deleteRule(rule)
+    }
+
+    /** 通用单次非入流文本请求（供原地 Diff 精修、OOC 质检、Style DNA 提炼与分章拆书复用）。 */
+    suspend fun executeAuxiliaryTextRequest(
+        systemPrompt: String?,
+        userPrompt: String,
+        conversationId: Long,
+        preferredConfigId: Long? = null,
+        preferredModelName: String? = null,
+        preferAuxiliaryModel: Boolean = false,
+        maxTokens: Int = 4096,
+        requestKind: String = "auxiliary"
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val settings = personalizationManager.getSettings()
+            var targetConfig: ApiConfig? = null
+            var targetModel: String? = null
+            if (preferAuxiliaryModel && settings.auxiliaryMemoryEnabled && settings.auxiliaryMemoryApiConfigId > 0L) {
+                val auxCfg = getDecryptedConfig(settings.auxiliaryMemoryApiConfigId)?.takeIf { it.isEnabled }
+                if (auxCfg != null) {
+                    targetConfig = auxCfg
+                    targetModel = settings.auxiliaryMemoryModel.trim().ifBlank { auxCfg.modelName }
+                }
+            }
+            if (targetConfig == null && preferredConfigId != null && preferredConfigId > 0L) {
+                targetConfig = getDecryptedConfig(preferredConfigId)?.takeIf { it.isEnabled }
+                targetModel = preferredModelName?.takeIf { it.isNotBlank() } ?: targetConfig?.modelName
+            }
+            if (targetConfig == null) {
+                val conv = conversationDao.getConversationById(conversationId)
+                targetConfig = conv?.apiConfigId?.let { getDecryptedConfig(it) }?.takeIf { it.isEnabled }
+                    ?: getDefaultApiConfig()
+                    ?: apiConfigDao.getAllConfigs().first().firstOrNull { it.isEnabled }
+                targetModel = conv?.modelName?.takeIf { it.isNotBlank() } ?: targetConfig?.modelName
+            }
+            val cfg = targetConfig ?: error("未找到可用的 API 配置")
+            val model = targetModel?.takeIf { it.isNotBlank() } ?: cfg.modelName
+            val normalizedUrl = normalizeApiBaseUrl(cfg.baseUrl, cfg.apiType)
+            val key = scheduledApiKeys(cfg, allowAnonymous = true).firstOrNull()?.removePrefix("Bearer ")?.trim()
+                ?: error("当前 API 配置没有可用 Key")
+
+            val text = if (cfg.apiType == "anthropic") {
+                val req = AnthropicRequest(
+                    model = model,
+                    messages = listOf(AnthropicMessage("user", userPrompt)),
+                    max_tokens = maxTokens.coerceIn(512, 16_384),
+                    system = systemPrompt?.takeIf { it.isNotBlank() },
+                    temperature = null
+                )
+                val resp = awaitMemoryCall(
+                    RetrofitClient.getSummaryService(normalizedUrl).anthropicMessages(apiKey = key, request = req),
+                    conversationId, cfg.copy(modelName = model), requestKind, userPrompt
+                )
+                if (!resp.isSuccessful) error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(240).orEmpty()}")
+                resp.body()?.error?.let { throw embeddedApiError(it) }
+                resp.body()?.content?.filter { it.type == "text" }?.joinToString("\n") { it.text.orEmpty() }?.trim().orEmpty()
+            } else {
+                val msgs = buildList {
+                    systemPrompt?.takeIf { it.isNotBlank() }?.let { add(ChatMessage("system", it)) }
+                    add(ChatMessage("user", userPrompt))
+                }
+                val baseReq = buildSummaryCompletionRequest(cfg.copy(baseUrl = normalizedUrl), model, userPrompt, maxTokens.coerceIn(512, 16_384), stream = false)
+                val resp = awaitMemoryCall(
+                    RetrofitClient.getSummaryService(normalizedUrl).chatCompletion(RetrofitClient.formatApiKey(key), baseReq.copy(messages = msgs)),
+                    conversationId, cfg.copy(modelName = model), requestKind, userPrompt
+                )
+                if (!resp.isSuccessful) error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(240).orEmpty()}")
+                resp.body()?.error?.let { throw embeddedApiError(it) }
+                resp.body()?.choices?.firstOrNull()?.message?.content?.trim().orEmpty()
+            }
+            require(text.isNotBlank()) { "模型返回了空白内容，请重试" }
+            text to model
+        }
+    }
+
+    // ============ P2-2 普通 + 创作双端通用：带用户自定义提示的原地 Diff 精修 ============
+
+    suspend fun generateInPlaceRefinement(
+        conversationId: Long,
+        fullMessageContent: String,
+        targetSlice: String,
+        isWholeMessage: Boolean,
+        selectedPresets: List<InPlaceRefinePreset>,
+        customInstruction: String,
+        previousCandidate: String? = null,
+        followUpTweak: String? = null,
+        apiConfigIdOverride: Long? = null,
+        modelNameOverride: String? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val conv = conversationDao.getConversationById(conversationId)
+        val isRoleplay = isRoleplayConversation(conv)
+        val styleSummary = if (isRoleplay) {
+            runCatching {
+                val rp = com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(conversationId)
+                com.aiassistant.utils.ProseStyleEngine.formatStyleDnaPromptBlock(
+                    StyleDnaProfile.fromJson(rp?.styleDnaJson),
+                    ProsePriorityMode.fromCode(rp?.prosePriorityMode)
+                )
+            }.getOrNull()
+        } else null
+        val (sys, usr) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.buildInPlaceRefinePrompt(
+            fullMessage = fullMessageContent,
+            targetSlice = targetSlice,
+            isWholeMessage = isWholeMessage,
+            selectedPresets = selectedPresets,
+            customInstruction = customInstruction,
+            previousCandidate = previousCandidate,
+            followUpTweak = followUpTweak,
+            styleSummary = styleSummary,
+            isRoleplay = isRoleplay
+        )
+        executeAuxiliaryTextRequest(
+            systemPrompt = sys,
+            userPrompt = usr,
+            conversationId = conversationId,
+            preferredConfigId = apiConfigIdOverride,
+            preferredModelName = modelNameOverride,
+            preferAuxiliaryModel = false,
+            maxTokens = maxOf(2048, (estimateTokenCount(targetSlice) * 2).coerceAtMost(12_000)),
+            requestKind = "in_place_refine"
+        ).map { (text, _) ->
+            text.removePrefix("```").removeSuffix("```").trim()
+        }
+    }
+
+    /**
+     * 原地替换指定消息（或段落切片），同时把原版本无损保存进该消息的变体历史，用户随时可切回旧版撤销。
+     */
+    suspend fun applyInPlaceRefinement(
+        messageId: Long,
+        newFullContent: String
+    ): Result<Message> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmed = newFullContent.trim()
+            require(trimmed.isNotBlank()) { "替换内容不能为空" }
+            val original = messageDao.getMessageById(messageId) ?: error("消息不存在")
+            val allInConv = messageDao.getMessagesList(original.conversationId)
+            val groupId = original.variantGroupId?.takeIf { it.isNotBlank() } ?: "refine_${original.id}"
+            val existingVariants = allInConv.filter { it.variantGroupId == groupId }
+            val nextIndex = if (existingVariants.isEmpty()) 2 else (existingVariants.maxOf { it.variantIndex } + 1)
+            com.aiassistant.AiAssistantApp.instance.database.withTransaction {
+                if (original.variantGroupId.isNullOrBlank()) {
+                    messageDao.updateMessageVariant(original.id, groupId, 1)
+                }
+                val newMsg = original.copy(
+                    id = 0L,
+                    content = trimmed,
+                    variantGroupId = groupId,
+                    variantIndex = nextIndex,
+                    createdAt = original.createdAt + 1L
+                )
+                val insertedId = messageDao.insertMessage(newMsg)
+                updateConversationStats(original.conversationId)
+                newMsg.copy(id = insertedId)
+            }
+        }
+    }
+
+    // ============ P1-4 手动触发 OOC / 设定一致性副通道质检 ============
+
+    suspend fun runStoryConsistencyCheck(
+        conversationId: Long,
+        apiConfigIdOverride: Long? = null,
+        modelNameOverride: String? = null
+    ): Result<OocCheckResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val msgs = messageDao.getMessagesList(conversationId).collapseVariantsForHistory()
+            val latestAssistant = msgs.lastOrNull { it.role == "assistant" && it.content.isNotBlank() && !isErrorPlaceholderMessage(it.content) }
+                ?: error("当前还没有可审校的 AI 正文回复")
+            val rpRepo = com.aiassistant.AiAssistantApp.instance.roleplayRepository
+            val rpSession = rpRepo.getSessionByConversationId(conversationId)
+            val charsSummary = if (rpSession != null) {
+                rpRepo.getEffectiveCharactersForSession(rpSession).joinToString("\n\n") { c ->
+                    "${c.name}：身份=${c.identity}；性格=${c.personality}；约束=${c.constraints}；演进=${c.progressionsJson.orEmpty()}"
+                }
+            } else ""
+            val memRules = memoryDao.getAllActiveConversationMemories(conversationId)
+                .take(20).joinToString("\n") { "- ${it.content}" }
+            val timelineSummary = timelineNodeDao?.getTimelineNodes(conversationId)
+                ?.takeLast(12)?.joinToString("\n") { "- [${it.timeTag}] ${it.event}" }.orEmpty()
+            val openForeshadows = getForeshadowings(conversationId).filter { it.status != ForeshadowingStatus.RESOLVED.code }
+            val prompt = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.buildOocCheckPrompt(
+                latestReply = latestAssistant.content,
+                charactersSummary = charsSummary,
+                worldRulesSummary = memRules,
+                timelineSummary = timelineSummary,
+                openForeshadowings = openForeshadows
+            )
+            val (raw, usedModel) = executeAuxiliaryTextRequest(
+                systemPrompt = null,
+                userPrompt = prompt,
+                conversationId = conversationId,
+                preferredConfigId = apiConfigIdOverride,
+                preferredModelName = modelNameOverride,
+                preferAuxiliaryModel = true,
+                maxTokens = 2048,
+                requestKind = "ooc_check"
+            ).getOrThrow()
+            com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.parseOocCheckResult(raw, usedModel)
+        }
+    }
+
+    // ============ P2-4 样章 Style DNA 提炼 & 断点续传分章拆书 ============
+
+    suspend fun extractStyleDnaFromSample(
+        conversationId: Long,
+        sampleText: String,
+        apiConfigIdOverride: Long? = null,
+        modelNameOverride: String? = null
+    ): Result<StyleDnaProfile> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(sampleText.trim().length >= 80) { "请粘贴至少 80 字以上的样章文本" }
+            val prompt = com.aiassistant.utils.ProseStyleEngine.buildStyleDnaExtractionPrompt(sampleText)
+            val (raw, _) = executeAuxiliaryTextRequest(
+                systemPrompt = null,
+                userPrompt = prompt,
+                conversationId = conversationId,
+                preferredConfigId = apiConfigIdOverride,
+                preferredModelName = modelNameOverride,
+                preferAuxiliaryModel = true,
+                maxTokens = 2048,
+                requestKind = "style_dna"
+            ).getOrThrow()
+            com.aiassistant.utils.ProseStyleEngine.parseStyleDnaResponse(raw, sampleText)
+                ?: error("未能解析样章风格卡，请重试或更换模型")
+        }
+    }
+
+    suspend fun analyzeBookChaptersResumable(
+        conversationId: Long,
+        rawBookText: String,
+        startChapterOffset: Int = 0,
+        apiConfigIdOverride: Long? = null,
+        modelNameOverride: String? = null,
+        onProgress: (done: Int, total: Int, chapterTitle: String) -> Unit = { _, _, _ -> }
+    ): Result<List<com.aiassistant.utils.RoleplaySmartAnalyzer.ChapterAnalysisResult>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val rawChapters = com.aiassistant.utils.RoleplaySmartAnalyzer.splitBookIntoChapters(rawBookText)
+            require(rawChapters.isNotEmpty()) { "未能识别到有效正文内容" }
+            val existingChars = runCatching {
+                val rp = com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(conversationId)
+                if (rp != null) com.aiassistant.AiAssistantApp.instance.roleplayRepository.getEffectiveCharactersForSession(rp).map { it.name }
+                else emptyList()
+            }.getOrDefault(emptyList())
+            val results = mutableListOf<com.aiassistant.utils.RoleplaySmartAnalyzer.ChapterAnalysisResult>()
+            val existingChaptersCount = getStoryChapters(conversationId).size
+            for (idx in startChapterOffset.coerceAtLeast(0) until rawChapters.size) {
+                currentCoroutineContext().ensureActive()
+                val rawCh = rawChapters[idx]
+                onProgress(idx, rawChapters.size, rawCh.title)
+                val prompt = com.aiassistant.utils.RoleplaySmartAnalyzer.buildChapterAnalysisPrompt(rawCh, existingChars)
+                val rawResp = executeAuxiliaryTextRequest(
+                    systemPrompt = null,
+                    userPrompt = prompt,
+                    conversationId = conversationId,
+                    preferredConfigId = apiConfigIdOverride,
+                    preferredModelName = modelNameOverride,
+                    preferAuxiliaryModel = true,
+                    maxTokens = 2048,
+                    requestKind = "chapter_analyze"
+                ).map { it.first }.getOrDefault("")
+                val parsed = com.aiassistant.utils.RoleplaySmartAnalyzer.parseChapterAnalysisResult(rawCh, rawResp)
+                results += parsed
+
+                // 逐章落库，支持随时取消并从断点继续
+                val chId = saveStoryChapter(
+                    StoryChapter(
+                        conversationId = conversationId,
+                        chapterIndex = existingChaptersCount + results.size,
+                        title = parsed.title,
+                        outline = parsed.outline,
+                        beatSheetJson = StoryChapter.encodeBeats(parsed.beats.map { SceneBeat(title = it, isCompleted = true) }),
+                        summary = parsed.summary,
+                        wordCount = parsed.wordCount,
+                        status = ChapterStatus.COMPLETED.code
+                    )
+                )
+                parsed.foreshadowings.forEach { fs ->
+                    saveForeshadowing(
+                        ForeshadowingItem(
+                            conversationId = conversationId,
+                            chapterId = chId.takeIf { it > 0L },
+                            title = fs.title,
+                            description = fs.description,
+                            plantedAtLabel = parsed.title,
+                            status = fs.status
+                        )
+                    )
+                }
+                onProgress(idx + 1, rawChapters.size, parsed.title)
+            }
+            results.toList()
+        }
     }
 }

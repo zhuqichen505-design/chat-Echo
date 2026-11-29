@@ -68,6 +68,7 @@ fun CharacterEditorScreen(
     var tags by editorField(draftKey, "tags", character?.tags ?: "")
     var isFavorite by editorField(draftKey, "isFavorite", character?.isFavorite ?: false)
     var isDefault by editorField(draftKey, "isDefault", character?.isDefault ?: false)
+    var progressionsJson by editorField(draftKey, "progressionsJson", character?.progressionsJson ?: "")
 
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
@@ -146,6 +147,7 @@ fun CharacterEditorScreen(
                                 tags = tags.ifBlank { null },
                                 isFavorite = isFavorite,
                                 isDefault = isDefault,
+                                progressionsJson = progressionsJson.trim().ifBlank { null },
                                 createdAt = character?.createdAt ?: System.currentTimeMillis(),
                                 updatedAt = System.currentTimeMillis()
                             )
@@ -266,7 +268,9 @@ fun CharacterEditorScreen(
                     constraints = constraints,
                     onConstraintsChange = { constraints = it },
                     behaviorRules = behaviorRules,
-                    onBehaviorRulesChange = { behaviorRules = it }
+                    onBehaviorRulesChange = { behaviorRules = it },
+                    progressionsJson = progressionsJson,
+                    onProgressionsJsonChange = { progressionsJson = it }
                 )
                 3 -> DialogueSection(
                     greeting = greeting,
@@ -846,8 +850,18 @@ private fun BehaviorSection(
     constraints: String,
     onConstraintsChange: (String) -> Unit,
     behaviorRules: String,
-    onBehaviorRulesChange: (String) -> Unit
+    onBehaviorRulesChange: (String) -> Unit,
+    progressionsJson: String = "",
+    onProgressionsJsonChange: (String) -> Unit = {}
 ) {
+    var progressionsExpanded by remember { mutableStateOf(false) }
+    val progressions = remember(progressionsJson) {
+        com.aiassistant.utils.CodexProgressionHelper.parse(progressionsJson)
+    }
+    var newChapter by remember { mutableStateOf("1") }
+    var newStage by remember { mutableStateOf("") }
+    var newDelta by remember { mutableStateOf("") }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -894,6 +908,121 @@ private fun BehaviorSection(
             minLines = 2,
             placeholder = { Text("角色的特殊行为模式或反应规则") }
         )
+
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "剧情状态演进补丁（Codex Progression · ${progressions.size} 条）",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "随章节/时间线推进自动叠加角色状态变化，不破坏基础人设",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { progressionsExpanded = !progressionsExpanded }) {
+                        Text(if (progressionsExpanded) "收起" else "展开")
+                    }
+                }
+
+                if (progressionsExpanded) {
+                    progressions.forEach { prog ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "第 ${prog.effectiveFromChapter} 章起" +
+                                            (prog.label.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(prog.deltaNote, style = MaterialTheme.typography.bodySmall)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val next = progressions.filterNot { it.id == prog.id }
+                                        onProgressionsJsonChange(
+                                            com.aiassistant.utils.CodexProgressionHelper.encode(next).orEmpty()
+                                        )
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "删除补丁")
+                                }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newChapter,
+                            onValueChange = { newChapter = it.filter { c -> c.isDigit() }.take(3) },
+                            label = { Text("起始章") },
+                            singleLine = true,
+                            modifier = Modifier.width(84.dp)
+                        )
+                        OutlinedTextField(
+                            value = newStage,
+                            onValueChange = { newStage = it },
+                            label = { Text("阶段标签") },
+                            placeholder = { Text("如：断臂重伤 / 关系缓和") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newDelta,
+                            onValueChange = { newDelta = it },
+                            label = { Text("状态演进描述") },
+                            placeholder = { Text("如：左手暂时无法握剑，对主角开始信任") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(
+                            enabled = newDelta.isNotBlank(),
+                            onClick = {
+                                val next = progressions + com.aiassistant.domain.model.CodexProgression(
+                                    effectiveFromChapter = (newChapter.toIntOrNull() ?: 1).coerceAtLeast(1),
+                                    label = newStage.trim(),
+                                    deltaNote = newDelta.trim()
+                                )
+                                onProgressionsJsonChange(
+                                    com.aiassistant.utils.CodexProgressionHelper.encode(next).orEmpty()
+                                )
+                                newStage = ""
+                                newDelta = ""
+                            }
+                        ) {
+                            Text("添加")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

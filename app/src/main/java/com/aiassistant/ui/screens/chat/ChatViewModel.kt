@@ -101,6 +101,31 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
 
     private val _contextUsage = MutableStateFlow(ContextUsageUiState())
     val contextUsage: StateFlow<ContextUsageUiState> = _contextUsage.asStateFlow()
+    private val _promptCacheSnapshot = MutableStateFlow<com.aiassistant.data.repository.helpers.PromptCacheHelper.PromptCacheSnapshot?>(null)
+    val promptCacheSnapshot: StateFlow<com.aiassistant.data.repository.helpers.PromptCacheHelper.PromptCacheSnapshot?> = _promptCacheSnapshot.asStateFlow()
+    private val _lastWorldBookResult = MutableStateFlow<WorldBookActivation.Result?>(null)
+    val lastWorldBookResult: StateFlow<WorldBookActivation.Result?> = _lastWorldBookResult.asStateFlow()
+    private val _oocCheckResult = MutableStateFlow<OocCheckResult?>(null)
+    val oocCheckResult: StateFlow<OocCheckResult?> = _oocCheckResult.asStateFlow()
+    private val _isRunningOocCheck = MutableStateFlow(false)
+    val isRunningOocCheck: StateFlow<Boolean> = _isRunningOocCheck.asStateFlow()
+    private val _chatVars = MutableStateFlow<Map<String, String>>(emptyMap())
+    val chatVars: StateFlow<Map<String, String>> = _chatVars.asStateFlow()
+    private val _isAnalyzingBook = MutableStateFlow(false)
+    val isAnalyzingBook: StateFlow<Boolean> = _isAnalyzingBook.asStateFlow()
+    private val _bookAnalysisProgress = MutableStateFlow<String?>(null)
+    val bookAnalysisProgress: StateFlow<String?> = _bookAnalysisProgress.asStateFlow()
+    private var bookAnalysisJob: Job? = null
+
+    val storyChapters: StateFlow<List<StoryChapter>> = repository.getStoryChaptersFlow(conversationId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val foreshadowings: StateFlow<List<ForeshadowingItem>> = repository.getForeshadowingsFlow(conversationId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val regexRules: StateFlow<List<RegexRuleEntity>> = repository.getAllRegexRulesFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private var contextOperationJob: Job? = null
     // Saving a selected policy survives cancellation of its optional summary request.
     private var compressionSettingsSaveJob: Deferred<Unit>? = null
@@ -441,8 +466,21 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     enableReplyDirections = conv.enableReplyDirections,
                     replyDirectionCount = conv.replyDirectionCount.coerceIn(2, 4),
                     activeWorldBookIds = conv.activeWorldBookIds ?: rpSessionForInit?.activeWorldBookIds,
-                    contextWindowTokens = conv.contextWindowTokens
+                    contextWindowTokens = conv.contextWindowTokens,
+                    directorNote = conv.directorNote.orEmpty(),
+                    activeModeChips = conv.activeModeChips,
+                    topK = conv.topK ?: apiConfig?.topK,
+                    frequencyPenalty = conv.frequencyPenalty ?: apiConfig?.frequencyPenalty,
+                    presencePenalty = conv.presencePenalty ?: apiConfig?.presencePenalty,
+                    stopSequences = conv.stopSequences ?: apiConfig?.stopSequences,
+                    seed = conv.seed ?: apiConfig?.seed,
+                    minP = conv.minP ?: apiConfig?.minP,
+                    repetitionPenalty = conv.repetitionPenalty ?: apiConfig?.repetitionPenalty,
+                    extraBodyJson = conv.extraBodyJson ?: apiConfig?.extraBodyJson
                 )
+                _chatVars.value = com.aiassistant.utils.EchoMacroEngine.parseChatVars(conv.chatVarsJson)
+                _promptCacheSnapshot.value = repository.getLastPromptCacheSnapshot(conversationId)
+                _lastWorldBookResult.value = repository.getLastWorldBookActivationResult(conversationId)
                 // 如果对话有自定义配置，自动启用临时设置
                 _useTempSettings.value = true
 
@@ -768,6 +806,11 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     canRetryCompression = usage.compressionTier != CompressionTier.LT &&
                         (it.canRetryCompression || repository.hasPendingSummaryFailure(conversationId)),
                     pendingAutoTier = it.pendingAutoTier.takeUnless { usage.compressionTier == CompressionTier.LT }) }
+                _promptCacheSnapshot.value = repository.getLastPromptCacheSnapshot(conversationId)
+                _lastWorldBookResult.value = repository.getLastWorldBookActivationResult(conversationId)
+                if (latestConv != null) {
+                    _chatVars.value = com.aiassistant.utils.EchoMacroEngine.parseChatVars(latestConv.chatVarsJson)
+                }
                 if (evaluateAuto) evaluateAutoCompression()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1142,6 +1185,16 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 replyDirectionCount = (settings?.replyDirectionCount ?: conv.replyDirectionCount).coerceIn(2, 4),
                 activeWorldBookIds = if (settings != null) settings.activeWorldBookIds else conv.activeWorldBookIds,
                 contextWindowTokens = settings?.contextWindowTokens,
+                directorNote = if (settings != null) settings.directorNote.trim().ifBlank { null } else conv.directorNote,
+                activeModeChips = if (settings != null) settings.activeModeChips?.trim()?.ifBlank { null } else conv.activeModeChips,
+                topK = if (settings != null) settings.topK else conv.topK,
+                frequencyPenalty = if (settings != null) settings.frequencyPenalty else conv.frequencyPenalty,
+                presencePenalty = if (settings != null) settings.presencePenalty else conv.presencePenalty,
+                stopSequences = if (settings != null) settings.stopSequences?.trim()?.ifBlank { null } else conv.stopSequences,
+                seed = if (settings != null) settings.seed else conv.seed,
+                minP = if (settings != null) settings.minP else conv.minP,
+                repetitionPenalty = if (settings != null) settings.repetitionPenalty else conv.repetitionPenalty,
+                extraBodyJson = if (settings != null) settings.extraBodyJson?.trim()?.ifBlank { null } else conv.extraBodyJson,
                 systemPrompt = normalizeSystemPrompt(systemPrompt)
             )
             conversation = updated
@@ -1157,6 +1210,10 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     enableExternalMemory = updated.enableExternalMemory, enableWorldBook = updated.enableWorldBook,
                     enableReplyDirections = updated.enableReplyDirections, replyDirectionCount = updated.replyDirectionCount,
                     activeWorldBookIds = updated.activeWorldBookIds, contextWindowTokens = updated.contextWindowTokens,
+                    directorNote = updated.directorNote, activeModeChips = updated.activeModeChips,
+                    topK = updated.topK, frequencyPenalty = updated.frequencyPenalty, presencePenalty = updated.presencePenalty,
+                    stopSequences = updated.stopSequences, seed = updated.seed, minP = updated.minP,
+                    repetitionPenalty = updated.repetitionPenalty, extraBodyJson = updated.extraBodyJson,
                     systemPrompt = updated.systemPrompt) }
                 // 若当前会话为角色扮演会话，同步保存至角色扮演会话实体
                 val rpRepo = AiAssistantApp.instance.roleplayRepository
@@ -1493,6 +1550,16 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     overrideSystemPrompt = true,
                     systemPromptOverride = effectiveSystemPrompt,
                     contextWindowOverrideTokens = settings?.contextWindowTokens ?: conversation?.contextWindowTokens,
+                    directorNote = settings?.directorNote?.trim()?.ifBlank { null } ?: conversation?.directorNote,
+                    activeModeChips = settings?.activeModeChips?.trim()?.ifBlank { null } ?: conversation?.activeModeChips,
+                    topK = settings?.topK ?: conversation?.topK,
+                    frequencyPenalty = settings?.frequencyPenalty ?: conversation?.frequencyPenalty,
+                    presencePenalty = settings?.presencePenalty ?: conversation?.presencePenalty,
+                    stopSequences = settings?.stopSequences?.trim()?.ifBlank { null } ?: conversation?.stopSequences,
+                    seed = settings?.seed ?: conversation?.seed,
+                    minP = settings?.minP ?: conversation?.minP,
+                    repetitionPenalty = settings?.repetitionPenalty ?: conversation?.repetitionPenalty,
+                    extraBodyJson = settings?.extraBodyJson?.trim()?.ifBlank { null } ?: conversation?.extraBodyJson,
                     onBeforeAssistantSave = {
                         ChatGenerationManager.isCurrentSession(conversationId, session) &&
                             session.isMessageSaved.compareAndSet(false, true)
@@ -1619,6 +1686,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                                     _keyAttemptErrors.value = emptyList()
                                     autoNameIfNeeded()
                                     // 重新同步会话状态与上下文使用情况（后台降级自动同步）
+                                    _promptCacheSnapshot.value = repository.getLastPromptCacheSnapshot(conversationId)
+                                    _lastWorldBookResult.value = repository.getLastWorldBookActivationResult(conversationId)
                                     refreshContextUsage(evaluateAuto = true)
                                     evaluateAutoTimelineUpdate(content, savedReply, selectedOption,
                                         settings?.enableSessionMemory ?: conversation?.enableSessionMemory,
@@ -3606,6 +3675,310 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         }
     }
 
+    // ============ P1/P2 创作工作台、导演便签、双端原地 Diff 精修、OOC 质检与导出 ============
+
+    fun updateDirectorNote(note: String) {
+        val cleaned = note.trim()
+        _tempSettings.update { it.copy(directorNote = cleaned) }
+        conversation = conversation?.copy(directorNote = cleaned.ifBlank { null })
+        viewModelScope.launch {
+            repository.updateConversationDirectorNote(conversationId, cleaned.ifBlank { null })
+            refreshContextUsage()
+        }
+    }
+
+    fun toggleModeChip(chipId: String) {
+        val current = _tempSettings.value.activeModeChips.orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toMutableList()
+        if (chipId in current) current.remove(chipId) else current.add(chipId)
+        val joined = current.joinToString(",").ifBlank { null }
+        _tempSettings.update { it.copy(activeModeChips = joined) }
+        conversation = conversation?.copy(activeModeChips = joined)
+        viewModelScope.launch {
+            repository.updateConversationModeChips(conversationId, joined)
+            refreshContextUsage()
+        }
+    }
+
+    fun updateChatVars(vars: Map<String, String>) {
+        _chatVars.value = vars
+        viewModelScope.launch {
+            repository.updateConversationChatVars(conversationId, vars)
+            conversation = repository.getConversationById(conversationId) ?: conversation
+        }
+    }
+
+    fun saveStoryChapter(chapter: StoryChapter) {
+        viewModelScope.launch {
+            val savedId = repository.saveStoryChapter(chapter.copy(conversationId = conversationId))
+            val rp = _uiState.value.roleplaySession
+            if (rp != null && rp.activeChapterId == null && savedId > 0L) {
+                setActiveStoryChapter(savedId)
+            } else {
+                refreshContextUsage()
+            }
+        }
+    }
+
+    fun deleteStoryChapter(chapter: StoryChapter) {
+        viewModelScope.launch {
+            repository.deleteStoryChapter(chapter)
+            val rp = _uiState.value.roleplaySession
+            if (rp != null && rp.activeChapterId == chapter.id) {
+                setActiveStoryChapter(null)
+            } else {
+                refreshContextUsage()
+            }
+        }
+    }
+
+    fun setActiveStoryChapter(chapterId: Long?) {
+        viewModelScope.launch {
+            val rpRepo = AiAssistantApp.instance.roleplayRepository
+            val rp = _uiState.value.roleplaySession ?: rpRepo.getSessionByConversationId(conversationId) ?: return@launch
+            val updated = rp.copy(activeChapterId = chapterId, updatedAt = System.currentTimeMillis())
+            rpRepo.updateSession(updated)
+            _uiState.update { it.copy(roleplaySession = updated) }
+            refreshContextUsage()
+        }
+    }
+
+    fun toggleSceneBeatCompleted(chapter: StoryChapter, beatId: String) {
+        val beats = chapter.parseBeats().map { beat ->
+            if (beat.id == beatId) beat.copy(isCompleted = !beat.isCompleted) else beat
+        }
+        saveStoryChapter(chapter.copy(beatSheetJson = StoryChapter.encodeBeats(beats)))
+    }
+
+    fun continueWithActiveChapterBeats() {
+        val chapters = storyChapters.value
+        val activeId = _uiState.value.roleplaySession?.activeChapterId
+        val active = chapters.firstOrNull { it.id == activeId }
+            ?: chapters.firstOrNull { it.status == ChapterStatus.WRITING.code }
+            ?: chapters.lastOrNull()
+        val nextBeat = active?.parseBeats()?.firstOrNull { !it.isCompleted }
+        val prompt = when {
+            active != null && nextBeat != null ->
+                "请紧承前文，按当前章节《${active.title}》的下一场景节拍「${nextBeat.title}」" +
+                    (nextBeat.detail.takeIf { it.isNotBlank() }?.let { "（要点：$it）" } ?: "") +
+                    "自然续写正文，保持人物性格与叙事连贯。"
+            active != null ->
+                "请紧承前文，继续推进当前章节《${active.title}》的情节发展，保持人物风格与前文连贯。"
+            else ->
+                "请紧承前文自然推进下一幕剧情，保持细节质感与人物一贯性。"
+        }
+        sendMessage(prompt)
+    }
+
+    fun saveForeshadowing(item: ForeshadowingItem) {
+        viewModelScope.launch {
+            repository.saveForeshadowing(item.copy(conversationId = conversationId))
+            refreshContextUsage()
+        }
+    }
+
+    fun deleteForeshadowing(item: ForeshadowingItem) {
+        viewModelScope.launch {
+            repository.deleteForeshadowing(item)
+            refreshContextUsage()
+        }
+    }
+
+    fun saveRegexRule(rule: RegexRuleEntity) {
+        viewModelScope.launch {
+            repository.saveRegexRule(rule)
+        }
+    }
+
+    fun deleteRegexRule(rule: RegexRuleEntity) {
+        viewModelScope.launch {
+            repository.deleteRegexRule(rule)
+        }
+    }
+
+    fun updateStoryStyleDna(profile: StyleDnaProfile?) {
+        viewModelScope.launch {
+            val rpRepo = AiAssistantApp.instance.roleplayRepository
+            val rp = _uiState.value.roleplaySession ?: rpRepo.getSessionByConversationId(conversationId) ?: return@launch
+            val updated = rp.copy(styleDnaJson = profile?.toJson(), updatedAt = System.currentTimeMillis())
+            rpRepo.updateSession(updated)
+            _uiState.update { it.copy(roleplaySession = updated) }
+            refreshContextUsage()
+        }
+    }
+
+    fun updateStoryProsePriorityMode(mode: ProsePriorityMode) {
+        viewModelScope.launch {
+            val rpRepo = AiAssistantApp.instance.roleplayRepository
+            val rp = _uiState.value.roleplaySession ?: rpRepo.getSessionByConversationId(conversationId) ?: return@launch
+            val updated = rp.copy(prosePriorityMode = mode.code, updatedAt = System.currentTimeMillis())
+            rpRepo.updateSession(updated)
+            _uiState.update { it.copy(roleplaySession = updated) }
+            refreshContextUsage()
+        }
+    }
+
+    fun extractStyleDnaFromSample(sampleText: String, onResult: (Result<StyleDnaProfile>) -> Unit) {
+        viewModelScope.launch {
+            val opt = _currentModelOption.value
+            val result = repository.extractStyleDnaFromSample(
+                conversationId = conversationId,
+                sampleText = sampleText,
+                apiConfigIdOverride = opt?.apiConfigId,
+                modelNameOverride = opt?.modelName
+            )
+            result.onSuccess { profile -> updateStoryStyleDna(profile) }
+            onResult(result)
+        }
+    }
+
+    fun runOocConsistencyCheck() {
+        if (_isRunningOocCheck.value) return
+        viewModelScope.launch {
+            _isRunningOocCheck.value = true
+            try {
+                val opt = _currentModelOption.value
+                val res = repository.runStoryConsistencyCheck(
+                    conversationId = conversationId,
+                    apiConfigIdOverride = opt?.apiConfigId,
+                    modelNameOverride = opt?.modelName
+                )
+                res.onSuccess { _oocCheckResult.value = it }
+                    .onFailure { _error.value = "OOC 设定一致性检查失败：${it.message ?: "请稍后重试"}" }
+            } finally {
+                _isRunningOocCheck.value = false
+            }
+        }
+    }
+
+    fun clearOocCheckResult() {
+        _oocCheckResult.value = null
+    }
+
+    fun generateInPlaceRefinement(
+        fullMessageContent: String,
+        targetSlice: String,
+        isWholeMessage: Boolean,
+        selectedPresets: List<InPlaceRefinePreset>,
+        customInstruction: String,
+        previousCandidate: String? = null,
+        followUpTweak: String? = null,
+        onResult: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val opt = _currentModelOption.value
+            val res = repository.generateInPlaceRefinement(
+                conversationId = conversationId,
+                fullMessageContent = fullMessageContent,
+                targetSlice = targetSlice,
+                isWholeMessage = isWholeMessage,
+                selectedPresets = selectedPresets,
+                customInstruction = customInstruction,
+                previousCandidate = previousCandidate,
+                followUpTweak = followUpTweak,
+                apiConfigIdOverride = opt?.apiConfigId,
+                modelNameOverride = opt?.modelName
+            )
+            onResult(res)
+        }
+    }
+
+    fun applyInPlaceRefinement(
+        messageId: Long,
+        newFullContent: String,
+        onDone: (Result<Message>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = repository.applyInPlaceRefinement(messageId, newFullContent)
+            res.onSuccess { refreshContextUsage() }
+            onDone(res)
+        }
+    }
+
+    fun analyzeBookChaptersResumable(
+        rawText: String,
+        startChapterOffset: Int = 0,
+        onFinished: (Result<Int>) -> Unit = {}
+    ) {
+        if (_isAnalyzingBook.value) return
+        bookAnalysisJob = viewModelScope.launch {
+            _isAnalyzingBook.value = true
+            _bookAnalysisProgress.value = "正在按章节切分文本…"
+            try {
+                val opt = _currentModelOption.value
+                val res = repository.analyzeBookChaptersResumable(
+                    conversationId = conversationId,
+                    rawBookText = rawText,
+                    startChapterOffset = startChapterOffset,
+                    apiConfigIdOverride = opt?.apiConfigId,
+                    modelNameOverride = opt?.modelName
+                ) { done, total, title ->
+                    _bookAnalysisProgress.value = "已分析 $done / $total 章：$title"
+                }
+                res.onSuccess { list ->
+                    _bookAnalysisProgress.value = "完成：共导入 ${list.size} 章并落库"
+                    refreshContextUsage()
+                }.onFailure { err ->
+                    _bookAnalysisProgress.value = "已暂停：${err.message ?: "请检查网络后从断点继续"}"
+                }
+                onFinished(res.map { it.size })
+            } finally {
+                _isAnalyzingBook.value = false
+            }
+        }
+    }
+
+    fun cancelBookAnalysis() {
+        bookAnalysisJob?.cancel()
+        bookAnalysisJob = null
+        _isAnalyzingBook.value = false
+        _bookAnalysisProgress.value = "已手动暂停（已完成章节均已保存）"
+    }
+
+    private fun activeExportMessages(): List<Message> {
+        val raw = _messages.value
+        val byGroup = raw.filter { !it.variantGroupId.isNullOrBlank() }.groupBy { it.variantGroupId!! }
+        val seenGroups = mutableSetOf<String>()
+        val result = mutableListOf<Message>()
+        raw.forEach { msg ->
+            val gid = msg.variantGroupId?.takeIf { it.isNotBlank() }
+            if (gid == null) {
+                result += msg
+            } else if (seenGroups.add(gid)) {
+                byGroup[gid]?.maxWithOrNull(compareBy<Message> { it.variantIndex }.thenBy { it.createdAt })?.let {
+                    result += it
+                }
+            }
+        }
+        return result.filter { !it.isExcluded }
+    }
+
+    fun buildStoryExportMarkdown(): String {
+        val state = _uiState.value
+        return com.aiassistant.utils.StoryExportHelper.exportMarkdown(
+            bookTitle = state.conversationTitle,
+            chapters = storyChapters.value,
+            messages = activeExportMessages()
+        )
+    }
+
+    fun buildStoryExportEpubBytes(): ByteArray {
+        val state = _uiState.value
+        return com.aiassistant.utils.StoryExportHelper.exportEpubBytes(
+            bookTitle = state.conversationTitle,
+            chapters = storyChapters.value,
+            messages = activeExportMessages()
+        )
+    }
+
+    fun refreshDiagnosticsNow() {
+        _promptCacheSnapshot.value = repository.getLastPromptCacheSnapshot(conversationId)
+        _lastWorldBookResult.value = repository.getLastWorldBookActivationResult(conversationId)
+    }
+
     init {
         // Keep after every field: Main.immediate collectors may execute during construction.
         loadConversation()
@@ -3696,7 +4069,17 @@ data class TempChatSettings(
     val enableReplyDirections: Boolean = false,
     val replyDirectionCount: Int = 2,
     val activeWorldBookIds: String? = null,
-    val contextWindowTokens: Int? = null
+    val contextWindowTokens: Int? = null,
+    val directorNote: String = "",
+    val activeModeChips: String? = null,
+    val topK: Int? = null,
+    val frequencyPenalty: Float? = null,
+    val presencePenalty: Float? = null,
+    val stopSequences: String? = null,
+    val seed: Int? = null,
+    val minP: Float? = null,
+    val repetitionPenalty: Float? = null,
+    val extraBodyJson: String? = null
 )
 
 /**

@@ -262,6 +262,16 @@ fun ChatScreen(
     val currentModelOption by viewModel.currentModelOption.collectAsState()
     val tempSettings by viewModel.tempSettings.collectAsState()
     val contextUsage by viewModel.contextUsage.collectAsState()
+    val promptCacheSnapshot by viewModel.promptCacheSnapshot.collectAsState()
+    val lastWorldBookResult by viewModel.lastWorldBookResult.collectAsState()
+    val storyChapters by viewModel.storyChapters.collectAsState()
+    val foreshadowings by viewModel.foreshadowings.collectAsState()
+    val regexRules by viewModel.regexRules.collectAsState()
+    val oocCheckResult by viewModel.oocCheckResult.collectAsState()
+    val isRunningOocCheck by viewModel.isRunningOocCheck.collectAsState()
+    val chatVars by viewModel.chatVars.collectAsState()
+    val isAnalyzingBook by viewModel.isAnalyzingBook.collectAsState()
+    val bookAnalysisProgress by viewModel.bookAnalysisProgress.collectAsState()
     val messageModelMap by viewModel.messageModelMap.collectAsState()
     val pendingMemoryCandidate by viewModel.pendingMemoryCandidate.collectAsState()
     val pendingContextFallbackPrompt by viewModel.pendingContextFallbackPrompt.collectAsState()
@@ -310,8 +320,12 @@ fun ChatScreen(
     var showContextUsageDialog by remember { mutableStateOf(false) }
     var showRollingSummaryDialog by remember { mutableStateOf(false) }
     var showStoryManagerDialog by rememberSaveable(conversationId) { mutableStateOf(initialStorySection != null) }
+    var storyManagerTargetSection by rememberSaveable(conversationId) { mutableStateOf(initialStorySection ?: "writing") }
     var showStorySmartAnalyzeDialog by remember { mutableStateOf(false) }
     var showPlotActionDialog by remember { mutableStateOf(false) }
+    var showDirectorNoteQuickDialog by remember { mutableStateOf(false) }
+    var showWorldBookInspectorDialog by remember { mutableStateOf(false) }
+    var refiningTargetMessage by remember { mutableStateOf<Pair<Message, com.aiassistant.domain.model.InPlaceRefinePreset?>?>(null) }
     var showThinkingPopover by remember { mutableStateOf(false) }
     var selectedAttachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
     var isProcessingAttachments by remember { mutableStateOf(false) }
@@ -893,6 +907,96 @@ fun ChatScreen(
                 )
                 },
                 input = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (uiState.isRoleplay && !isBarsHidden) {
+                        val totalWords = remember(displayMessages) {
+                            displayMessages.filter { it.message.role == "assistant" }.sumOf { it.message.content.length }
+                        }
+                        val hudStudioState = remember(
+                            storyChapters, uiState.roleplaySession, foreshadowings, regexRules,
+                            chatVars, lastWorldBookResult, oocCheckResult, isRunningOocCheck,
+                            isAnalyzingBook, bookAnalysisProgress, totalWords
+                        ) {
+                            com.aiassistant.ui.screens.chat.story.StoryStudioState(
+                                chapters = storyChapters,
+                                activeChapterId = uiState.roleplaySession?.activeChapterId,
+                                foreshadowings = foreshadowings,
+                                regexRules = regexRules,
+                                chatVars = chatVars,
+                                lastWorldBookResult = lastWorldBookResult,
+                                oocCheckResult = oocCheckResult,
+                                isRunningOocCheck = isRunningOocCheck,
+                                styleDnaProfile = com.aiassistant.domain.model.StyleDnaProfile.fromJson(uiState.roleplaySession?.styleDnaJson),
+                                prosePriorityMode = com.aiassistant.domain.model.ProsePriorityMode.fromCode(uiState.roleplaySession?.prosePriorityMode),
+                                isAnalyzingBook = isAnalyzingBook,
+                                bookAnalysisProgress = bookAnalysisProgress,
+                                totalStoryWordCount = totalWords
+                            )
+                        }
+                        com.aiassistant.ui.screens.chat.story.StoryStudioHudStrip(
+                            studioState = hudStudioState,
+                            directorNote = tempSettings.directorNote,
+                            activeModeChips = tempSettings.activeModeChips,
+                            onOpenChapters = {
+                                storyManagerTargetSection = "chapters"
+                                showStoryManagerDialog = true
+                            },
+                            onOpenDirectorQuick = { showDirectorNoteQuickDialog = true },
+                            onOpenWritingStudio = {
+                                storyManagerTargetSection = "writing"
+                                showStoryManagerDialog = true
+                            },
+                            onRunOocCheck = {
+                                Toast.makeText(context, "正在进行设定一致性审校…", Toast.LENGTH_SHORT).show()
+                                viewModel.runOocConsistencyCheck()
+                            },
+                            onOpenWorldBookInspector = {
+                                viewModel.refreshDiagnosticsNow()
+                                showWorldBookInspectorDialog = true
+                            }
+                        )
+                    } else if (!uiState.isRoleplay && appearanceSettings.ordinaryChatToneToolsEnabled && !isBarsHidden) {
+                        val chipCount = tempSettings.activeModeChips.orEmpty().split(",").count { it.isNotBlank() }
+                        val activeTone = tempSettings.directorNote.isNotBlank() || chipCount > 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (activeTone) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+                                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f),
+                                modifier = Modifier.echoShapeClick(RoundedCornerShape(999.dp)) {
+                                    showDirectorNoteQuickDialog = true
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.MovieFilter,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp),
+                                        tint = if (activeTone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = when {
+                                            tempSettings.directorNote.isNotBlank() && chipCount > 0 -> "导演便签 · ${chipCount}项风格"
+                                            tempSettings.directorNote.isNotBlank() -> "导演便签已启用"
+                                            chipCount > 0 -> "快捷风格 · ${chipCount}项"
+                                            else -> "导演便签 / 快捷风格"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (activeTone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
                 // IME session, selection and editor scroll belong to this conversation only.
                 key(conversationId) {
                 ChatInputBar(
@@ -994,6 +1098,7 @@ fun ChatScreen(
                     onBarsHiddenChange = { isBarsHidden = it },
                     horizontalInset = chatGutter
                 )
+                }
                 }
                 }
             )
@@ -1268,7 +1373,11 @@ fun ChatScreen(
                                     onTogglePin = { msg -> viewModel.togglePinMessage(msg) },
                                     onToggleExclude = { msg -> viewModel.toggleExcludeMessage(msg) },
                                     settleSignal = message.role == "assistant" && message.id == settledMessageId,
-                                    latestAssistantIdentity = isLastAssistantTurn
+                                    latestAssistantIdentity = isLastAssistantTurn,
+                                    onInPlaceRefine = if (!isGenerating && message.role == "assistant" && message.id > 0L) {
+                                        { preset -> refiningTargetMessage = message to preset }
+                                    } else null,
+                                    regexRules = regexRules
                                 )
                             }
 
@@ -1385,7 +1494,13 @@ fun ChatScreen(
                         expandedByDefault = true,
                         memories = sessionMemories,
                         timeline = timelineNodes,
-                        onOpenSettings = { if (uiState.isRoleplay) showStoryManagerDialog = true else showSettingsDialog = true },
+                        chapters = storyChapters,
+                        foreshadowings = foreshadowings,
+                        onOpenSection = { sec ->
+                            storyManagerTargetSection = sec
+                            showStoryManagerDialog = true
+                        },
+                        onOpenSettings = { if (uiState.isRoleplay) { storyManagerTargetSection = "writing"; showStoryManagerDialog = true } else showSettingsDialog = true },
                         modifier = Modifier.align(Alignment.TopEnd).width(252.dp).fillMaxHeight()
                             .padding(top = statusBarTopPadding + topFloatingBarHeight, bottom = listBottomPadding, end = 12.dp)
                     )
@@ -1396,7 +1511,13 @@ fun ChatScreen(
                         expandedByDefault = false,
                         memories = sessionMemories,
                         timeline = timelineNodes,
-                        onOpenSettings = { if (uiState.isRoleplay) showStoryManagerDialog = true else showSettingsDialog = true },
+                        chapters = storyChapters,
+                        foreshadowings = foreshadowings,
+                        onOpenSection = { sec ->
+                            storyManagerTargetSection = sec
+                            showStoryManagerDialog = true
+                        },
+                        onOpenSettings = { if (uiState.isRoleplay) { storyManagerTargetSection = "writing"; showStoryManagerDialog = true } else showSettingsDialog = true },
                         modifier = Modifier.align(Alignment.TopCenter)
                             .padding(top = statusBarTopPadding + topFloatingBarHeight + 8.dp, start = 12.dp, end = 12.dp)
                             .fillMaxWidth().heightIn(max = maxHeight * 0.35f)
@@ -2034,6 +2155,14 @@ fun ChatScreen(
             onJumpToFavorite = { messageId ->
                 showSettingsDialog = false
                 pendingFocusMessageId = messageId
+            },
+            isRoleplay = uiState.isRoleplay,
+            onOpenWorldBookInspector = {
+                viewModel.refreshDiagnosticsNow()
+                showWorldBookInspectorDialog = true
+            },
+            worldBookHitSummary = lastWorldBookResult?.let {
+                "查看世界书命中透视（已选 ${it.entries.size} 条 · ${it.estimatedTokens} tok）"
             }
         )
     }
@@ -2307,7 +2436,8 @@ fun ChatScreen(
             },
             summaryChunks = summaryChunks,
             onToggleChunkPinned = { chunk -> viewModel.toggleSummaryChunkPinned(chunk) },
-            onDeleteChunk = { chunk -> viewModel.deleteSummaryChunk(chunk) }
+            onDeleteChunk = { chunk -> viewModel.deleteSummaryChunk(chunk) },
+            promptCacheSnapshot = promptCacheSnapshot
         )
     }
 
@@ -2397,7 +2527,57 @@ fun ChatScreen(
             },
             onModelAvatarChanged = { modelAvatarRevision++ },
             title = uiState.conversationTitle,
-            initialSection = initialStorySection ?: "writing",
+            initialSection = storyManagerTargetSection,
+            studioState = com.aiassistant.ui.screens.chat.story.StoryStudioState(
+                chapters = storyChapters,
+                activeChapterId = uiState.roleplaySession?.activeChapterId,
+                foreshadowings = foreshadowings,
+                regexRules = regexRules,
+                chatVars = chatVars,
+                lastWorldBookResult = lastWorldBookResult,
+                oocCheckResult = oocCheckResult,
+                isRunningOocCheck = isRunningOocCheck,
+                styleDnaProfile = com.aiassistant.domain.model.StyleDnaProfile.fromJson(uiState.roleplaySession?.styleDnaJson),
+                prosePriorityMode = com.aiassistant.domain.model.ProsePriorityMode.fromCode(uiState.roleplaySession?.prosePriorityMode),
+                isAnalyzingBook = isAnalyzingBook,
+                bookAnalysisProgress = bookAnalysisProgress,
+                totalStoryWordCount = displayMessages.filter { it.message.role == "assistant" }.sumOf { it.message.content.length }
+            ),
+            studioActions = com.aiassistant.ui.screens.chat.story.StoryStudioActions(
+                onSaveChapter = viewModel::saveStoryChapter,
+                onDeleteChapter = viewModel::deleteStoryChapter,
+                onSetActiveChapter = viewModel::setActiveStoryChapter,
+                onToggleBeat = viewModel::toggleSceneBeatCompleted,
+                onContinueByBeat = viewModel::continueWithActiveChapterBeats,
+                onSaveForeshadowing = viewModel::saveForeshadowing,
+                onDeleteForeshadowing = viewModel::deleteForeshadowing,
+                onSaveRegexRule = viewModel::saveRegexRule,
+                onDeleteRegexRule = viewModel::deleteRegexRule,
+                onUpdateChatVars = viewModel::updateChatVars,
+                onUpdateDirectorNote = viewModel::updateDirectorNote,
+                onToggleModeChip = viewModel::toggleModeChip,
+                onUpdateStyleDna = viewModel::updateStoryStyleDna,
+                onExtractStyleDna = viewModel::extractStyleDnaFromSample,
+                onUpdateProsePriorityMode = viewModel::updateStoryProsePriorityMode,
+                onRunOocCheck = viewModel::runOocConsistencyCheck,
+                onClearOocCheck = viewModel::clearOocCheckResult,
+                onOpenInPlaceRefineLatest = { preset ->
+                    val latest = displayMessages.lastOrNull { it.message.role == "assistant" && it.message.id > 0L }?.message
+                    if (latest != null) {
+                        refiningTargetMessage = latest to preset
+                    } else {
+                        Toast.makeText(context, "当前还没有可精修的回复", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onAnalyzeBookChapters = viewModel::analyzeBookChaptersResumable,
+                onCancelBookAnalysis = viewModel::cancelBookAnalysis,
+                onBuildMarkdownExport = viewModel::buildStoryExportMarkdown,
+                onBuildEpubExport = viewModel::buildStoryExportEpubBytes,
+                onOpenWorldBookInspector = {
+                    viewModel.refreshDiagnosticsNow()
+                    showWorldBookInspectorDialog = true
+                }
+            ),
             onOpenSharedSettings = { showStoryManagerDialog = false; showSettingsDialog = true },
             onOpenContext = { showStoryManagerDialog = false; showContextUsageDialog = true },
             knowledge = com.aiassistant.ui.screens.chat.story.StoryKnowledgeState(
@@ -2601,7 +2781,81 @@ fun ChatScreen(
                     Toast.makeText(context, "请先在输入框输入设定或剧情文本", Toast.LENGTH_SHORT).show()
                 }
             },
+            onInPlaceRefine = { preset ->
+                val latest = displayMessages.lastOrNull { it.message.role == "assistant" && it.message.id > 0L }?.message
+                if (latest != null) {
+                    refiningTargetMessage = latest to preset
+                } else {
+                    Toast.makeText(context, "当前还没有可精修的回复", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onContinueByBeat = { viewModel.continueWithActiveChapterBeats() },
+            onRunOocCheck = {
+                Toast.makeText(context, "正在进行设定一致性审校…", Toast.LENGTH_SHORT).show()
+                viewModel.runOocConsistencyCheck()
+                storyManagerTargetSection = "writing"
+                showStoryManagerDialog = true
+            },
             onDismiss = { showPlotActionDialog = false }
+        )
+    }
+
+    refiningTargetMessage?.let { (targetMsg, initialPreset) ->
+        com.aiassistant.ui.screens.chat.dialogs.InPlaceDiffRefineDialog(
+            hazeState = hazeState,
+            message = targetMsg,
+            initialPreset = initialPreset,
+            isRoleplay = uiState.isRoleplay,
+            onDismiss = { refiningTargetMessage = null },
+            onGenerate = { full, slice, whole, presets, instruction, prev, tweak, onRes ->
+                viewModel.generateInPlaceRefinement(
+                    fullMessageContent = full,
+                    targetSlice = slice,
+                    isWholeMessage = whole,
+                    selectedPresets = presets,
+                    customInstruction = instruction,
+                    previousCandidate = prev,
+                    followUpTweak = tweak,
+                    onResult = onRes
+                )
+            },
+            onApply = { newFullContent ->
+                viewModel.applyInPlaceRefinement(targetMsg.id, newFullContent) { res ->
+                    res.onSuccess { updatedMsg ->
+                        updatedMsg.variantGroupId?.let { gid ->
+                            variantSelections[gid] = updatedMsg.variantIndex
+                        }
+                        refiningTargetMessage = null
+                        Toast.makeText(context, "已原地替换（旧版本已保留在版本切换中，随时可撤销）", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(context, "替换失败：${err.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showDirectorNoteQuickDialog) {
+        com.aiassistant.ui.screens.chat.story.DirectorNoteQuickDialog(
+            hazeState = hazeState,
+            initialNote = tempSettings.directorNote,
+            activeModeChips = tempSettings.activeModeChips,
+            onDismiss = { showDirectorNoteQuickDialog = false },
+            onSave = { note, chips ->
+                viewModel.updateDirectorNote(note)
+                val oldChips = tempSettings.activeModeChips.orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+                val newChips = chips.orEmpty().split(",").filter { it.isNotBlank() }.toSet()
+                (oldChips - newChips).forEach { viewModel.toggleModeChip(it) }
+                (newChips - oldChips).forEach { viewModel.toggleModeChip(it) }
+            }
+        )
+    }
+
+    if (showWorldBookInspectorDialog) {
+        com.aiassistant.ui.screens.chat.story.WorldBookHitInspectorDialog(
+            hazeState = hazeState,
+            result = lastWorldBookResult,
+            onDismiss = { showWorldBookInspectorDialog = false }
         )
     }
 

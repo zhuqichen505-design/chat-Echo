@@ -859,6 +859,14 @@ private fun HeroSummaryCard(
                         modifier = Modifier.weight(1f)
                     )
                     MetricPill(
+                        icon = Icons.Default.LibraryAdd,
+                        label = "缓存写入",
+                        value = formatNumber(summary.cacheCreationTokens),
+                        contentColor = content,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricPill(
                         icon = Icons.Default.Speed,
                         label = "平均响应",
                         value = formatMillis(summary.avgResponseTime),
@@ -2542,7 +2550,7 @@ internal fun usageRow(stat: com.aiassistant.domain.model.ApiUsageStat): UsageRow
         (total.toLong() - known).coerceAtLeast(0).toInt(), total,
         stat.cachedTokens.coerceIn(0, input), stat.responseTime.coerceAtLeast(0), stat.success,
         stat.timestamp, stat.errorMessage, stat.requestKind, stat.tokenSource, stat.completionStatus,
-        stat.firstTokenTimeMs.coerceAtLeast(0))
+        stat.firstTokenTimeMs.coerceAtLeast(0), stat.cacheCreationTokens.coerceAtLeast(0))
 }
 
 internal fun List<UsageRow>.toSummary(): UsageSummary {
@@ -2550,6 +2558,7 @@ internal fun List<UsageRow>.toSummary(): UsageSummary {
     val output = sumOf { it.outputTokens.toLong() }
     val thinking = sumOf { it.thinkingTokens.toLong() }
     val cached = sumOf { it.cachedTokens.toLong() }
+    val cacheCreated = sumOf { it.cacheCreationTokens.toLong() }
     val successCount = count { it.success }
     val timedRows = filter { it.success && it.responseTime > 0 }
     // v2.6.4 TPS：生成速度 = 输出 Token 总量 / 有耗时记录请求的总耗时（秒）
@@ -2561,6 +2570,7 @@ internal fun List<UsageRow>.toSummary(): UsageSummary {
         outputTokens = output,
         thinkingTokens = thinking,
         cachedTokens = cached,
+        cacheCreationTokens = cacheCreated,
         requestCount = size,
         failedCount = count { !it.success },
         cacheHitRate = if (input > 0) cached.toFloat() / input else 0f,
@@ -2575,6 +2585,7 @@ internal fun List<UsageRow>.toModelRows(): List<ModelRow> {
         .map { (key, rows) ->
             val input = rows.sumOf { it.inputTokens.toLong() }
             val cached = rows.sumOf { it.cachedTokens.toLong() }
+            val cacheCreated = rows.sumOf { it.cacheCreationTokens.toLong() }
             val timedRows = rows.filter { it.success && it.responseTime > 0 }
             val timedOutput = timedRows.sumOf { it.outputTokens.toLong() }
             val timedSeconds = timedRows.sumOf { it.responseTime } / 1000.0
@@ -2585,6 +2596,7 @@ internal fun List<UsageRow>.toModelRows(): List<ModelRow> {
                 outputTokens = rows.sumOf { it.outputTokens.toLong() },
                 thinkingTokens = rows.sumOf { it.thinkingTokens.toLong() },
                 cachedTokens = cached,
+                cacheCreationTokens = cacheCreated,
                 totalTokens = rows.sumOf { it.totalTokens.toLong() },
                 requestCount = rows.size,
                 failedCount = rows.count { !it.success },
@@ -2881,7 +2893,8 @@ internal data class UsageRow(
     val requestKind: String = "legacy",
     val tokenSource: String = "legacy",
     val completionStatus: String = "legacy",
-    val firstTokenTimeMs: Long = 0
+    val firstTokenTimeMs: Long = 0,
+    val cacheCreationTokens: Int = 0
 ) {
     /** 供应商和模型共同构成筛选键，避免同名模型跨服务商串数据。 */
     val modelKey: String
@@ -2905,6 +2918,7 @@ internal data class UsageSummary(
     val outputTokens: Long = 0,
     val thinkingTokens: Long = 0,
     val cachedTokens: Long = 0,
+    val cacheCreationTokens: Long = 0,
     val requestCount: Int,
     val failedCount: Int = 0,
     val cacheHitRate: Float,
@@ -2932,6 +2946,7 @@ internal data class ModelRow(
     val outputTokens: Long,
     val thinkingTokens: Long,
     val cachedTokens: Long,
+    val cacheCreationTokens: Long = 0,
     val totalTokens: Long,
     val requestCount: Int,
     val failedCount: Int = 0,

@@ -3,35 +3,43 @@
 package com.aiassistant.ui.screens.chat.story
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aiassistant.domain.model.*
-import com.aiassistant.ui.components.EchoConfirmDialog
+import com.aiassistant.ui.components.*
 import com.aiassistant.ui.screens.chat.*
 import com.aiassistant.ui.screens.roleplay.CharacterEditorScreen
 import com.aiassistant.ui.screens.roleplay.ScenarioEditorScreen
 import com.aiassistant.ui.screens.roleplay.WorldBookImportButton
+import com.aiassistant.ui.theme.EchoTokens
 import dev.chrisbanes.haze.HazeState
 
 /**
- * 故事工作台使用 Conversation 的设定/时间线和同一套生成配置。
- * 角色、世界观属于可复用资料；本故事的副本由 RoleplaySession 关联。
- * 全屏工作区代替旧版五层弹窗，不再单独维护一套模型/记忆设置。
+ * 故事创作全屏工作台（全面重排设计）：
+ * - 严格遵循 UI_THEME_DESIGN_SPEC：EchoGlassCard + EchoSectionHeader + EchoTokens + 760dp 居中版心 + 15 套主题自适应；
+ * - 6 个清晰分区：写作 / 章节 / 人物 / 设定 / 时间线 / 工具；
+ * - 统一承载导演便签、Style DNA、套话检测、OOC 副通道审校、章节节拍与伏笔账本、分章拆书、MD/EPUB 导出、宏变量与双态正则。
  */
 @Composable
 fun StoryUnifiedSettingsDialog(
@@ -67,7 +75,9 @@ fun StoryUnifiedSettingsDialog(
     onOpenSharedSettings: () -> Unit,
     onOpenContext: () -> Unit,
     title: String,
-    initialSection: String = "writing"
+    initialSection: String = "writing",
+    studioState: StoryStudioState = StoryStudioState(),
+    studioActions: StoryStudioActions = StoryStudioActions()
 ) {
     val incoming = remember(session, currentPrompt, tempSettings) {
         StoryWorkspaceDraft.from(session, currentPrompt, tempSettings)
@@ -81,7 +91,7 @@ fun StoryUnifiedSettingsDialog(
         draft = mergeStoryWorkspaceDraft(draft, baseline, incoming)
         baseline = incoming
     }
-    var section by rememberSaveable(session.id) { mutableStateOf(initialSection) }
+    var section by rememberSaveable(session.id, initialSection) { mutableStateOf(initialSection) }
     var discardChanges by remember { mutableStateOf(false) }
     var confirmConvert by remember { mutableStateOf(false) }
     var editingCharacter by remember { mutableStateOf<CharacterProfile?>(null) }
@@ -97,257 +107,834 @@ fun StoryUnifiedSettingsDialog(
     var saveError by remember { mutableStateOf(false) }
     val changed = draft != baseline
     val close = { if (!saving) { if (changed) discardChanges = true else onDismiss() } }
+
     fun save(afterSave: () -> Unit = {}) {
         if (saving) return
         saving = true
         saveError = false
-        onSaveAll(draft.characterIds.toList(), draft.scenarioId, draft.mode, draft.summary,
-            draft.settings, draft.instructions.trim().ifBlank { null }) { success ->
+        onSaveAll(
+            draft.characterIds.toList(),
+            draft.scenarioId,
+            draft.mode,
+            draft.summary,
+            draft.settings,
+            draft.instructions.trim().ifBlank { null }
+        ) { success ->
             saving = false
             if (success) afterSave() else saveError = true
         }
     }
-    val tabs = listOf("writing" to "写作", "cast" to "人物与世界", "facts" to "会话设定",
-        "timeline" to "时间线", "lore" to "世界书")
+
+    val tabs = remember(studioState.chapters.size, knowledge.memories.size, knowledge.timeline.size) {
+        listOf(
+            Triple("writing", "写作", Icons.Default.EditNote),
+            Triple("chapters", if (studioState.chapters.isNotEmpty()) "章节(${studioState.chapters.size})" else "章节", Icons.AutoMirrored.Filled.MenuBook),
+            Triple("cast", "人物", Icons.Default.People),
+            Triple("facts", if (knowledge.memories.isNotEmpty()) "设定(${knowledge.memories.size})" else "设定", Icons.Default.Rule),
+            Triple("timeline", if (knowledge.timeline.isNotEmpty()) "时间线(${knowledge.timeline.size})" else "时间线", Icons.Default.Timeline),
+            Triple("lore", "工具", Icons.Default.Extension)
+        )
+    }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = close)
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        ) {
             Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.onBackground,
                 topBar = {
-                    Column {
+                    Column(
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
+                    ) {
                         TopAppBar(
-                            title = { Column {
-                                Text("故事工作台", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } },
-                            navigationIcon = { IconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回正文") } },
-                            actions = { TextButton(enabled = !saving, onClick = { if (changed) save() else onDismiss() }) { Text(if (saving) "保存中…" else if (changed) "保存修改" else "返回正文") } }
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent
+                            ),
+                            title = {
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "故事创作工作台",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (changed) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    text = "未保存",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            navigationIcon = {
+                                IconButton(onClick = close) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回正文")
+                                }
+                            },
+                            actions = {
+                                if (changed) {
+                                    FilledTonalButton(
+                                        enabled = !saving,
+                                        onClick = { save() },
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    ) {
+                                        Text(if (saving) "保存中…" else "保存修改")
+                                    }
+                                } else {
+                                    TextButton(onClick = onDismiss) {
+                                        Text("返回正文")
+                                    }
+                                }
+                            }
                         )
-                        ScrollableTabRow(selectedTabIndex = tabs.indexOfFirst { it.first == section }.coerceAtLeast(0),
-                            edgePadding = 12.dp, containerColor = MaterialTheme.colorScheme.background) {
-                            tabs.forEach { (key, label) ->
-                                Tab(selected = section == key, onClick = { section = key }, text = { Text(label) })
+                        ScrollableTabRow(
+                            selectedTabIndex = tabs.indexOfFirst { it.first == section }.coerceAtLeast(0),
+                            edgePadding = EchoTokens.Spacing.md,
+                            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            divider = {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                            }
+                        ) {
+                            tabs.forEach { (key, label, icon) ->
+                                val selected = section == key
+                                Tab(
+                                    selected = selected,
+                                    onClick = { section = key },
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = label,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                )
                             }
                         }
                     }
                 }
             ) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding).imePadding()
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (saveError) Text("保存未完成，修改仍保留在此页，请重试。", color = MaterialTheme.colorScheme.error)
-                    when (section) {
-                        "writing" -> {
-                            WorkspaceHeading("本故事的写作要求", "只影响当前故事；本轮临时要求可直接在输入框发送。")
-                            OutlinedTextField(value = draft.instructions, onValueChange = { draft = draft.copy(instructions = it) },
-                                modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
-                                label = { Text("视角、文风、边界与当前写作目标") },
-                                placeholder = { Text("例如：使用第三人称限知视角；保留我的行动决定；本章写到调查队抵达旧车站。") })
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box {
-                                    TextButton(onClick = { templateMenu = true }) { Text("使用提示词模板") }
-                                    DropdownMenu(expanded = templateMenu, onDismissRequest = { templateMenu = false }) {
-                                        if (templates.isEmpty()) DropdownMenuItem(text = { Text("暂无模板") }, onClick = {}, enabled = false)
-                                        templates.forEach { template ->
-                                            DropdownMenuItem(text = { Text(template.name) }, onClick = {
-                                                draft = draft.copy(instructions = template.content); templateMenu = false
-                                            })
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .imePadding(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = EchoTokens.Spacing.md, vertical = EchoTokens.Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.md)
+                    ) {
+                        if (saveError) {
+                            Surface(
+                                shape = EchoTokens.Radius.shapeSm,
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "保存未完成，你的修改仍保留在本页，请重试。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+
+                        when (section) {
+                            "writing" -> {
+                                // 顶部快捷工作流入口卡片
+                                EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                                        ) {
+                                            StudioQuickActionTile(
+                                                title = "模型与生成",
+                                                subtitle = currentOption?.modelName?.take(18) ?: fallbackModel.take(18),
+                                                icon = Icons.Default.Tune,
+                                                onClick = { save { onOpenSharedSettings() } },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            StudioQuickActionTile(
+                                                title = "上下文与缓存",
+                                                subtitle = "预算、档位与命中诊断",
+                                                icon = Icons.Default.DataUsage,
+                                                onClick = { save { onOpenContext() } },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                                        ) {
+                                            StudioQuickActionTile(
+                                                title = "提炼剧情摘要",
+                                                subtitle = "从近期对话提炼事实",
+                                                icon = Icons.Default.AutoAwesome,
+                                                onClick = { save { onSummarizeMemories() } },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            StudioQuickActionTile(
+                                                title = "智能导入人设",
+                                                subtitle = "粘贴文本拆解人物场景",
+                                                icon = Icons.Default.PersonAdd,
+                                                onClick = { save { onOpenSmartAppend() } },
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
                                 }
-                                TextButton(enabled = draft.instructions.isNotBlank(), onClick = { templateName = "" }) { Text("存为模板") }
-                            }
-                            WorkspaceHeading("叙事方式", "决定模型承担的角色，不改变你对故事内容的控制。")
-                            NarrativeMode.entries.forEach { mode ->
-                                Row(Modifier.fillMaxWidth().clickable { draft = draft.copy(mode = mode) }.padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(selected = draft.mode == mode, onClick = { draft = draft.copy(mode = mode) })
-                                    Column(Modifier.weight(1f)) {
-                                        Text(mode.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                                // 写作要求与叙事方式
+                                EchoSectionHeader(
+                                    title = "本故事的写作要求",
+                                    subtitle = "定义视角、叙事基调与边界，只影响当前故事"
+                                )
+                                EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = draft.instructions,
+                                            onValueChange = { draft = draft.copy(instructions = it) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 3,
+                                            maxLines = 8,
+                                            label = { Text("视角、文风、边界与当前写作目标") },
+                                            placeholder = { Text("例如：使用第三人称限知视角；保留我的行动决定；本章写到调查队抵达旧车站。") },
+                                            shape = EchoTokens.Radius.shapeSm
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End
+                                        ) {
+                                            Box {
+                                                TextButton(onClick = { templateMenu = true }) { Text("套用提示词模板") }
+                                                EchoGlassDropdownMenu(expanded = templateMenu, onDismissRequest = { templateMenu = false }) {
+                                                    if (templates.isEmpty()) {
+                                                        DropdownMenuItem(text = { Text("暂无模板") }, onClick = {}, enabled = false)
+                                                    }
+                                                    templates.forEach { template ->
+                                                        DropdownMenuItem(text = { Text(template.name) }, onClick = {
+                                                            draft = draft.copy(instructions = template.content)
+                                                            templateMenu = false
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                            TextButton(
+                                                enabled = draft.instructions.isNotBlank(),
+                                                onClick = { templateName = "" }
+                                            ) { Text("存为模板") }
+                                        }
+                                    }
+                                }
+
+                                // 叙事模式卡片组
+                                EchoSectionHeader(
+                                    title = "叙事方式",
+                                    subtitle = "决定模型扮演的叙事分工，不改变你的剧情控制权"
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)) {
+                                    NarrativeMode.entries.forEach { mode ->
+                                        val selected = draft.mode == mode
+                                        EchoGlassCard(
+                                            onClick = { draft = draft.copy(mode = mode) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = EchoTokens.Radius.shapeMd,
+                                            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+                                            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f),
+                                            borderWidth = if (selected) 1.4.dp else 0.8.dp,
+                                            borderColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                RadioButton(selected = selected, onClick = { draft = draft.copy(mode = mode) })
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(mode.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                                    Text(mode.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // P1-1 / P2-4 / P1-4：导演便签、Style DNA、套话防线与 OOC 质检
+                                StoryProseAndOocSection(
+                                    hazeState = hazeState,
+                                    studioState = studioState,
+                                    studioActions = studioActions,
+                                    directorNote = draft.settings.directorNote,
+                                    activeModeChips = draft.settings.activeModeChips,
+                                    onDirectorNoteChange = { note ->
+                                        draft = draft.copy(settings = draft.settings.copy(directorNote = note))
+                                    },
+                                    onActiveModeChipsChange = { chips ->
+                                        draft = draft.copy(settings = draft.settings.copy(activeModeChips = chips))
+                                    }
+                                )
+
+                                // 当前剧情摘要与快捷导演动作
+                                EchoSectionHeader(
+                                    title = "已发生的剧情摘要与推进",
+                                    subtitle = "摘要用于前情衔接，规则放会话设定，事件放时间线"
+                                )
+                                EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = draft.summary,
+                                            onValueChange = { draft = draft.copy(summary = it) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 2,
+                                            maxLines = 7,
+                                            label = { Text("当前剧情摘要") },
+                                            shape = EchoTokens.Radius.shapeSm
+                                        )
+                                        Text("快速推进与镜头指令", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(
+                                                PlotAction.CONTINUE,
+                                                PlotAction.DIALOGUE_ONLY,
+                                                PlotAction.NARRATION_ONLY,
+                                                PlotAction.CHANGE_PERSPECTIVE,
+                                                PlotAction.BRANCH_CHOICES,
+                                                PlotAction.CUSTOM
+                                            ).forEach { action ->
+                                                AssistChip(
+                                                    onClick = { customPlotAction = action; customPlotInstruction = "" },
+                                                    label = { Text(action.displayName, style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                            }
+                                            if (studioActions.onOpenInPlaceRefineLatest != null) {
+                                                AssistChip(
+                                                    onClick = {
+                                                        save {
+                                                            onDismiss()
+                                                            studioActions.onOpenInPlaceRefineLatest.invoke(null)
+                                                        }
+                                                    },
+                                                    leadingIcon = { Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                                    label = { Text("原地 Diff 精修最新一轮", style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            TextButton(onClick = { confirmConvert = true }) {
+                                                Text("转为普通对话", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            HorizontalDivider()
-                            WorkspaceHeading("已发生的剧情摘要", "摘要帮助续写，规则放在会话设定，事件放在时间线。")
-                            OutlinedTextField(value = draft.summary, onValueChange = { draft = draft.copy(summary = it) },
-                                modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 7, label = { Text("当前剧情摘要") })
-                            WorkspaceAction("提炼剧情与关键事实", "从已保存的故事内容生成摘要及事实", Icons.Default.AutoAwesome) { save { onSummarizeMemories() } }
-                            WorkspaceAction("上下文与压缩", "检查实际预算、压缩档位和滚动摘要", Icons.Default.DataUsage) { save { onOpenContext() } }
-                            WorkspaceAction("模型与生成", "${currentOption?.modelName ?: fallbackModel} · ${if (draft.settings.enableReplyDirections) "${draft.settings.replyDirectionCount} 个回复方向" else "直接回复"}", Icons.Default.Tune) {
-                                save { onOpenSharedSettings() }
+
+                            "chapters" -> {
+                                StoryChaptersAndForeshadowingTab(
+                                    hazeState = hazeState,
+                                    bookTitle = title,
+                                    studioState = studioState,
+                                    studioActions = studioActions,
+                                    onJumpBackToStory = { save { onDismiss() } }
+                                )
                             }
-                            WorkspaceAction("智能导入人物与场景", "分析粘贴内容，逐项确认后加入本故事", Icons.Default.Add) { save { onOpenSmartAppend() } }
-                            WorkspaceHeading("推进剧情", "选择操作后确认本轮指令，再交给当前模型生成。")
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(PlotAction.CONTINUE, PlotAction.REWRITE, PlotAction.EXTEND, PlotAction.SHORTEN, PlotAction.CHANGE_PERSPECTIVE, PlotAction.CHANGE_TONE, PlotAction.BRANCH_CHOICES, PlotAction.DIALOGUE_ONLY, PlotAction.NARRATION_ONLY, PlotAction.CUSTOM).forEach { action ->
-                                    AssistChip(onClick = { customPlotAction = action; customPlotInstruction = "" }, label = { Text(action.displayName) })
+
+                            "cast" -> {
+                                EchoSectionHeader(
+                                    title = "出场人物",
+                                    subtitle = "勾选参与本故事的角色；编辑保存为本故事独立副本，支持章节状态演进补丁（Codex）"
+                                )
+                                val effective = remember(session, allCharacters, characters) {
+                                    (session.getCustomizedCharacters(characters) + allCharacters).distinctBy { it.id }
                                 }
-                            }
-                            TextButton(onClick = { confirmConvert = true }) { Text("转为普通对话") }
-                        }
-                        "cast" -> {
-                            WorkspaceHeading("本故事的人物", "勾选决定谁参与；编辑保存为本故事副本，不改其他故事。")
-                            val effective = remember(session, allCharacters, characters) {
-                                (session.getCustomizedCharacters(characters) + allCharacters).distinctBy { it.id }
-                            }
-                            if (effective.isEmpty()) Text("还没有人物。可以新建，或从创作资料库导入。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            effective.forEach { character ->
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(checked = character.id in draft.characterIds, onCheckedChange = { checked ->
-                                        draft = draft.copy(characterIds = if (checked) draft.characterIds + character.id else draft.characterIds - character.id)
-                                    })
-                                    Column(Modifier.weight(1f)) {
-                                        Text(character.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                        Text(character.identity.ifBlank { character.personality }.ifBlank { "未填写身份" }, maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (effective.isEmpty()) {
+                                    EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                        Text(
+                                            text = "还没有人物。可以点击下方新建，或从「写作 → 智能导入人设」一键拆解。",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(EchoTokens.Spacing.md)
+                                        )
                                     }
-                                    IconButton(onClick = { editingCharacter = character }) { Icon(Icons.Default.Edit, "编辑 ${character.name} 的故事副本") }
-                                }
-                            }
-                            OutlinedButton(onClick = { editingCharacter = CharacterProfile(name = "") }) { Icon(Icons.Default.Add, null); Text("添加新人物") }
-                            HorizontalDivider()
-                            WorkspaceHeading("世界与场景", "选择背景资料；故事中的修改与资料库分开保存。")
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = draft.scenarioId == null, onClick = { draft = draft.copy(scenarioId = null) })
-                                Text("自由世界（不绑定资料库场景）", style = MaterialTheme.typography.bodyMedium)
-                            }
-                            val availableScenarios = remember(allScenarios, scenario) { (listOfNotNull(scenario) + allScenarios).distinctBy { it.id } }
-                            availableScenarios.forEach { item ->
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(selected = draft.scenarioId == item.id, onClick = { draft = draft.copy(scenarioId = item.id) })
-                                    Column(Modifier.weight(1f)) {
-                                        Text(item.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                        Text(item.premise.ifBlank { item.worldview }.ifBlank { "未填写背景" }, maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)) {
+                                        effective.forEach { character ->
+                                            val checked = character.id in draft.characterIds
+                                            val progCount = remember(character.progressionsJson) {
+                                                com.aiassistant.utils.CodexProgressionHelper.parse(character.progressionsJson).size
+                                            }
+                                            EchoGlassCard(
+                                                onClick = {
+                                                    draft = draft.copy(
+                                                        characterIds = if (checked) draft.characterIds - character.id else draft.characterIds + character.id
+                                                    )
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = EchoTokens.Radius.shapeMd,
+                                                containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+                                                else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Checkbox(
+                                                        checked = checked,
+                                                        onCheckedChange = { c ->
+                                                            draft = draft.copy(
+                                                                characterIds = if (c) draft.characterIds + character.id else draft.characterIds - character.id
+                                                            )
+                                                        }
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = character.name.take(1).ifBlank { "?" },
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            Text(character.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                                            if (progCount > 0) {
+                                                                Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)) {
+                                                                    Text(
+                                                                        "演进 $progCount",
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = MaterialTheme.colorScheme.secondary,
+                                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = character.identity.ifBlank { character.personality }.ifBlank { "未填写身份" },
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    IconButton(onClick = { editingCharacter = character }) {
+                                                        Icon(Icons.Default.Edit, contentDescription = "编辑 ${character.name}")
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                    IconButton(onClick = { editingScenario = item }) { Icon(Icons.Default.Edit, "编辑 ${item.name} 的故事副本") }
+                                }
+                                FilledTonalButton(onClick = { editingCharacter = CharacterProfile(name = "") }) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("添加新人物")
+                                }
+
+                                EchoSectionHeader(
+                                    title = "世界观与场景舞台",
+                                    subtitle = "选择背景资料；本故事的修改与公共资料库独立隔离"
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)) {
+                                    EchoGlassCard(
+                                        onClick = { draft = draft.copy(scenarioId = null) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = EchoTokens.Radius.shapeMd,
+                                        containerColor = if (draft.scenarioId == null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+                                        else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(selected = draft.scenarioId == null, onClick = { draft = draft.copy(scenarioId = null) })
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("自由世界（不绑定资料库场景）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                    val availableScenarios = remember(allScenarios, scenario) { (listOfNotNull(scenario) + allScenarios).distinctBy { it.id } }
+                                    availableScenarios.forEach { item ->
+                                        val selected = draft.scenarioId == item.id
+                                        EchoGlassCard(
+                                            onClick = { draft = draft.copy(scenarioId = item.id) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = EchoTokens.Radius.shapeMd,
+                                            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+                                            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                RadioButton(selected = selected, onClick = { draft = draft.copy(scenarioId = item.id) })
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(item.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                                    Text(
+                                                        text = item.premise.ifBlank { item.worldview }.ifBlank { "未填写背景" },
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                IconButton(onClick = { editingScenario = item }) {
+                                                    Icon(Icons.Default.Edit, contentDescription = "编辑 ${item.name}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                FilledTonalButton(onClick = { editingScenario = RoleplayScenario(name = "") }) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("创建本故事世界观")
                                 }
                             }
-                            OutlinedButton(onClick = { editingScenario = RoleplayScenario(name = "") }) { Icon(Icons.Default.Add, null); Text("创建本故事世界观") }
-                        }
-                        "facts" -> {
-                            WorkspaceHeading("会话设定与规则", "与普通对话共用同一份数据。已确认的事实、人物约束和写作边界放在这里；修改即时保存。")
-                            ChatSettingsSessionMemorySection(
-                                sessionMemories = knowledge.memories,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                enableSessionMemory = draft.settings.enableSessionMemory,
-                                onEnableSessionMemoryChange = { draft = draft.copy(settings = draft.settings.copy(enableSessionMemory = it)) },
-                                hazeState = hazeState, onAddMemory = knowledgeActions.addMemory,
-                                onUpdateMemory = knowledgeActions.updateMemory, onToggleMemory = knowledgeActions.toggleMemory,
-                                onDeleteMemory = knowledgeActions.deleteMemory, onClearMemories = knowledgeActions.clearMemories,
-                                isExpanded = memoryExpanded, onExpandedChange = { memoryExpanded = it }
-                            )
-                            WorkspaceAction("梳理历史中的事件与设定", "先提取草稿，再审核；不会把候选结果直接当成事实", Icons.Default.FactCheck) { section = "timeline" }
-                            WorkspaceAction("故事记忆档案", "管理旧版故事事实与关系记录", Icons.Default.Inventory2) { save { onNavigateToMemory() } }
-                        }
-                        "timeline" -> {
-                            WorkspaceHeading("故事时间线", "记录已发生事件与当前故事时间。支持从历史提取、增量续提、断点恢复和逐条审核；手动修改即时保存。")
-                            ChatSettingsTimelineSection(
-                                timelineNodes = knowledge.timeline, currentStoryTime = knowledge.currentTime,
-                                contentColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                enableTimeline = draft.settings.enableTimeline,
-                                onEnableTimelineChange = { draft = draft.copy(settings = draft.settings.copy(enableTimeline = it)) },
-                                hazeState = hazeState, isReconcilingTimeline = knowledge.isExtracting,
-                                reconcileTimelineProgress = knowledge.extractionProgress, hasSavedTimelineDraft = knowledge.hasDraft,
-                                checkpoint = knowledge.checkpoint, newMessagesCountSinceCheckpoint = knowledge.newMessageCount,
-                                onStartTimelineReconciliation = knowledgeActions.extractAll,
-                                onContinueTimelineReconciliation = knowledgeActions.continueExtraction,
-                                onReconcileFromCheckpoint = knowledgeActions.extractNew,
-                                onOpenTimelineDraft = { save { knowledgeActions.reviewDraft() } },
-                                onClearTimelineDraft = knowledgeActions.clearDraft,
-                                onCancelTimelineReconciliation = knowledgeActions.cancelExtraction,
-                                onUpdateCurrentStoryTime = knowledgeActions.updateTime,
-                                onAddTimelineNode = knowledgeActions.addEvent, onUpdateTimelineNode = knowledgeActions.updateEvent,
-                                onDeleteTimelineNode = knowledgeActions.deleteEvent, onClearTimeline = knowledgeActions.clearTimeline,
-                                isExpanded = timelineExpanded, onExpandedChange = { timelineExpanded = it }
-                            )
-                        }
-                        "lore" -> {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) { WorkspaceHeading("本故事的世界书", "导入、启用与绑定是三个独立步骤。") }
-                                WorldBookImportButton()
+
+                            "facts" -> {
+                                EchoSectionHeader(
+                                    title = "会话设定与规则",
+                                    subtitle = "已确认的人物约束、关系边界与世界铁律；修改即时落库生效"
+                                )
+                                EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md)) {
+                                        ChatSettingsSessionMemorySection(
+                                            sessionMemories = knowledge.memories,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            enableSessionMemory = draft.settings.enableSessionMemory,
+                                            onEnableSessionMemoryChange = { draft = draft.copy(settings = draft.settings.copy(enableSessionMemory = it)) },
+                                            hazeState = hazeState,
+                                            onAddMemory = knowledgeActions.addMemory,
+                                            onUpdateMemory = knowledgeActions.updateMemory,
+                                            onToggleMemory = knowledgeActions.toggleMemory,
+                                            onDeleteMemory = knowledgeActions.deleteMemory,
+                                            onClearMemories = knowledgeActions.clearMemories,
+                                            isExpanded = memoryExpanded,
+                                            onExpandedChange = { memoryExpanded = it }
+                                        )
+                                    }
+                                }
+                                EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Spacing.md, vertical = 6.dp)) {
+                                        WorkspaceAction("梳理历史中的事件与设定", "先提取草稿再人工审核，绝不污染既有设定", Icons.Default.FactCheck) { section = "timeline" }
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                                        WorkspaceAction("故事记忆档案", "查看与整理旧版故事事实与关系记录", Icons.Default.Inventory2) { save { onNavigateToMemory() } }
+                                    }
+                                }
                             }
-                            OutlinedButton(onClick = { showLoreLibrary = true }) { Text("打开资料库：启用书目与编辑词条") }
-                            ChatSettingsWorldBookAndExternalMemorySection(
-                                enableExternalMemory = draft.settings.enableExternalMemory,
-                                onEnableExternalMemoryChange = { draft = draft.copy(settings = draft.settings.copy(enableExternalMemory = it)) },
-                                enableWorldBook = draft.settings.enableWorldBook,
-                                onEnableWorldBookChange = { draft = draft.copy(settings = draft.settings.copy(enableWorldBook = it)) },
-                                activeWorldBookIds = draft.settings.activeWorldBookIds,
-                                onActiveWorldBookIdsChange = { draft = draft.copy(settings = draft.settings.copy(activeWorldBookIds = it)) },
-                                contentColor = MaterialTheme.colorScheme.onSurface, secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                hazeState = hazeState
-                            )
-                            Text("人物与世界观定义背景；会话设定记录已确认约束；时间线记录已发生事件；世界书按关键词提供相关资料；摘要用于回顾。条目数字只影响预算与排序，不代表更高模型权限。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("导入后打开资料库检查并启用书目和词条，再在这里绑定。选择“仅选中”后不选书目表示不注入；“全部已启用”会随资料库变化。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                            "timeline" -> {
+                                EchoSectionHeader(
+                                    title = "故事时间线",
+                                    subtitle = "记录已发生事件与当前参照时间，支持断点增量提取与全屏检索"
+                                )
+                                EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md)) {
+                                        ChatSettingsTimelineSection(
+                                            timelineNodes = knowledge.timeline,
+                                            currentStoryTime = knowledge.currentTime,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            enableTimeline = draft.settings.enableTimeline,
+                                            onEnableTimelineChange = { draft = draft.copy(settings = draft.settings.copy(enableTimeline = it)) },
+                                            hazeState = hazeState,
+                                            isReconcilingTimeline = knowledge.isExtracting,
+                                            reconcileTimelineProgress = knowledge.extractionProgress,
+                                            hasSavedTimelineDraft = knowledge.hasDraft,
+                                            checkpoint = knowledge.checkpoint,
+                                            newMessagesCountSinceCheckpoint = knowledge.newMessageCount,
+                                            onStartTimelineReconciliation = knowledgeActions.extractAll,
+                                            onContinueTimelineReconciliation = knowledgeActions.continueExtraction,
+                                            onReconcileFromCheckpoint = knowledgeActions.extractNew,
+                                            onOpenTimelineDraft = { save { knowledgeActions.reviewDraft() } },
+                                            onClearTimelineDraft = knowledgeActions.clearDraft,
+                                            onCancelTimelineReconciliation = knowledgeActions.cancelExtraction,
+                                            onUpdateCurrentStoryTime = knowledgeActions.updateTime,
+                                            onAddTimelineNode = knowledgeActions.addEvent,
+                                            onUpdateTimelineNode = knowledgeActions.updateEvent,
+                                            onDeleteTimelineNode = knowledgeActions.deleteEvent,
+                                            onClearTimeline = knowledgeActions.clearTimeline,
+                                            isExpanded = timelineExpanded,
+                                            onExpandedChange = { timelineExpanded = it }
+                                        )
+                                    }
+                                }
+                            }
+
+                            "lore" -> {
+                                EchoSectionHeader(
+                                    title = "世界书与外部记忆",
+                                    subtitle = "支持多键逻辑、正则、粘滞冷却、递归扫描与 @D 深度插槽"
+                                )
+                                EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            FilledTonalButton(onClick = { showLoreLibrary = true }) {
+                                                Icon(Icons.Default.LibraryBooks, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("打开世界书资料库")
+                                            }
+                                            WorldBookImportButton()
+                                        }
+                                        ChatSettingsWorldBookAndExternalMemorySection(
+                                            enableExternalMemory = draft.settings.enableExternalMemory,
+                                            onEnableExternalMemoryChange = { draft = draft.copy(settings = draft.settings.copy(enableExternalMemory = it)) },
+                                            enableWorldBook = draft.settings.enableWorldBook,
+                                            onEnableWorldBookChange = { draft = draft.copy(settings = draft.settings.copy(enableWorldBook = it)) },
+                                            activeWorldBookIds = draft.settings.activeWorldBookIds,
+                                            onActiveWorldBookIdsChange = { draft = draft.copy(settings = draft.settings.copy(activeWorldBookIds = it)) },
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            hazeState = hazeState
+                                        )
+                                    }
+                                }
+
+                                StoryToolsSection(
+                                    hazeState = hazeState,
+                                    studioState = studioState,
+                                    studioActions = studioActions
+                                )
+                            }
                         }
+
+                        Spacer(Modifier.height(EchoTokens.Spacing.lg))
                     }
-                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
     }
-    if (showLoreLibrary) Dialog(onDismissRequest = { showLoreLibrary = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column {
-                TopAppBar(title = { Text("世界书资料库") }, navigationIcon = { IconButton(onClick = { showLoreLibrary = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回故事") } })
-                com.aiassistant.ui.screens.roleplay.StudioLoreLibrary(modifier = Modifier.fillMaxSize())
+
+    if (showLoreLibrary) {
+        Dialog(onDismissRequest = { showLoreLibrary = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize()) {
+                Column {
+                    TopAppBar(
+                        title = { Text("世界书资料库") },
+                        navigationIcon = {
+                            IconButton(onClick = { showLoreLibrary = false }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回故事")
+                            }
+                        }
+                    )
+                    com.aiassistant.ui.screens.roleplay.StudioLoreLibrary(modifier = Modifier.fillMaxSize())
+                }
             }
         }
     }
-    customPlotAction?.let { action -> AlertDialog(onDismissRequest = { customPlotAction = null }, title = { Text(action.displayName) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("将按当前故事设定发送此操作，生成一轮回复。可补充具体要求。")
-            OutlinedTextField(value = customPlotInstruction, onValueChange = { customPlotInstruction = it }, label = { Text("本轮补充要求") }, minLines = 2)
-        } }, confirmButton = { TextButton(onClick = { save { onPlotAction(action, customPlotInstruction.trim().ifBlank { null }) }; customPlotAction = null }) { Text("开始生成") } },
-        dismissButton = { TextButton(onClick = { customPlotAction = null }) { Text("取消") } }) }
-    if (discardChanges) EchoConfirmDialog(title = "放弃未保存的写作设置？", text = "人物选择、写作要求和开关尚未保存。已经保存的会话设定与时间线不会撤销。",
-        confirmText = "放弃修改", onConfirm = { discardChanges = false; onDismiss() }, onDismiss = { discardChanges = false })
-    if (confirmConvert) EchoConfirmDialog(title = "转为普通对话？", text = "将先保存本页修改，再把故事设定合并进系统提示词，消息继续保留。保存失败时会留在工作台供重试。",
-        confirmText = "保存并转换", onConfirm = { confirmConvert = false; save { onConvertToNormal() } }, onDismiss = { confirmConvert = false })
-    if (templateName != null) AlertDialog(onDismissRequest = { templateName = null }, title = { Text("保存提示词模板") },
-        text = { OutlinedTextField(value = templateName.orEmpty(), onValueChange = { templateName = it }, label = { Text("模板名称") }) },
-        confirmButton = { TextButton(enabled = !templateName.isNullOrBlank(), onClick = { onSavePromptTemplate(templateName.orEmpty(), draft.instructions); templateName = null }) { Text("保存") } },
-        dismissButton = { TextButton(onClick = { templateName = null }) { Text("取消") } })
+
+    customPlotAction?.let { action ->
+        EchoGlassDialog(
+            hazeState = hazeState,
+            onDismissRequest = { customPlotAction = null },
+            title = { Text(action.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "将按当前故事设定发送此导演指令，生成一轮下文。可补充具体要求。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = customPlotInstruction,
+                        onValueChange = { customPlotInstruction = it },
+                        label = { Text("本轮补充要求（可选）") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = EchoTokens.Radius.shapeSm
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    save { onPlotAction(action, customPlotInstruction.trim().ifBlank { null }) }
+                    customPlotAction = null
+                }) { Text("开始生成") }
+            },
+            dismissButton = {
+                TextButton(onClick = { customPlotAction = null }) { Text("取消") }
+            }
+        )
+    }
+
+    if (discardChanges) {
+        EchoConfirmDialog(
+            title = "放弃未保存的写作设置？",
+            text = "人物选择、写作要求和开关尚未保存。已经保存的章节、伏笔、会话设定与时间线不会撤销。",
+            confirmText = "放弃修改",
+            onConfirm = { discardChanges = false; onDismiss() },
+            onDismiss = { discardChanges = false }
+        )
+    }
+
+    if (confirmConvert) {
+        EchoConfirmDialog(
+            title = "转为普通对话？",
+            text = "将先保存本页修改，再把故事设定合并进系统提示词，消息继续保留。",
+            confirmText = "保存并转换",
+            onConfirm = { confirmConvert = false; save { onConvertToNormal() } },
+            onDismiss = { confirmConvert = false }
+        )
+    }
+
+    if (templateName != null) {
+        EchoGlassDialog(
+            hazeState = hazeState,
+            onDismissRequest = { templateName = null },
+            title = { Text("保存提示词模板", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = templateName.orEmpty(),
+                    onValueChange = { templateName = it },
+                    label = { Text("模板名称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = EchoTokens.Radius.shapeSm
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !templateName.isNullOrBlank(),
+                    onClick = { onSavePromptTemplate(templateName.orEmpty(), draft.instructions); templateName = null }
+                ) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { templateName = null }) { Text("取消") } }
+        )
+    }
+
     editingCharacter?.let { character ->
         Dialog(onDismissRequest = { editingCharacter = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) { CharacterEditorScreen(character = character.takeIf { it.name.isNotBlank() },
-                onSave = { onSaveLocalCharacter(it); editingCharacter = null },
-                onDelete = { onDeleteLocalCharacter(character); editingCharacter = null }, onBack = { editingCharacter = null }) }
+            Surface(Modifier.fillMaxSize()) {
+                CharacterEditorScreen(
+                    character = character.takeIf { it.name.isNotBlank() },
+                    onSave = { onSaveLocalCharacter(it); editingCharacter = null },
+                    onDelete = { onDeleteLocalCharacter(character); editingCharacter = null },
+                    onBack = { editingCharacter = null }
+                )
+            }
         }
     }
+
     editingScenario?.let { item ->
         Dialog(onDismissRequest = { editingScenario = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) { ScenarioEditorScreen(scenario = item.takeIf { it.name.isNotBlank() },
-                onSave = { onSaveLocalScenario(it); editingScenario = null },
-                onDelete = if (item.id == scenario?.id) ({ onDeleteLocalScenario(); editingScenario = null }) else null, onBack = { editingScenario = null }) }
+            Surface(Modifier.fillMaxSize()) {
+                ScenarioEditorScreen(
+                    scenario = item.takeIf { it.name.isNotBlank() },
+                    onSave = { onSaveLocalScenario(it); editingScenario = null },
+                    onDelete = if (item.id == scenario?.id) ({ onDeleteLocalScenario(); editingScenario = null }) else null,
+                    onBack = { editingScenario = null }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun WorkspaceHeading(title: String, description: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StudioQuickActionTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = EchoTokens.Radius.shapeSm,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
 @Composable
-private fun WorkspaceAction(title: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+private fun WorkspaceAction(title: String, description: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .echoShapeClick(EchoTokens.Radius.shapeSm, onClick = onClick)
+            .heightIn(min = 54.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

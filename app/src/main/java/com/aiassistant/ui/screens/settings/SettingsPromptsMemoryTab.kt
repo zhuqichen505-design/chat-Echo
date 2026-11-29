@@ -138,6 +138,20 @@ fun PromptsMemoryTab(
         )
     }
     var autoMemoryEnabled by remember(settings) { mutableStateOf(settings.autoMemoryEnabled) }
+    var structuredSoulEnabled by remember(settings) { mutableStateOf(settings.structuredSoulEnabled) }
+    var soulIdentity by remember(settings) { mutableStateOf(settings.soulIdentity) }
+    var soulToneStyle by remember(settings) { mutableStateOf(settings.soulToneStyle) }
+    var soulBoundaries by remember(settings) { mutableStateOf(settings.soulBoundaries) }
+    var ordinaryChatToneToolsEnabled by remember(settings) { mutableStateOf(settings.ordinaryChatToneToolsEnabled) }
+    var macroEngineEnabled by remember(settings) { mutableStateOf(settings.macroEngineEnabled) }
+    var regexEngineEnabled by remember(settings) { mutableStateOf(settings.regexEngineEnabled) }
+    var isMemoryTraceExpanded by remember { mutableStateOf(false) }
+    var isRegexRulesExpanded by remember { mutableStateOf(false) }
+    var isRebuildingFts by remember { mutableStateOf(false) }
+    var regexRuleToEdit by remember { mutableStateOf<com.aiassistant.domain.model.RegexRuleEntity?>(null) }
+    var isAddingRegexRule by remember { mutableStateOf(false) }
+    val memoryTraces by com.aiassistant.utils.MemoryTraceRecorder.tracesFlow.collectAsState()
+    val allRegexRules by repository.getAllRegexRulesFlow().collectAsState(initial = emptyList())
 
     var savedMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -152,17 +166,52 @@ fun PromptsMemoryTab(
         newGlobalPrompt: String = globalPrompt,
         newGlobalRoleplayPrompt: String = globalRoleplayPrompt,
         newInstruction: String = instruction,
+        instructionModified: Boolean = false,
         newAutoMemoryEnabled: Boolean = autoMemoryEnabled
     ) {
+        val current = manager.getSettings()
         manager.saveSettings(
-            settings.copy(
-                globalSystemPrompt = newGlobalPrompt.trim(),
-                globalRoleplayPrompt = newGlobalRoleplayPrompt.trim(),
-                aboutUser = newInstruction.trim(),
-                responseStyle = "",
-                preferences = "",
-                avoid = "",
-                autoMemoryEnabled = newAutoMemoryEnabled
+            if (instructionModified) {
+                current.copy(
+                    globalSystemPrompt = newGlobalPrompt.trim(),
+                    globalRoleplayPrompt = newGlobalRoleplayPrompt.trim(),
+                    aboutUser = newInstruction.trim(),
+                    responseStyle = "",
+                    preferences = "",
+                    avoid = "",
+                    autoMemoryEnabled = newAutoMemoryEnabled
+                )
+            } else {
+                current.copy(
+                    globalSystemPrompt = newGlobalPrompt.trim(),
+                    globalRoleplayPrompt = newGlobalRoleplayPrompt.trim(),
+                    autoMemoryEnabled = newAutoMemoryEnabled
+                )
+            }
+        )
+        settings = manager.getSettings()
+    }
+
+    fun persistSoulAndEngineSettings(
+        newStructuredSoulEnabled: Boolean = structuredSoulEnabled,
+        newSoulIdentity: String = soulIdentity,
+        newSoulToneStyle: String = soulToneStyle,
+        newSoulBoundaries: String = soulBoundaries,
+        newOrdinaryChatToneToolsEnabled: Boolean = ordinaryChatToneToolsEnabled,
+        newMacroEngineEnabled: Boolean = macroEngineEnabled,
+        newRegexEngineEnabled: Boolean = regexEngineEnabled
+    ) {
+        val current = manager.getSettings()
+        // 严禁改动 aboutUser / responseStyle / preferences / avoid，保证开关与三段编辑 100% 无损兼容
+        manager.saveSettings(
+            current.copy(
+                structuredSoulEnabled = newStructuredSoulEnabled,
+                soulIdentity = newSoulIdentity.trim(),
+                soulToneStyle = newSoulToneStyle.trim(),
+                soulBoundaries = newSoulBoundaries.trim(),
+                ordinaryChatToneToolsEnabled = newOrdinaryChatToneToolsEnabled,
+                macroEngineEnabled = newMacroEngineEnabled,
+                regexEngineEnabled = newRegexEngineEnabled
             )
         )
         settings = manager.getSettings()
@@ -182,10 +231,30 @@ fun PromptsMemoryTab(
         }
     }
 
+    val baselineMergedInstruction = remember(settings) {
+        listOf(settings.aboutUser, settings.responseStyle, settings.preferences, settings.avoid)
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+            .trim()
+    }
     LaunchedEffect(instruction) {
-        if (instruction.trim() != settings.aboutUser.trim()) {
+        if (instruction.trim() != baselineMergedInstruction) {
             kotlinx.coroutines.delay(400)
-            persistPromptSettings(newInstruction = instruction)
+            persistPromptSettings(newInstruction = instruction, instructionModified = true)
+        }
+    }
+
+    LaunchedEffect(soulIdentity, soulToneStyle, soulBoundaries) {
+        if (soulIdentity.trim() != settings.soulIdentity.trim() ||
+            soulToneStyle.trim() != settings.soulToneStyle.trim() ||
+            soulBoundaries.trim() != settings.soulBoundaries.trim()
+        ) {
+            kotlinx.coroutines.delay(400)
+            persistSoulAndEngineSettings(
+                newSoulIdentity = soulIdentity,
+                newSoulToneStyle = soulToneStyle,
+                newSoulBoundaries = soulBoundaries
+            )
         }
     }
 
@@ -532,6 +601,112 @@ fun PromptsMemoryTab(
                             savedMessage = null
                         }
                     )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "启用结构化语气分段（可选扩展）",
+                        subtitle = "关闭或开启均 100% 保留上方原有「关于我」内容并照常生效；开启后可按身份、语气预设与禁止项补充细化。",
+                        icon = Icons.Default.Tune,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = structuredSoulEnabled,
+                            onCheckedChange = { enabled ->
+                                structuredSoulEnabled = enabled
+                                persistSoulAndEngineSettings(newStructuredSoulEnabled = enabled)
+                                savedMessage = if (enabled) "已开启结构化语气分段（原有内容保持生效）" else "已收起结构化语气分段（原有内容与已填分段均已保留）"
+                            }
+                        )
+                    }
+
+                    AnimatedVisibility(visible = structuredSoulEnabled) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PersonalizationTextField(
+                                title = "补充 · 身份与长期背景",
+                                value = soulIdentity,
+                                placeholder = "例如：你的职业背景、知识层次、称呼习惯…",
+                                onValueChange = { soulIdentity = it }
+                            )
+                            Text("快捷语气预设（点击追加到下方语气框）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                com.aiassistant.utils.PersonalizationManager.SOUL_TONE_PRESETS.forEach { (label, presetText) ->
+                                    val selected = soulToneStyle.contains(presetText)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            soulToneStyle = if (selected) {
+                                                soulToneStyle.replace(presetText, "").replace(Regex("\n{3,}"), "\n\n").trim()
+                                            } else {
+                                                listOf(soulToneStyle.trim(), presetText).filter { it.isNotBlank() }.joinToString("\n")
+                                            }
+                                        },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        colors = echoFilterChipColors(),
+                                        border = echoFilterChipBorder(selected)
+                                    )
+                                }
+                            }
+                            PersonalizationTextField(
+                                title = "补充 · 默认语气与对话风格",
+                                value = soulToneStyle,
+                                placeholder = "例如：直接切入重点、不寒暄捧场、多用短句…",
+                                onValueChange = { soulToneStyle = it }
+                            )
+                            Text("常见去 AI 味禁止项（点击追加）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                com.aiassistant.utils.PersonalizationManager.SOUL_BOUNDARY_PRESETS.forEach { (label, presetText) ->
+                                    val selected = soulBoundaries.contains(presetText)
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            soulBoundaries = if (selected) {
+                                                soulBoundaries.replace(presetText, "").replace(Regex("\n{3,}"), "\n\n").trim()
+                                            } else {
+                                                listOf(soulBoundaries.trim(), presetText).filter { it.isNotBlank() }.joinToString("\n")
+                                            }
+                                        },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        colors = echoFilterChipColors(),
+                                        border = echoFilterChipBorder(selected)
+                                    )
+                                }
+                            }
+                            PersonalizationTextField(
+                                title = "补充 · 明确禁止与边界",
+                                value = soulBoundaries,
+                                placeholder = "例如：禁止总分总套话、禁止客套开头、不确定直接说未知…",
+                                onValueChange = { soulBoundaries = it }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "普通对话启用导演便签与快捷风格芯片",
+                        subtitle = "默认关闭以保持普通对话界面完全简洁不变；开启后可在普通对话中使用即时语气调整（不影响长对话缓存）。",
+                        icon = Icons.Default.AutoFixHigh,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = ordinaryChatToneToolsEnabled,
+                            onCheckedChange = { enabled ->
+                                ordinaryChatToneToolsEnabled = enabled
+                                persistSoulAndEngineSettings(newOrdinaryChatToneToolsEnabled = enabled)
+                                savedMessage = if (enabled) "普通对话已启用语气快捷工具" else "已关闭普通对话语气快捷工具"
+                            }
+                        )
+                    }
                 }
             }
 
@@ -1026,6 +1201,209 @@ fun PromptsMemoryTab(
                                 saveAdvancedMemorySettings(newUseAuxCompression = enabled)
                             }
                         )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .echoShapeClick(SettingsInnerShape) { isMemoryTraceExpanded = !isMemoryTraceExpanded }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("记忆提取可观测日志与本地全文索引（FTS）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "已记录 ${memoryTraces.size} 条门控 / 提炼轨迹，可排查为何记忆被写入或跳过",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(if (isMemoryTraceExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                    }
+
+                    AnimatedVisibility(visible = isMemoryTraceExpanded) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    enabled = !isRebuildingFts,
+                                    onClick = {
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            isRebuildingFts = true
+                                            val count = repository.rebuildMemoryFtsIndex()
+                                            withContext(Dispatchers.Main) {
+                                                isRebuildingFts = false
+                                                savedMessage = "本地 FTS 检索索引已重建（$count 条记忆）"
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(if (isRebuildingFts) "重建中…" else "重建 FTS 全文索引")
+                                }
+                                if (memoryTraces.isNotEmpty()) {
+                                    TextButton(onClick = { com.aiassistant.utils.MemoryTraceRecorder.clear() }) {
+                                        Text("清空轨迹")
+                                    }
+                                }
+                            }
+                            if (memoryTraces.isEmpty()) {
+                                Text(
+                                    "当前会话尚未产生记忆提取轨迹；正常聊天后将在此显示门控放行/跳过与 SmartAdd 仲裁结果。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                memoryTraces.take(15).forEach { entry ->
+                                    Surface(
+                                        shape = SettingsInnerShape,
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "[${entry.stage}] ${entry.decision} · ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(entry.timestamp))}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(entry.detail, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5d. 宏引擎与双态正则清洗规则（普通对话与创作通用）
+            item {
+                SettingsGlassCard(hazeState = hazeState) {
+                    EchoSettingRow(
+                        title = "统一宏变量替换（{{char}} / {{user}} / {{getvar}}）",
+                        subtitle = "激活环境变量与会话级宏状态变量，支持世界书、角色卡与提示词动态替换（不含动态跳表时间戳，不伤缓存）。",
+                        icon = Icons.Default.DataObject,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = macroEngineEnabled,
+                            onCheckedChange = { enabled ->
+                                macroEngineEnabled = enabled
+                                persistSoulAndEngineSettings(newMacroEngineEnabled = enabled)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "双态正则清洗引擎（展示态 / 发送态分离）",
+                        subtitle = "可将 <status>/<ooc> 标签折叠成状态卡（不改原文），或按深度清洗发给模型的冗余内容。",
+                        icon = Icons.Default.AutoAwesomeMotion,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = regexEngineEnabled,
+                            onCheckedChange = { enabled ->
+                                regexEngineEnabled = enabled
+                                persistSoulAndEngineSettings(newRegexEngineEnabled = enabled)
+                            }
+                        )
+                    }
+
+                    AnimatedVisibility(visible = regexEngineEnabled) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .echoShapeClick(SettingsInnerShape) { isRegexRulesExpanded = !isRegexRulesExpanded }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "清洗规则列表（${allRegexRules.size} 条）",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { isAddingRegexRule = true }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Default.Add, contentDescription = "新增规则", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    Icon(if (isRegexRulesExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                                }
+                            }
+
+                            AnimatedVisibility(visible = isRegexRulesExpanded) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("一键载入常用模板：", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        com.aiassistant.utils.EchoRegexEngine.PRESET_TEMPLATES.forEach { preset ->
+                                            AssistChip(
+                                                onClick = {
+                                                    coroutineScope.launch {
+                                                        repository.saveRegexRule(preset.copy(id = 0L))
+                                                        savedMessage = "已载入规则「${preset.name}」"
+                                                    }
+                                                },
+                                                label = { Text(preset.name, style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
+                                    allRegexRules.forEach { rule ->
+                                        Surface(
+                                            shape = SettingsInnerShape,
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(rule.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                                    val modeTag = buildList {
+                                                        if (rule.visualOnly) add("仅展示")
+                                                        if (rule.promptOnly) add("仅发送")
+                                                        if (!rule.visualOnly && !rule.promptOnly) add("展示+发送")
+                                                        if (rule.renderAsCard) add("折叠为卡")
+                                                    }.joinToString(" · ")
+                                                    Text(
+                                                        "$modeTag · /${rule.pattern}/",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                IconButton(onClick = { regexRuleToEdit = rule }, modifier = Modifier.size(28.dp)) {
+                                                    Icon(Icons.Default.Edit, contentDescription = "编辑", modifier = Modifier.size(16.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = { coroutineScope.launch { repository.deleteRegexRule(rule) } },
+                                                    modifier = Modifier.size(28.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "删除", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                                                }
+                                                EchoSwitch(
+                                                    checked = rule.isEnabled,
+                                                    onCheckedChange = { en ->
+                                                        coroutineScope.launch { repository.saveRegexRule(rule.copy(isEnabled = en)) }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1643,31 +2021,36 @@ fun PromptsMemoryTab(
                 isAddingEntryForBookId = null
                 entryToEdit = null
             },
-            onConfirm = { name, keys, content, isConstant, priority ->
+            onConfirm = { _, _, _, _, _ -> },
+            onConfirmFull = { fullEntry ->
                 coroutineScope.launch {
-                    val target = entryToEdit?.copy(
-                        name = name,
-                        keys = keys,
-                        content = content,
-                        isConstant = isConstant,
-                        priority = priority,
-                        updatedAt = System.currentTimeMillis()
-                    ) ?: WorldBookEntry(
-                        bookId = currentBookIdForEntry,
-                        name = name,
-                        keys = keys,
-                        content = content,
-                        isConstant = isConstant,
-                        priority = priority
-                    )
                     if (entryToEdit != null) {
-                        repository.updateWorldBookEntry(target)
+                        repository.updateWorldBookEntry(fullEntry)
                     } else {
-                        repository.insertWorldBookEntry(target)
+                        repository.insertWorldBookEntry(fullEntry)
                     }
                     isAddingEntryForBookId = null
                     entryToEdit = null
                     savedMessage = "设定词条已保存"
+                }
+            }
+        )
+    }
+
+    if (isAddingRegexRule || regexRuleToEdit != null) {
+        RegexRuleEditDialog(
+            hazeState = hazeState,
+            rule = regexRuleToEdit,
+            onDismiss = {
+                isAddingRegexRule = false
+                regexRuleToEdit = null
+            },
+            onSave = { updated ->
+                coroutineScope.launch {
+                    repository.saveRegexRule(updated)
+                    isAddingRegexRule = false
+                    regexRuleToEdit = null
+                    savedMessage = "正则规则已保存"
                 }
             }
         )
@@ -1701,5 +2084,157 @@ fun PromptsMemoryTab(
             onDismissRequest = { entryToDelete = null }
         )
     }
+}
+
+@Composable
+fun RegexRuleEditDialog(
+    hazeState: dev.chrisbanes.haze.HazeState,
+    rule: com.aiassistant.domain.model.RegexRuleEntity?,
+    onDismiss: () -> Unit,
+    onSave: (com.aiassistant.domain.model.RegexRuleEntity) -> Unit
+) {
+    var name by remember { mutableStateOf(rule?.name.orEmpty()) }
+    var pattern by remember { mutableStateOf(rule?.pattern.orEmpty()) }
+    var replacement by remember { mutableStateOf(rule?.replacement.orEmpty()) }
+    var visualOnly by remember { mutableStateOf(rule?.visualOnly ?: true) }
+    var promptOnly by remember { mutableStateOf(rule?.promptOnly ?: false) }
+    var collapseAsCard by remember { mutableStateOf(rule?.renderAsCard ?: false) }
+    var cardTitle by remember { mutableStateOf(rule?.cardTitle ?: "折叠附注") }
+    var minDepthText by remember { mutableStateOf((rule?.minDepth ?: 0).toString()) }
+    var maxDepthText by remember { mutableStateOf(rule?.maxDepth?.toString().orEmpty()) }
+    val regexError = remember(pattern) {
+        if (pattern.isBlank()) null
+        else runCatching { Regex(pattern) }.exceptionOrNull()?.message
+    }
+
+    EchoGlassDialog(
+        hazeState = hazeState,
+        onDismissRequest = onDismiss,
+        title = { Text(if (rule == null) "新增正则清洗规则" else "编辑正则清洗规则") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("规则名称") },
+                    placeholder = { Text("例如：折叠角色状态栏") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SettingsInnerShape
+                )
+                OutlinedTextField(
+                    value = pattern,
+                    onValueChange = { pattern = it },
+                    label = { Text("正则表达式（Kotlin / Java 语法）") },
+                    placeholder = { Text("<status>([\\s\\S]*?)</status>") },
+                    isError = regexError != null,
+                    supportingText = regexError?.let { err -> { Text("正则语法错误：$err") } },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SettingsInnerShape
+                )
+                OutlinedTextField(
+                    value = replacement,
+                    onValueChange = { replacement = it },
+                    label = { Text("替换为（留空表示移除）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = SettingsInnerShape
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = visualOnly,
+                        onClick = { visualOnly = !visualOnly; if (visualOnly) promptOnly = false },
+                        label = { Text("仅界面展示清洗", style = MaterialTheme.typography.labelSmall) },
+                        colors = echoFilterChipColors(),
+                        border = echoFilterChipBorder(visualOnly)
+                    )
+                    FilterChip(
+                        selected = promptOnly,
+                        onClick = { promptOnly = !promptOnly; if (promptOnly) visualOnly = false },
+                        label = { Text("仅发给模型清洗", style = MaterialTheme.typography.labelSmall) },
+                        colors = echoFilterChipColors(),
+                        border = echoFilterChipBorder(promptOnly)
+                    )
+                    FilterChip(
+                        selected = collapseAsCard,
+                        onClick = { collapseAsCard = !collapseAsCard },
+                        label = { Text("提取为折叠卡片", style = MaterialTheme.typography.labelSmall) },
+                        colors = echoFilterChipColors(),
+                        border = echoFilterChipBorder(collapseAsCard)
+                    )
+                }
+                if (collapseAsCard) {
+                    OutlinedTextField(
+                        value = cardTitle,
+                        onValueChange = { cardTitle = it },
+                        label = { Text("折叠卡片标题") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = SettingsInnerShape
+                    )
+                }
+                if (!visualOnly) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = minDepthText,
+                            onValueChange = { minDepthText = it.filter { c -> c.isDigit() }.take(3) },
+                            label = { Text("最小深度(0=最新)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            shape = SettingsInnerShape
+                        )
+                        OutlinedTextField(
+                            value = maxDepthText,
+                            onValueChange = { maxDepthText = it.filter { c -> c.isDigit() }.take(3) },
+                            label = { Text("最大深度(空=不限)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            shape = SettingsInnerShape
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank() && pattern.isNotBlank() && regexError == null,
+                onClick = {
+                    val base = rule ?: com.aiassistant.domain.model.RegexRuleEntity(
+                        name = name.trim(),
+                        pattern = pattern
+                    )
+                    onSave(
+                        base.copy(
+                            name = name.trim(),
+                            pattern = pattern,
+                            replacement = replacement,
+                            visualOnly = visualOnly,
+                            promptOnly = promptOnly,
+                            renderAsCard = collapseAsCard,
+                            cardTitle = cardTitle.trim().ifBlank { "折叠附注" },
+                            minDepth = (minDepthText.toIntOrNull() ?: 0).coerceAtLeast(0),
+                            maxDepth = maxDepthText.toIntOrNull()?.coerceAtLeast(0),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
 }
 

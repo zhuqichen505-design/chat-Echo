@@ -1,5 +1,6 @@
 package com.aiassistant.domain.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -57,38 +58,62 @@ data class WorldBookEntry(
     val isConstant: Boolean = false,     // 是否常驻激活（即使未匹配到关键词也会注入）
     val priority: Int = 100,             // 同类条目的预算保留顺序，数值越高越优先；不改变消息权限
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    // P1-3 世界书完全体扩展字段（均带安全默认值，100% 向前兼容旧词条）
+    @ColumnInfo(defaultValue = "''") val secondaryKeys: String = "",
+    @ColumnInfo(defaultValue = "'AND_ANY'") val selectiveLogic: String = WorldBookSelectiveLogic.AND_ANY.code,
+    @ColumnInfo(defaultValue = "0") val useRegex: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val caseSensitive: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val matchWholeWords: Boolean = false,
+    @ColumnInfo(defaultValue = "100") val probability: Int = 100,
+    val scanDepth: Int? = null,
+    @ColumnInfo(defaultValue = "0") val sticky: Int = 0,
+    @ColumnInfo(defaultValue = "0") val cooldown: Int = 0,
+    @ColumnInfo(defaultValue = "0") val delay: Int = 0,
+    @ColumnInfo(defaultValue = "0") val excludeRecursion: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val preventRecursion: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val delayUntilRecursion: Boolean = false,
+    @ColumnInfo(defaultValue = "'AUTO'") val insertionPosition: String = WorldBookInsertionPosition.AUTO.code,
+    @ColumnInfo(defaultValue = "1") val insertionDepth: Int = 1,
+    @ColumnInfo(defaultValue = "'system'") val insertionRole: String = "system",
+    // P2-3 Codex 随章节/时间线演进补丁 JSON
+    val progressionsJson: String? = null
 ) {
     /**
-     * 获取解析后的关键词列表（小写去重）
+     * 获取解析后的关键词列表（默认保留大小写以支持 caseSensitive 与正则，旧调用方兼容）
      */
-    fun getKeyList(): List<String> {
-        if (keys.isBlank()) return emptyList()
-        // Imported keys are stored as a JSON array so phrases and punctuation stay intact.
-        // Legacy manually entered keys retain their original delimiter semantics.
-        val encodedKeys = keys.trimStart()
+    fun getKeyList(): List<String> = parseKeyField(keys, preserveCase = caseSensitive || useRegex)
+
+    fun getSecondaryKeyList(): List<String> = parseKeyField(secondaryKeys, preserveCase = caseSensitive || useRegex)
+
+    private fun parseKeyField(rawField: String, preserveCase: Boolean): List<String> {
+        if (rawField.isBlank()) return emptyList()
+        val encodedKeys = rawField.trimStart()
         val arrayStart = encodedKeys.removePrefix("[").trimStart()
         val importedValues = if (encodedKeys.startsWith("[") && (arrayStart.startsWith('"') || arrayStart == "]")) {
             runCatching {
-                com.google.gson.JsonParser.parseString(keys).asJsonArray.map {
+                com.google.gson.JsonParser.parseString(rawField).asJsonArray.map {
                     require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
                     it.asString
                 }
             }.getOrNull()
         } else null
-        val values = importedValues ?: keys.split(',', '，', '、', ';', '；', '\n', '\r', ' ')
-        return values.map { it.trim().lowercase(java.util.Locale.ROOT) }
+        val values = importedValues ?: rawField.split(',', '，', '、', ';', '；', '\n', '\r', ' ')
+        return values.map {
+            val trimmed = it.trim()
+            if (preserveCase) trimmed else trimmed.lowercase(java.util.Locale.ROOT)
+        }
             .filter { it.isNotBlank() }
             .distinct()
     }
 
     /**
-     * 检查给定文本是否命中了此词条的任意关键词
+     * 检查给定文本是否命中了此词条的主关键词（兼容简单调用；完整规则请走 WorldBookActivation.select）
      */
     fun matchesText(text: String): Boolean {
         if (!isEnabled) return false
         if (isConstant) return true
         val lowerText = text.lowercase(java.util.Locale.ROOT)
-        return getKeyList().any { key -> lowerText.contains(key) }
+        return parseKeyField(keys, preserveCase = false).any { key -> lowerText.contains(key) }
     }
 }

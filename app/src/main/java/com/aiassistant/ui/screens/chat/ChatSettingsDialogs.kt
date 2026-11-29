@@ -194,7 +194,10 @@ fun ChatSettingsDialog(
     onUpdateConversationModelAvatar: ((String?) -> Unit)? = null,
     /** 本对话已收藏的消息（输入与回复），点击可直接跳转回原位置 */
     favorites: List<com.aiassistant.utils.FavoriteMessage> = emptyList(),
-    onJumpToFavorite: (Long) -> Unit = {}
+    onJumpToFavorite: (Long) -> Unit = {},
+    isRoleplay: Boolean = false,
+    onOpenWorldBookInspector: (() -> Unit)? = null,
+    worldBookHitSummary: String? = null
 ) {
     val context = LocalContext.current
     val dialogContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
@@ -222,6 +225,20 @@ fun ChatSettingsDialog(
     var timelineSectionExpanded by rememberSaveable { mutableStateOf(false) }
     var sessionMemorySectionExpanded by rememberSaveable { mutableStateOf(false) }
     var contextWindowTokens by remember { mutableStateOf(tempSettings.contextWindowTokens) }
+    var directorNote by remember { mutableStateOf(tempSettings.directorNote) }
+    var activeModeChips by remember { mutableStateOf(tempSettings.activeModeChips) }
+    var topKText by remember { mutableStateOf(tempSettings.topK?.toString().orEmpty()) }
+    var frequencyPenaltyText by remember { mutableStateOf(tempSettings.frequencyPenalty?.toString().orEmpty()) }
+    var presencePenaltyText by remember { mutableStateOf(tempSettings.presencePenalty?.toString().orEmpty()) }
+    var minPText by remember { mutableStateOf(tempSettings.minP?.toString().orEmpty()) }
+    var repetitionPenaltyText by remember { mutableStateOf(tempSettings.repetitionPenalty?.toString().orEmpty()) }
+    var stopSequencesText by remember { mutableStateOf(tempSettings.stopSequences.orEmpty()) }
+    var seedText by remember { mutableStateOf(tempSettings.seed?.toString().orEmpty()) }
+    var extraBodyJsonText by remember { mutableStateOf(tempSettings.extraBodyJson.orEmpty()) }
+    var advancedSamplingExpanded by rememberSaveable { mutableStateOf(false) }
+    val ordinaryToneToolsEnabled = remember {
+        AiAssistantApp.instance.personalizationManager.getSettings().ordinaryChatToneToolsEnabled
+    }
     var promptTextFieldValue by rememberSaveable(conversationId, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(
             TextFieldValue(
@@ -282,7 +299,17 @@ fun ChatSettingsDialog(
             enableInputInjection = enableInputInjection,
             inputInjectionTrigger = inputInjectionTrigger,
             activeWorldBookIds = activeWorldBookIds,
-            contextWindowTokens = contextWindowTokens
+            contextWindowTokens = contextWindowTokens,
+            directorNote = directorNote,
+            activeModeChips = activeModeChips,
+            topK = topKText.toIntOrNull(),
+            frequencyPenalty = frequencyPenaltyText.toFloatOrNull(),
+            presencePenalty = presencePenaltyText.toFloatOrNull(),
+            stopSequences = stopSequencesText.trim().ifBlank { null },
+            seed = seedText.toIntOrNull(),
+            minP = minPText.toFloatOrNull(),
+            repetitionPenalty = repetitionPenaltyText.toFloatOrNull(),
+            extraBodyJson = extraBodyJsonText.trim().ifBlank { null }
         )
         val merged = mergeChatSettingsDraft(local, previous, tempSettings)
         // 空白/尚未输入完成的数字也属于草稿，不被外部更新替换。
@@ -302,31 +329,52 @@ fun ChatSettingsDialog(
         enableInputInjection = merged.enableInputInjection
         inputInjectionTrigger = merged.inputInjectionTrigger
         contextWindowTokens = merged.contextWindowTokens
+        directorNote = merged.directorNote
+        activeModeChips = merged.activeModeChips
+        if (topKText == previous.topK?.toString().orEmpty()) topKText = merged.topK?.toString().orEmpty()
+        if (frequencyPenaltyText == previous.frequencyPenalty?.toString().orEmpty()) frequencyPenaltyText = merged.frequencyPenalty?.toString().orEmpty()
+        if (presencePenaltyText == previous.presencePenalty?.toString().orEmpty()) presencePenaltyText = merged.presencePenalty?.toString().orEmpty()
+        if (minPText == previous.minP?.toString().orEmpty()) minPText = merged.minP?.toString().orEmpty()
+        if (repetitionPenaltyText == previous.repetitionPenalty?.toString().orEmpty()) repetitionPenaltyText = merged.repetitionPenalty?.toString().orEmpty()
+        if (stopSequencesText == previous.stopSequences.orEmpty()) stopSequencesText = merged.stopSequences.orEmpty()
+        if (seedText == previous.seed?.toString().orEmpty()) seedText = merged.seed?.toString().orEmpty()
+        if (extraBodyJsonText == previous.extraBodyJson.orEmpty()) extraBodyJsonText = merged.extraBodyJson.orEmpty()
         lastIncomingSettings = tempSettings
     }
+
+    fun buildCurrentTempSettings(): TempChatSettings = TempChatSettings(
+        temperature = temperature.coerceIn(0f, tuningProfile.temperatureMax),
+        maxTokens = maxTokens.toIntOrNull() ?: 4096,
+        topP = topP,
+        enableThinking = enableThinking,
+        thinkingEffort = thinkingEffort,
+        enableWebSearch = enableWebSearch,
+        enableSessionMemory = enableSessionMemory,
+        enableTimeline = enableTimeline,
+        enableExternalMemory = enableExternalMemory,
+        enableWorldBook = enableWorldBook,
+        enableReplyDirections = enableReplyDirections,
+        replyDirectionCount = replyDirectionCount,
+        enableInputInjection = enableInputInjection,
+        inputInjectionTrigger = inputInjectionTrigger,
+        activeWorldBookIds = activeWorldBookIds,
+        contextWindowTokens = contextWindowTokens,
+        directorNote = directorNote.trim(),
+        activeModeChips = activeModeChips?.trim()?.ifBlank { null },
+        topK = topKText.toIntOrNull()?.coerceIn(1, 500),
+        frequencyPenalty = frequencyPenaltyText.toFloatOrNull()?.coerceIn(-2f, 2f),
+        presencePenalty = presencePenaltyText.toFloatOrNull()?.coerceIn(-2f, 2f),
+        stopSequences = stopSequencesText.trim().ifBlank { null },
+        seed = seedText.toIntOrNull(),
+        minP = minPText.toFloatOrNull()?.coerceIn(0f, 1f),
+        repetitionPenalty = repetitionPenaltyText.toFloatOrNull()?.coerceIn(0.5f, 2.5f),
+        extraBodyJson = extraBodyJsonText.trim().ifBlank { null }
+    )
 
     fun notifyTempSettingsChange() {
         // 未填完的触发语只保留在本地草稿，不能通过实时保存启用无效配置。
         if (enableInputInjection && inputInjectionTrigger.isBlank()) return
-        val updated = TempChatSettings(
-            temperature = temperature.coerceIn(0f, tuningProfile.temperatureMax),
-            maxTokens = maxTokens.toIntOrNull() ?: 4096,
-            topP = topP,
-            enableThinking = enableThinking,
-            thinkingEffort = thinkingEffort,
-            enableWebSearch = enableWebSearch,
-            enableSessionMemory = enableSessionMemory,
-            enableTimeline = enableTimeline,
-            enableExternalMemory = enableExternalMemory,
-            enableWorldBook = enableWorldBook,
-            enableReplyDirections = enableReplyDirections,
-            replyDirectionCount = replyDirectionCount,
-            enableInputInjection = enableInputInjection,
-            inputInjectionTrigger = inputInjectionTrigger,
-            activeWorldBookIds = activeWorldBookIds,
-            contextWindowTokens = contextWindowTokens
-        )
-        onTempSettingsChange?.invoke(updated)
+        onTempSettingsChange?.invoke(buildCurrentTempSettings())
     }
 
     LaunchedEffect(tuningProfile.temperatureMax) {
@@ -773,6 +821,141 @@ fun ChatSettingsDialog(
                             )
                         }
                     }
+
+                    item {
+                        EchoGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = EchoTokens.Radius.shapeMd,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .echoShapeClick(EchoTokens.Radius.shapeSm) {
+                                            advancedSamplingExpanded = !advancedSamplingExpanded
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "高级采样参数（可选）",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = dialogContentColor
+                                        )
+                                        Text(
+                                            text = "Top K / 重复惩罚 / Min-P / 停止词 / Seed / 扩展 JSON，留空跟随服务端默认",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = dialogSecondaryColor
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (advancedSamplingExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = dialogSecondaryColor
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = advancedSamplingExpanded) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = topKText,
+                                                onValueChange = { topKText = it.filter { ch -> ch.isDigit() }.take(3) },
+                                                modifier = Modifier.weight(1f),
+                                                label = { Text("Top K") },
+                                                placeholder = { Text("如 40") },
+                                                singleLine = true,
+                                                shape = EchoTokens.Radius.shapeSm,
+                                                colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                            )
+                                            OutlinedTextField(
+                                                value = minPText,
+                                                onValueChange = { minPText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5) },
+                                                modifier = Modifier.weight(1f),
+                                                label = { Text("Min P") },
+                                                placeholder = { Text("0.0~1.0") },
+                                                singleLine = true,
+                                                shape = EchoTokens.Radius.shapeSm,
+                                                colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = frequencyPenaltyText,
+                                                onValueChange = { frequencyPenaltyText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' }.take(6) },
+                                                modifier = Modifier.weight(1f),
+                                                label = { Text("频率惩罚") },
+                                                placeholder = { Text("-2~2") },
+                                                singleLine = true,
+                                                shape = EchoTokens.Radius.shapeSm,
+                                                colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                            )
+                                            OutlinedTextField(
+                                                value = presencePenaltyText,
+                                                onValueChange = { presencePenaltyText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' }.take(6) },
+                                                modifier = Modifier.weight(1f),
+                                                label = { Text("话题惩罚") },
+                                                placeholder = { Text("-2~2") },
+                                                singleLine = true,
+                                                shape = EchoTokens.Radius.shapeSm,
+                                                colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = repetitionPenaltyText,
+                                                onValueChange = { repetitionPenaltyText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(5) },
+                                                modifier = Modifier.weight(1f),
+                                                label = { Text("重复惩罚") },
+                                                placeholder = { Text("1.0~1.2") },
+                                                singleLine = true,
+                                                shape = EchoTokens.Radius.shapeSm,
+                                                colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                            )
+                                            OutlinedTextField(
+                                                value = seedText,
+                                                onValueChange = { seedText = it.filter { ch -> ch.isDigit() || ch == '-' }.take(10) },
+                                                modifier = Modifier.weight(1f),
+                                                label = { Text("随机种子 Seed") },
+                                                placeholder = { Text("留空随机") },
+                                                singleLine = true,
+                                                shape = EchoTokens.Radius.shapeSm,
+                                                colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                            )
+                                        }
+                                        OutlinedTextField(
+                                            value = stopSequencesText,
+                                            onValueChange = { stopSequencesText = it },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text("停止词（逗号或换行分隔）") },
+                                            placeholder = { Text("如 ###, [END]") },
+                                            singleLine = true,
+                                            shape = EchoTokens.Radius.shapeSm,
+                                            colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                        )
+                                        OutlinedTextField(
+                                            value = extraBodyJsonText,
+                                            onValueChange = { extraBodyJsonText = it },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text("高级透传 JSON（OpenAI 兼容渠道）") },
+                                            placeholder = { Text("{\"top_a\": 0.2}") },
+                                            minLines = 2,
+                                            maxLines = 4,
+                                            shape = EchoTokens.Radius.shapeSm,
+                                            colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (settingsTab == 1) {
@@ -802,6 +985,11 @@ fun ChatSettingsDialog(
                                 "输入仍显示为你的消息；后台将原文隔两个换行追加到上一条模型回复，再发送自定义触发语。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = dialogSecondaryColor
+                            )
+                            Text(
+                                "缓存提示：开启后每轮都会改写上一条回复内容，服务端前缀缓存只能命中更早的历史轮次。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = dialogSecondaryColor.copy(alpha = 0.85f)
                             )
                             if (enableInputInjection) {
                                 OutlinedTextField(
@@ -892,6 +1080,65 @@ fun ChatSettingsDialog(
                         )
                     }
 
+                    if (isRoleplay || ordinaryToneToolsEnabled) {
+                        item {
+                            EchoGlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = EchoTokens.Radius.shapeMd,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "导演便签与快捷风格芯片",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = dialogContentColor
+                                    )
+                                    Text(
+                                        text = "注入在上下文最末端（Zone 3），随改随生效且不会破坏长对话前缀缓存。",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = dialogSecondaryColor
+                                    )
+                                    val selectedIds = remember(activeModeChips) {
+                                        activeModeChips.orEmpty().split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        com.aiassistant.domain.model.EchoModeChip.entries.forEach { chip ->
+                                            val isSelected = chip.id in selectedIds
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    val next = if (isSelected) selectedIds - chip.id else selectedIds + chip.id
+                                                    activeModeChips = next.joinToString(",").ifBlank { null }
+                                                    notifyTempSettingsChange()
+                                                },
+                                                label = { Text(chip.label, style = MaterialTheme.typography.labelSmall) },
+                                                colors = echoFilterChipColors(),
+                                                border = echoFilterChipBorder(isSelected)
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = directorNote,
+                                        onValueChange = { directorNote = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("本会话导演便签（可选）") },
+                                        placeholder = { Text("例如：本轮节奏放慢、多用短句、不要提前揭晓悬念…") },
+                                        minLines = 2,
+                                        maxLines = 4,
+                                        shape = EchoTokens.Radius.shapeSm,
+                                        colors = glassTextFieldColors(dialogContentColor, dialogSecondaryColor, dialogContainerColor)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         ChatSettingsWorldBookAndExternalMemorySection(
                             enableExternalMemory = enableExternalMemory,
@@ -913,6 +1160,18 @@ fun ChatSettingsDialog(
                             secondaryColor = dialogSecondaryColor,
                             hazeState = hazeState
                         )
+                        if (enableWorldBook && onOpenWorldBookInspector != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = onOpenWorldBookInspector,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = EchoTokens.Radius.shapeSm
+                            ) {
+                                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(worldBookHitSummary?.takeIf { it.isNotBlank() } ?: "查看本轮世界书命中透视")
+                            }
+                        }
                     }
                 }
 
@@ -1108,25 +1367,7 @@ fun ChatSettingsDialog(
                 Button(
                     enabled = !enableInputInjection || inputInjectionTrigger.isNotBlank(),
                     onClick = {
-                        val settings = TempChatSettings(
-                            temperature = temperature.coerceIn(0f, tuningProfile.temperatureMax),
-                            maxTokens = maxTokens.toIntOrNull() ?: 4096,
-                            topP = topP,
-                            enableThinking = enableThinking,
-                            thinkingEffort = thinkingEffort,
-                            enableWebSearch = enableWebSearch,
-                            enableSessionMemory = enableSessionMemory,
-                            enableTimeline = enableTimeline,
-                            enableExternalMemory = enableExternalMemory,
-                            enableWorldBook = enableWorldBook,
-                            enableReplyDirections = enableReplyDirections,
-                            replyDirectionCount = replyDirectionCount,
-                            enableInputInjection = enableInputInjection,
-                            inputInjectionTrigger = inputInjectionTrigger,
-                            activeWorldBookIds = activeWorldBookIds,
-                            contextWindowTokens = contextWindowTokens
-                        )
-                        onSave(settings, promptTextFieldValue.text.ifBlank { null })
+                        onSave(buildCurrentTempSettings(), promptTextFieldValue.text.ifBlank { null })
                     }
                 ) {
                     Text("保存")

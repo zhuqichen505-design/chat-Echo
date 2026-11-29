@@ -156,7 +156,7 @@ class RoleplayParserAndStreamingTest {
     }
 
     @Test
-    fun worldBookImportDisablesUnsupportedSemanticsUntilManualReview() {
+    fun worldBookImportPreservesSupportedRulesAndDisablesOnlyUnknownSemantics() {
         val report = WorldBookImport.parse("""
             {"entries":[
               {"keys":["/harbor/i"],"content":"正则词条","enabled":true},
@@ -165,20 +165,29 @@ class RoleplayParserAndStreamingTest {
               {"keys":["船长"],"content":"未知扩展词条","extensions":{"future_rule":{"mode":"exclusive"}}}
             ]}
         """.trimIndent())
-        assertEquals(4, report.disabledEntryCount)
-        assertTrue(report.unsupportedFields.contains("正则关键词"))
-        assertTrue(report.unsupportedFields.contains("secondary_keys"))
-        assertTrue(report.unsupportedFields.contains("extensions.position"))
+        // 前三条已原生支持（正则、副键逻辑、@D 深度与概率），仅第 4 条含未知扩展 future_rule 被停用待审
+        assertEquals(1, report.disabledEntryCount)
+        assertFalse(report.unsupportedFields.contains("正则关键词"))
+        assertFalse(report.unsupportedFields.contains("secondary_keys"))
+        assertFalse(report.unsupportedFields.contains("extensions.position"))
         assertTrue(report.unsupportedFields.contains("extensions.future_rule"))
+        assertTrue(report.entries[0].draft.useRegex)
+        assertEquals(listOf("夜晚"), report.entries[1].draft.getSecondaryKeyList())
+        assertEquals("AT_DEPTH", report.entries[2].draft.insertionPosition)
+        assertEquals(2, report.entries[2].draft.insertionDepth)
+        assertEquals(50, report.entries[2].draft.probability)
         assertThrows(IllegalArgumentException::class.java) { WorldBookImport.prepare(report) }
         val prepared = WorldBookImport.prepare(report, acceptCompatibilityLoss = true)
-        assertTrue(prepared.entries.all { !it.isEnabled })
+        assertTrue(prepared.entries[0].isEnabled)
+        assertTrue(prepared.entries[1].isEnabled)
+        assertTrue(prepared.entries[2].isEnabled)
+        assertFalse(prepared.entries[3].isEnabled)
         assertEquals(4, prepared.entries.size)
         assertEquals("未知扩展词条", prepared.entries.last().content)
     }
 
     @Test
-    fun worldBookImportFlagsBookSettingsMacrosAndMissingTriggers() {
+    fun worldBookImportFlagsBookSettingsDecoratorScriptsAndMissingTriggers() {
         val bookSettings = WorldBookImport.parse("""
             {"scan_depth":8,"token_budget":200,"recursive_scanning":true,
               "entries":[{"keys":["船长"],"content":"船长来自群岛。","enabled":true}]}
@@ -186,12 +195,20 @@ class RoleplayParserAndStreamingTest {
         assertTrue(bookSettings.unsupportedFields.containsAll(listOf("scan_depth", "token_budget", "recursive_scanning")))
         assertFalse(bookSettings.entries.single().draft.isEnabled)
 
-        val macros = WorldBookImport.parse("""
-            {"entries":[{"keys":["{{char}}"],"content":"{{char}} 来自群岛。"},{"keys":[],"content":"无触发词"}]}
+        val macrosAndScripts = WorldBookImport.parse("""
+            {"entries":[
+              {"keys":["{{char}}"],"content":"{{char}} 来自群岛。"},
+              {"keys":["港口"],"content":"@@depth 2\n脚本内容"},
+              {"keys":[],"content":"无触发词"}
+            ]}
         """.trimIndent())
-        assertEquals(2, macros.disabledEntryCount)
-        assertTrue(macros.warnings.any { it.contains("宏或脚本语法") })
-        assertTrue(macros.warnings.any { it.contains("缺少触发关键词") })
+        // {{char}} 宏已原生支持保持启用；@@ 装饰器脚本与无触发词词条默认停用
+        assertEquals(2, macrosAndScripts.disabledEntryCount)
+        assertTrue(macrosAndScripts.entries[0].draft.isEnabled)
+        assertFalse(macrosAndScripts.entries[1].draft.isEnabled)
+        assertFalse(macrosAndScripts.entries[2].draft.isEnabled)
+        assertTrue(macrosAndScripts.warnings.any { it.contains("装饰器脚本语法") })
+        assertTrue(macrosAndScripts.warnings.any { it.contains("缺少触发关键词") })
     }
 
     @Test

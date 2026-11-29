@@ -15,10 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.aiassistant.domain.model.InPlaceRefinePreset
 import com.aiassistant.domain.model.PlotAction
 import com.aiassistant.ui.components.EchoGlassCard
 import com.aiassistant.ui.components.EchoGlassDialog
+import com.aiassistant.ui.components.EchoSectionHeader
 import com.aiassistant.ui.components.echoFilterChipBorder
 import com.aiassistant.ui.components.echoFilterChipColors
 import com.aiassistant.ui.components.echoFilterChipElevation
@@ -32,23 +33,22 @@ fun PlotActionBar(
 ) {
     var showCustomDialog by remember { mutableStateOf(false) }
 
-    Card(
-        modifier = modifier.fillMaxWidth()
+    EchoGlassCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = EchoTokens.Radius.shapeMd
     ) {
         Column(
-            modifier = Modifier.padding(12.dp)
+            modifier = Modifier.padding(EchoTokens.Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
         ) {
             Text(
-                text = "剧情操作",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+                text = "剧情导演操作",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.height(8.dp))
 
-            // 常用操作
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)) {
                 if (onProposeSetting != null) {
                     item {
                         AssistChip(
@@ -73,47 +73,25 @@ fun PlotActionBar(
                     PlotAction.DIALOGUE_ACTION
                 )
                 items(quickActions) { action ->
-                    ActionChip(
-                        action = action,
-                        onClick = { onAction(action, null) }
-                    )
+                    ActionChip(action = action, onClick = { onAction(action, null) })
                 }
                 item {
-                    ActionChip(
-                        action = PlotAction.CUSTOM,
-                        onClick = { showCustomDialog = true }
-                    )
+                    ActionChip(action = PlotAction.CUSTOM, onClick = { showCustomDialog = true })
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // 更多操作
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)
             ) {
-                AssistChip(
-                    onClick = { onAction(PlotAction.CHANGE_PERSPECTIVE, null) },
-                    label = { Text("改变视角") }
-                )
-                AssistChip(
-                    onClick = { onAction(PlotAction.CHANGE_TONE, null) },
-                    label = { Text("改变语气") }
-                )
-                AssistChip(
-                    onClick = { onAction(PlotAction.BRANCH, null) },
-                    label = { Text("创建分支") }
-                )
-                AssistChip(
-                    onClick = { onAction(PlotAction.ROLLBACK, null) },
-                    label = { Text("回退版本") }
-                )
+                AssistChip(onClick = { onAction(PlotAction.CHANGE_PERSPECTIVE, null) }, label = { Text("改变视角") })
+                AssistChip(onClick = { onAction(PlotAction.CHANGE_TONE, null) }, label = { Text("改变语气") })
+                AssistChip(onClick = { onAction(PlotAction.BRANCH, null) }, label = { Text("创建分支") })
+                AssistChip(onClick = { onAction(PlotAction.ROLLBACK, null) }, label = { Text("回退版本") })
             }
         }
     }
 
-    // 自定义指令对话框
     if (showCustomDialog) {
         CustomInstructionDialog(
             onDismiss = { showCustomDialog = false },
@@ -125,11 +103,20 @@ fun PlotActionBar(
     }
 }
 
+/**
+ * 剧情导演操作弹窗（全面重排）：
+ * - 零裸 Emoji、零硬编码字号，采用 EchoSectionHeader + 三组 EchoGlassCard；
+ * - 将「改写 / 扩写 / 精简 / 调语气 / 去套话」导向无痕原地 Diff 精修弹窗（可自写修改提示，不污染聊天记录）；
+ * - 集成「按当前章节节拍续写」与「手动 OOC 设定一致性审校」。
+ */
 @Composable
 fun PlotActionDialog(
     hazeState: dev.chrisbanes.haze.HazeState,
     onAction: (PlotAction, String?) -> Unit,
     onProposeSetting: (() -> Unit)? = null,
+    onInPlaceRefine: ((InPlaceRefinePreset?) -> Unit)? = null,
+    onContinueByBeat: (() -> Unit)? = null,
+    onRunOocCheck: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var showCustomDialog by remember { mutableStateOf(false) }
@@ -138,21 +125,23 @@ fun PlotActionDialog(
         hazeState = hazeState,
         onDismissRequest = onDismiss,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+            ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.AltRoute,
+                    imageVector = Icons.Default.MovieFilter,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
-                Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "剧情导演操作",
+                        text = "剧情导演面板",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "选择剧情指令，引导模型生成下文",
+                        text = "原地无痕精修、镜头调度与设定一致性工具",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -162,88 +151,189 @@ fun PlotActionDialog(
         content = {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.md)
             ) {
-                if (onProposeSetting != null) {
+                // 组 1：原地无痕精修（可自写修改提示 + 红绿 Diff，不新增气泡）
+                if (onInPlaceRefine != null) {
                     item {
                         EchoGlassCard(
-                            onClick = {
-                                onDismiss()
-                                onProposeSetting()
-                            },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = EchoTokens.Radius.shapeSm,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            shape = EchoTokens.Radius.shapeMd,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
                             ) {
-                                Icon(
-                                    Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoFixHigh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "原地精修最新回复（自定义提示 + Diff）",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = "支持指定自然段局部改写、自定义修改方向、红绿对照预览与版本撤销，不污染剧情记录。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("💡 AI 智能提取与设定融入", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                    Text("从近期剧情精准提取人设与世界观更新", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs),
+                                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)
+                                ) {
+                                    InPlaceRefinePreset.entries.forEach { preset ->
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                onDismiss()
+                                                onInPlaceRefine(preset)
+                                            },
+                                            label = { Text(preset.displayName, style = MaterialTheme.typography.labelSmall) },
+                                            colors = echoFilterChipColors(),
+                                            border = echoFilterChipBorder(false)
+                                        )
+                                    }
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = {
+                                            onDismiss()
+                                            onInPlaceRefine(null)
+                                        },
+                                        label = { Text("自定义提示改写", style = MaterialTheme.typography.labelSmall) },
+                                        colors = echoFilterChipColors(),
+                                        border = echoFilterChipBorder(true)
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
+                // 组 2：剧情推进与镜头调度
                 item {
-                    Text("🚀 推进与改写", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    EchoGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = EchoTokens.Radius.shapeMd
                     ) {
-                        ActionChip(action = PlotAction.CONTINUE) { onDismiss(); onAction(PlotAction.CONTINUE, null) }
-                        ActionChip(action = PlotAction.REGENERATE) { onDismiss(); onAction(PlotAction.REGENERATE, null) }
-                        ActionChip(action = PlotAction.REWRITE) { onDismiss(); onAction(PlotAction.REWRITE, null) }
-                        ActionChip(action = PlotAction.EXTEND) { onDismiss(); onAction(PlotAction.EXTEND, null) }
-                        ActionChip(action = PlotAction.SHORTEN) { onDismiss(); onAction(PlotAction.SHORTEN, null) }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayCircleOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "剧情推进与镜头调度",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)
+                            ) {
+                                if (onContinueByBeat != null) {
+                                    FilterChip(
+                                        selected = true,
+                                        onClick = { onDismiss(); onContinueByBeat() },
+                                        leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("按章节节拍续写", style = MaterialTheme.typography.labelSmall) },
+                                        colors = echoFilterChipColors(),
+                                        border = echoFilterChipBorder(true)
+                                    )
+                                }
+                                ActionChip(action = PlotAction.CONTINUE) { onDismiss(); onAction(PlotAction.CONTINUE, null) }
+                                ActionChip(action = PlotAction.REGENERATE) { onDismiss(); onAction(PlotAction.REGENERATE, null) }
+                                ActionChip(action = PlotAction.DIALOGUE_ONLY) { onDismiss(); onAction(PlotAction.DIALOGUE_ONLY, null) }
+                                ActionChip(action = PlotAction.NARRATION_ONLY) { onDismiss(); onAction(PlotAction.NARRATION_ONLY, null) }
+                                ActionChip(action = PlotAction.DIALOGUE_ACTION) { onDismiss(); onAction(PlotAction.DIALOGUE_ACTION, null) }
+                                ActionChip(action = PlotAction.CHANGE_PERSPECTIVE) { onDismiss(); onAction(PlotAction.CHANGE_PERSPECTIVE, null) }
+                                if (onInPlaceRefine == null) {
+                                    ActionChip(action = PlotAction.REWRITE) { onDismiss(); onAction(PlotAction.REWRITE, null) }
+                                    ActionChip(action = PlotAction.EXTEND) { onDismiss(); onAction(PlotAction.EXTEND, null) }
+                                    ActionChip(action = PlotAction.SHORTEN) { onDismiss(); onAction(PlotAction.SHORTEN, null) }
+                                    ActionChip(action = PlotAction.CHANGE_TONE) { onDismiss(); onAction(PlotAction.CHANGE_TONE, null) }
+                                }
+                                ActionChip(action = PlotAction.CUSTOM) { showCustomDialog = true }
+                            }
+                        }
                     }
                 }
 
+                // 组 3：导演质检、分支与设定提炼
                 item {
-                    Text("🎭 模式与对白", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    EchoGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = EchoTokens.Radius.shapeMd
                     ) {
-                        ActionChip(action = PlotAction.DIALOGUE_ONLY) { onDismiss(); onAction(PlotAction.DIALOGUE_ONLY, null) }
-                        ActionChip(action = PlotAction.NARRATION_ONLY) { onDismiss(); onAction(PlotAction.NARRATION_ONLY, null) }
-                        ActionChip(action = PlotAction.DIALOGUE_ACTION) { onDismiss(); onAction(PlotAction.DIALOGUE_ACTION, null) }
-                        ActionChip(action = PlotAction.CHANGE_PERSPECTIVE) { onDismiss(); onAction(PlotAction.CHANGE_PERSPECTIVE, null) }
-                        ActionChip(action = PlotAction.CHANGE_TONE) { onDismiss(); onAction(PlotAction.CHANGE_TONE, null) }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FactCheck,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "设定质检与剧情分支",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)
+                            ) {
+                                if (onRunOocCheck != null) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { onDismiss(); onRunOocCheck() },
+                                        leadingIcon = { Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("OOC 一致性审校", style = MaterialTheme.typography.labelSmall) },
+                                        colors = echoFilterChipColors(),
+                                        border = echoFilterChipBorder(false)
+                                    )
+                                }
+                                if (onProposeSetting != null) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { onDismiss(); onProposeSetting() },
+                                        leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                        label = { Text("智能提取设定", style = MaterialTheme.typography.labelSmall) },
+                                        colors = echoFilterChipColors(),
+                                        border = echoFilterChipBorder(false)
+                                    )
+                                }
+                                ActionChip(action = PlotAction.BRANCH_CHOICES) { onDismiss(); onAction(PlotAction.BRANCH_CHOICES, null) }
+                                ActionChip(action = PlotAction.BRANCH) { onDismiss(); onAction(PlotAction.BRANCH, null) }
+                                ActionChip(action = PlotAction.SUMMARY) { onDismiss(); onAction(PlotAction.SUMMARY, null) }
+                                ActionChip(action = PlotAction.ROLLBACK) { onDismiss(); onAction(PlotAction.ROLLBACK, null) }
+                            }
+                        }
                     }
-                }
-
-                item {
-                    Text("🌿 分支与记忆", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ActionChip(action = PlotAction.BRANCH_CHOICES) { onDismiss(); onAction(PlotAction.BRANCH_CHOICES, null) }
-                        ActionChip(action = PlotAction.BRANCH) { onDismiss(); onAction(PlotAction.BRANCH, null) }
-                        ActionChip(action = PlotAction.SUMMARY) { onDismiss(); onAction(PlotAction.SUMMARY, null) }
-                        ActionChip(action = PlotAction.ROLLBACK) { onDismiss(); onAction(PlotAction.ROLLBACK, null) }
-                    }
-                }
-
-                item {
-                    Text("✍️ 自定义指令", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ActionChip(action = PlotAction.CUSTOM) { showCustomDialog = true }
                 }
             }
         },
@@ -252,9 +342,7 @@ fun PlotActionDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
-                TextButton(onClick = onDismiss) {
-                    Text("关闭")
-                }
+                TextButton(onClick = onDismiss) { Text("关闭") }
             }
         }
     )
@@ -297,7 +385,7 @@ private fun ActionChip(
     FilterChip(
         selected = false,
         onClick = onClick,
-        label = { Text(action.displayName) },
+        label = { Text(action.displayName, style = MaterialTheme.typography.labelSmall) },
         colors = echoFilterChipColors(),
         border = echoFilterChipBorder(false),
         elevation = echoFilterChipElevation(),
@@ -305,7 +393,7 @@ private fun ActionChip(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     )
@@ -320,20 +408,20 @@ private fun CustomInstructionDialog(
 
     EchoGlassDialog(
         onDismissRequest = onDismiss,
-        title = { Text("自定义指令") },
+        title = { Text("自定义导演指令", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)) {
                 Text(
                     text = "输入你想要的剧情发展方向：",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(modifier = Modifier.height(16.dp))
                 OutlinedTextField(
                     value = instruction,
                     onValueChange = { instruction = it },
                     label = { Text("指令内容") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
+                    shape = EchoTokens.Radius.shapeSm,
                     placeholder = {
                         Text("例如：\n- 让他们在雨夜的车站再次相遇\n- 让冲突升级，但不要立即解决\n- 从配角视角继续这一段")
                     }
@@ -341,7 +429,7 @@ private fun CustomInstructionDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onConfirm(instruction) },
                 enabled = instruction.isNotBlank()
             ) {

@@ -4,11 +4,13 @@
 
 Echo 是 Android 原生多模型 API 客户端，支持对话、角色扮演、长上下文和本地备份。
 
-**当前源码版本**：v2.9.7（versionCode 242，已发布）
+**当前源码版本**：v2.9.8（versionCode 243，待发布核验）
 
-**数据库版本**：38（22 个实体），显式迁移 `MIGRATION_37_38`，schema 导出至 `38.json`。
+**数据库版本**：39（25 个实体），显式迁移 `MIGRATION_38_39`，schema 导出至 `39.json`。
 
-**当前版本（2026-11-29，2.9.7/242）**：① 长对话记忆冲突与时间线防混淆修复（普通对话与创作/角色扮演同步生效）——`PersonalizationManager` 拆分 `DEFAULT_STRUCTURED_MEMORY_ROLE_PROMPT` 避免旧文本规则干扰 JSON 仲裁，`SessionSettingReconciler` 支持单轮会话设定增量冲突覆盖并在审阅卡对照展示「原设定 → 新设定」；`ChatContextAssemblyHelper` / `RoleplayRepository` / `TimelineMemoryHelper` / `AiRepository` 为早期节点与召回块加注相对时间差与「已发生 · 非今日待办 / 冲突以最新状态为准」边界。② M3 独立增量剧情分块与 M2 全对象低噪向量检索——大窗口压缩采用 `<segment_time>/<segment_summary>/<rolling_summary>` 双段输出仅落盘本批独立事件并自动屏蔽旧版累计快照分块（支持一键从头重建升级）；向量检索扩展覆盖全局记忆、会话设定、时间线与独立剧情分块四类对象，修复时间线 SQL 列名（`eventContent`）映射，新增绝对相似度门槛（`>= 0.32`）与 Top-1 自适应带宽降噪；`LongTermMemoryEngine` 优化小语料 BM25 平滑与中文高频停用词表。③ 全仓硬编码审查与清理——移除 `AiRepository.isHighPriorityDirective` 与 `LongTermMemoryEngine.inferCategory` 中对 `"老板"` 等普通称谓词的脆弱硬编码，`TimelineMemoryHelper.estimateTimeSpanJumpDays` 标记弃用仅兼容历史测试。④ 长对话时间线与会话设定可读性及检索工作台——新增 `MemoryTimelineBrowseHelper` 与 `MemoryTimelineBrowseComponents`，升级 `ChatMemorySection`、`ChatTimelineSection` 与 `TimelineReconcileDialog`，支持空格多词 AND 搜索、`#序号` 定位、关键词高亮、分类/置顶/阶段筛选与直达、正倒序切换、长文折叠展开、全屏工作台与右侧滑块快跳。Room 保持 v38（22 个实体）与便携备份格式不变。冻结验收 `20261129-171738-320` 脚本 / Gradle 退出 0，395.339 秒；99 套件 / 1,185 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning，输入哈希一致，`git diff --check` 退出 0。Release 构建退出 0，6 分 33 秒；`Echo-v2.9.7.apk` 45,786,335 字节，SHA-256 `b7dd344075d187153570e087adee4db380b8bef920478b8d0fa70fe11f3d5313`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过）、`resources.arsc` 与 186 张位图与 2.9.6 一致，DEX 7,816,528 字节、唯一字符串 33,683 条（+401 / -115），隐私扫描新增命中 0。发布目录排他复制 251 → 252 文件（250 → 251 APK），全部历史包保留。未连接真机，真机覆盖升级、真实模型/Embedding 网关与长列表工作台手感待人工验收。
+**当前版本（2026-11-29，2.9.8/243）**：① P0 前缀缓存深化与可观测性——思考/联网动态能力提示下沉至 Zone 3 `<runtime_turn_context>`，System Prompt 按方案 A 稳定度排序且中途改动即时生效（无冻结快照、无打断弹窗），同模型单批支持同前缀滚动摘要压缩，`LT` 长对话 24 轮以上按 4 轮阶梯滞后截断；Room 持久化 `ApiUsageStat.cacheCreationTokens`，统计页新增「缓存写入」胶囊，上下文弹窗新增「最近一轮前缀缓存诊断」卡片。② P1 无损语气控制、高级采样、完整世界书、宏/双模式正则/手动 OOC 与记忆补齐——三段式人格独立开关默认关闭且永不覆盖原 `aboutUser`，普通对话语气工具开关默认关闭实现零迁移成本；非 Claude 温度上限解锁至 2.0 并新增折叠式高级采样参数抽屉（无 Assistant Prefill）；双端通用完整世界书引擎（次关键词 4 逻辑、正则/整词/概率、`Sticky/Cooldown/Delay`、`historyHash` 防回滚、3 层递归、`@D` 深度插入、SillyTavern 无损导入导出与命中透视）；统一宏引擎（环境变量与会话变量）、双模式正则（展示态卡片折叠 / 发送态按深度清洗）、辅助模型手动 OOC 审校（不污染气泡），以及 SQLite FTS5/FTS4 分词索引、记忆轨迹观测面板与 M3 多查询 RRF + 第 4 桶远古唤醒。③ P2 双端可控原地 Diff 改写、长篇创作工作台与创作 UI 排版重设计——普通与创作双端通用「原地精修 (Diff)」（整条或连续自然段选区、自定义提示 + 快捷方向、红绿行内对照、多候选切换与无损版本撤销）；创作模式新增章节大纲/场景节拍（`StoryChapter` / `SceneBeat`）、伏笔台账（`ForeshadowingItem`）、角色/世界书演进补丁（Codex）、样本文风 DNA / 可编辑中文 AI 腔黑名单 / `ProsePriorityMode`、断点续扫逐章 Map-Reduce 拆书导入及 Markdown / EPUB 3 整书导出；重设计创作对话顶部极简 Studio HUD 状态条与 5 分区统一创作面板，同步更新 `UI_THEME_DESIGN_SPEC.md` 与「设置 → 关于 → 本次更新 / 功能特性」。Room 显式升级至 v39（25 实体，`MIGRATION_38_39`，导出 `39.json`），便携备份同步兼容 v39 与旧版 v38 / v37 快照。冻结验收 `20261129-213732-194` 脚本 / Gradle 退出 0，321.89 秒；100 套件 / 1,204 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning，输入哈希一致，`git diff --check` 退出 0。Release 构建退出 0，6 分 04 秒（364.048 秒）；`Echo-v2.9.8.apk` 45,999,327 字节，SHA-256 `34acd591098fa91759a4fe9a2200309fd8d55a69364fd0346dad2bafa520273d`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 7 项变更，CRC 全通过）、`resources.arsc` 与 186 张位图与 2.9.7 一致，DEX 8,329,176 字节、唯一字符串 35,202 条（+3,594 / -2,075），隐私扫描新增命中 0。发布目录排他复制 252 → 253 文件（251 → 252 APK），全部历史包保留。未连接真机，真机 v38→v39 覆盖升级、创作工作台排版、双端 Diff 改写与真实网关缓存统计待人工验收。
+
+**上一发布版本（2026-11-29，2.9.7/242）**：① 长对话记忆冲突与时间线防混淆修复（普通对话与创作/角色扮演同步生效）——`PersonalizationManager` 拆分 `DEFAULT_STRUCTURED_MEMORY_ROLE_PROMPT` 避免旧文本规则干扰 JSON 仲裁，`SessionSettingReconciler` 支持单轮会话设定增量冲突覆盖并在审阅卡对照展示「原设定 → 新设定」；`ChatContextAssemblyHelper` / `RoleplayRepository` / `TimelineMemoryHelper` / `AiRepository` 为早期节点与召回块加注相对时间差与「已发生 · 非今日待办 / 冲突以最新状态为准」边界。② M3 独立增量剧情分块与 M2 全对象低噪向量检索——大窗口压缩采用 `<segment_time>/<segment_summary>/<rolling_summary>` 双段输出仅落盘本批独立事件并自动屏蔽旧版累计快照分块（支持一键从头重建升级）；向量检索扩展覆盖全局记忆、会话设定、时间线与独立剧情分块四类对象，修复时间线 SQL 列名（`eventContent`）映射，新增绝对相似度门槛（`>= 0.32`）与 Top-1 自适应带宽降噪；`LongTermMemoryEngine` 优化小语料 BM25 平滑与中文高频停用词表。③ 全仓硬编码审查与清理——移除 `AiRepository.isHighPriorityDirective` 与 `LongTermMemoryEngine.inferCategory` 中对 `"老板"` 等普通称谓词的脆弱硬编码，`TimelineMemoryHelper.estimateTimeSpanJumpDays` 标记弃用仅兼容历史测试。④ 长对话时间线与会话设定可读性及检索工作台——新增 `MemoryTimelineBrowseHelper` 与 `MemoryTimelineBrowseComponents`，升级 `ChatMemorySection`、`ChatTimelineSection` 与 `TimelineReconcileDialog`，支持空格多词 AND 搜索、`#序号` 定位、关键词高亮、分类/置顶/阶段筛选与直达、正倒序切换、长文折叠展开、全屏工作台与右侧滑块快跳。Room 保持 v38（22 个实体）与便携备份格式不变。冻结验收 `20261129-171738-320` 脚本 / Gradle 退出 0，395.339 秒；99 套件 / 1,185 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning，输入哈希一致，`git diff --check` 退出 0。Release 构建退出 0，6 分 33 秒；`Echo-v2.9.7.apk` 45,786,335 字节，SHA-256 `b7dd344075d187153570e087adee4db380b8bef920478b8d0fa70fe11f3d5313`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过）、`resources.arsc` 与 186 张位图与 2.9.6 一致，DEX 7,816,528 字节、唯一字符串 33,683 条（+401 / -115），隐私扫描新增命中 0。发布目录排他复制 251 → 252 文件（250 → 251 APK），全部历史包保留。未连接真机，真机覆盖升级、真实模型/Embedding 网关与长列表工作台手感待人工验收。
 
 发布核验：版本提交 `4c3c672` 与 annotated 标签 `v2.9.7`（对象 `44cec09`）已推送并核验远端 main / peeled 标签一致；Echo 2.9.7 Release 为 Latest，唯一 APK 附件的平台 digest、独立下载 SHA-256 与大小（45,786,335 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；按仅保留最新版策略已删除远端旧 v2.9.6 Release 与标签，本机 `v2.9.6` 标签（`91af084`）与全部历史 APK 保留。
 
@@ -267,27 +269,30 @@ APK 隐私核查通过：446 个 ZIP 条目 CRC、DEX / 资源与已知私人标
 
 ---
 
-## 数据库结构（v38，实体清单以 `data/local/AppDatabase.kt` 为准）
+## 数据库结构（v39，实体清单以 `data/local/AppDatabase.kt` 为准）
 
 | 实体（表） | 说明 |
 |------|------|
 | Folder | 文件夹 |
 | ApiConfig | API 配置 |
-| Conversation / Message | 对话与消息（会话 enableSessionMemory/enableTimeline/enableReplyDirections/replyDirectionCount，以及 enableInputInjection/inputInjectionTrigger；消息 modelName/replyDirection、模型正文 modelContent 和 injectionTargetMessageId） |
-| ApiUsageStat | 使用统计；请求用途、Token 来源、完成状态与首段等待 |
-| EnvironmentVariable | 环境变量（加密存储） |
+| Conversation / Message | 对话与消息（会话含 enableSessionMemory/enableTimeline/enableReplyDirections/replyDirectionCount、enableInputInjection/inputInjectionTrigger、directorNote/activeModeChips/chatVarsJson、currentChapterId/prosePriorityMode/styleDnaJson 与高级采样参数；消息含 modelName/replyDirection、modelContent 和 injectionTargetMessageId） |
+| ApiUsageStat | 使用统计；请求用途、Token 来源、缓存读取/缓存写入（cacheCreationTokens）、完成状态与首段等待 |
+| EnvironmentVariable | 环境变量（加密存储，支持宏引用） |
 | PromptTemplate | 提示词模板 |
 | MemoryItem | 全局与会话专属记忆设定（含 category/importance/isPinned/archivedAt/supersededById/relatedIdsJson/accessCount/lastAccessedAt） |
 | ConversationSummaryChunk | 长篇剧情分块摘要与压缩断点（conversation_summary_chunks，含置顶伏笔与来源标记） |
 | VectorEmbeddingEntity | 可选 M2 语义向量缓存（vector_embeddings，按 embeddingSpaceId 隔离，不入 JSON 备份） |
+| StoryChapter | 长篇创作章节大纲、场景节拍（beatSheetJson）与字数进度（story_chapters） |
+| ForeshadowingItem | 剧情伏笔追踪台账（foreshadowing_items，支持未回收/推进中/已回收状态） |
+| RegexRuleEntity | 双模式正则清洗规则（regex_rules，区分渲染层卡片美化与发送层深度清洗） |
 | ConversationBranch / SelectedModel | 会话分支 / 模型选择与排序 |
-| CharacterProfile / CharacterTag / CharacterTagCrossRef | 角色卡 / 角色标签及关联 |
+| CharacterProfile / CharacterTag / CharacterTagCrossRef | 角色卡（含章节状态演进补丁 progressionsJson）/ 角色标签及关联 |
 | RoleplayScenario / RoleplaySession / RoleplayMemory | 角色扮演场景 / 会话 / 记忆 |
-| WorldBook / WorldBookEntry | 世界书 |
+| WorldBook / WorldBookEntry | 完整世界书（次关键词 4 逻辑、正则/整词/概率、Sticky/Cooldown/Delay、递归控制、`@D` 深度与演进补丁） |
 | TimelineNode | 剧情时间线 |
 | BackupIdentity | 跨设备实体稳定身份（backup_identities） |
 
-迁移链至 `MIGRATION_37_38`（`data/local/migrations/AppDatabaseMigrations.kt`）；Room schema 导出至 38。v37→v38 为 `memory_items` 补充 8 列与 2 索引（历史 `global` 归一为 `user` 并回填分类/重要度），并新增 `conversation_summary_chunks` 与 `vector_embeddings` 两表；迁移保留旧数据，可选 Embedding 默认关闭，迁移与备份回归列入本轮验收。修改实体必须 version+1 并新增 Migration，禁止 destructive migration。
+迁移链至 `MIGRATION_38_39`（`data/local/migrations/AppDatabaseMigrations.kt`）；Room schema 导出至 39（`39.json`）。v38→v39 新增 `story_chapters`、`foreshadowing_items`、`regex_rules` 三表并为 `api_usage_stats`、`conversations`、`character_profiles`、`world_book_entries` 补充扩展列；迁移保留全部旧数据，便携备份同步支持并向下兼容导入旧版 v38 / v37 快照。修改实体必须 version+1 并新增 Migration，禁止 destructive migration。
 
 ---
 

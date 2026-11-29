@@ -189,6 +189,27 @@ interface ConversationDao {
         customPercent: Int,
         timestamp: Long = System.currentTimeMillis()
     )
+
+    @Query("UPDATE conversations SET directorNote = :note, updatedAt = :timestamp WHERE id = :id")
+    suspend fun updateDirectorNote(
+        id: Long,
+        note: String?,
+        timestamp: Long = System.currentTimeMillis()
+    )
+
+    @Query("UPDATE conversations SET activeModeChips = :chips, updatedAt = :timestamp WHERE id = :id")
+    suspend fun updateActiveModeChips(
+        id: Long,
+        chips: String?,
+        timestamp: Long = System.currentTimeMillis()
+    )
+
+    @Query("UPDATE conversations SET chatVarsJson = :varsJson, updatedAt = :timestamp WHERE id = :id")
+    suspend fun updateChatVarsJson(
+        id: Long,
+        varsJson: String?,
+        timestamp: Long = System.currentTimeMillis()
+    )
 }
 
 // ============ 消息 DAO ============
@@ -328,6 +349,7 @@ interface UsageStatDao {
             COALESCE(SUM(outputTokens), 0) as totalOutputTokens,
             COALESCE(SUM(thinkingTokens), 0) as totalThinkingTokens,
             COALESCE(SUM(cachedTokens), 0) as totalCachedTokens,
+            COALESCE(SUM(cacheCreationTokens), 0) as totalCacheCreationTokens,
             COALESCE(SUM(totalTokens), 0) as totalTokens,
             COUNT(*) as requestCount,
             COALESCE(SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END), 0) as successCount,
@@ -341,6 +363,9 @@ interface UsageStatDao {
 
     @Query("SELECT SUM(cachedTokens) FROM api_usage_stats WHERE timestamp >= :startTime")
     suspend fun getCachedTokensSince(startTime: Long): Int?
+
+    @Query("SELECT SUM(cacheCreationTokens) FROM api_usage_stats WHERE timestamp >= :startTime")
+    suspend fun getCacheCreationTokensSince(startTime: Long): Int?
 }
 
 // 用于Room查询的结果类
@@ -351,6 +376,7 @@ data class ModelUsageSummaryResult(
     val totalOutputTokens: Int,
     val totalThinkingTokens: Int,
     val totalCachedTokens: Int,
+    val totalCacheCreationTokens: Int = 0,
     val totalTokens: Int,
     val requestCount: Int,
     val successCount: Int,
@@ -365,6 +391,9 @@ interface EnvironmentVariableDao {
 
     @Query("SELECT * FROM environment_variables ORDER BY environment ASC, name ASC")
     fun getAllVariables(): Flow<List<EnvironmentVariable>>
+
+    @Query("SELECT * FROM environment_variables ORDER BY environment ASC, name ASC")
+    suspend fun getAllVariablesList(): List<EnvironmentVariable>
 
     @Query("SELECT * FROM environment_variables WHERE id = :id")
     suspend fun getVariableById(id: Long): EnvironmentVariable?

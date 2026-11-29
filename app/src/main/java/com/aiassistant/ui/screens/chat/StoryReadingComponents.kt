@@ -192,7 +192,7 @@ internal val EchoXiHeiFont = FontFamily(Font(R.font.echo_xihei_regular))
 internal val EchoTypewriterFont = FontFamily(Font(R.font.echo_typewriter_regular))
 internal val EchoCalligraphyFont = FontFamily(Font(R.font.echo_calligraphy_regular))
 
-/** 分栏展示同一 Conversation 的资料，普通对话与故事都可使用。 */
+/** 分栏展示同一 Conversation 的资料，普通对话与故事都可使用；故事模式展示章节、导演便签与伏笔摘要。 */
 @Composable
 internal fun StoryContextPanel(
     uiState: ChatUiState,
@@ -201,41 +201,156 @@ internal fun StoryContextPanel(
     onOpenSettings: () -> Unit,
     memories: List<com.aiassistant.domain.model.MemoryItem> = emptyList(),
     timeline: List<com.aiassistant.domain.model.TimelineNode> = emptyList(),
+    chapters: List<com.aiassistant.domain.model.StoryChapter> = emptyList(),
+    foreshadowings: List<com.aiassistant.domain.model.ForeshadowingItem> = emptyList(),
+    onOpenSection: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var expanded by rememberSaveable(expandedByDefault) { mutableStateOf(expandedByDefault) }
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-                Text("${if (uiState.isRoleplay) "故事" else "会话"}资料 · ${if (expanded) "收起" else "展开"}")
+    com.aiassistant.ui.components.EchoGlassCard(
+        modifier = modifier,
+        shape = com.aiassistant.ui.theme.EchoTokens.Radius.shapeMd
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(com.aiassistant.ui.theme.EchoTokens.Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(com.aiassistant.ui.theme.EchoTokens.Spacing.sm)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (uiState.isRoleplay) "故事资料与写作面板" else "会话资料面板",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text(if (expanded) "收起" else "展开", style = MaterialTheme.typography.labelMedium)
+                }
             }
             if (expanded) {
                 if (uiState.isRoleplay) {
+                    val activeChapter = chapters.firstOrNull { it.id == uiState.roleplaySession?.activeChapterId }
+                        ?: chapters.firstOrNull { it.status == com.aiassistant.domain.model.ChapterStatus.WRITING.code }
+                        ?: chapters.lastOrNull()
+                    if (activeChapter != null) {
+                        val beats = activeChapter.parseBeats()
+                        Surface(
+                            shape = com.aiassistant.ui.theme.EchoTokens.Radius.shapeSm,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "当前章节 · 第 ${activeChapter.chapterIndex} 章",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(activeChapter.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                if (beats.isNotEmpty()) {
+                                    Text(
+                                        text = "场景节拍：已完成 ${beats.count { it.isCompleted }} / ${beats.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     val names = uiState.roleplayCharacters.map { it.name }.filter { it.isNotBlank() }
                         .ifEmpty { listOfNotNull(uiState.roleplayCharacter?.name) }
-                    Text("人物与世界", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text((names + listOfNotNull(uiState.roleplayScenario?.name)).joinToString(" · ").ifBlank { "自由写作" }, style = MaterialTheme.typography.bodyMedium)
+                    Text("人物与舞台", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = (names + listOfNotNull(uiState.roleplayScenario?.name)).joinToString(" · ").ifBlank { "自由写作" },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    if (settings.directorNote.isNotBlank()) {
+                        Text("导演便签（Zone 3）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            text = settings.directorNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
+
+                    val openFs = foreshadowings.filter { it.status != com.aiassistant.domain.model.ForeshadowingStatus.RESOLVED.code }
+                    if (openFs.isNotEmpty()) {
+                        Text("未回收伏笔 · ${openFs.size} 条", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        openFs.take(2).forEach { fs ->
+                            Text(
+                                text = "• ${fs.title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
                 val enabled = memories.filter { it.isEnabled }
-                Text("会话设定 ${enabled.size} 条 · ${if (settings.enableSessionMemory) "参与上下文" else "已停用"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                enabled.take(3).forEach { Text(it.content, style = MaterialTheme.typography.bodySmall, maxLines = 3,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                if (enabled.isEmpty()) Text("尚未保存会话规则", style = MaterialTheme.typography.bodySmall)
-                Text("时间线 ${timeline.size} 条", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                uiState.currentStoryTime?.takeIf { it.isNotBlank() }?.let { Text("当前：$it", style = MaterialTheme.typography.bodySmall) }
-                timeline.sortedWith(compareBy<com.aiassistant.domain.model.TimelineNode> { it.orderIndex }.thenBy { it.createdAt }).takeLast(2).forEach {
-                    Text("${it.timeTag} · ${it.event}", style = MaterialTheme.typography.bodySmall, maxLines = 3,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                    text = "会话设定 ${enabled.size} 条 · ${if (settings.enableSessionMemory) "生效中" else "已停用"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                enabled.take(3).forEach {
+                    Text(
+                        text = it.content,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
-                if (timeline.isEmpty()) Text("尚未记录事件", style = MaterialTheme.typography.bodySmall)
+                if (enabled.isEmpty()) Text("尚未保存会话规则", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Text("时间线 · ${timeline.size} 条", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                uiState.currentStoryTime?.takeIf { it.isNotBlank() }?.let { Text("当前参照：$it", style = MaterialTheme.typography.bodySmall) }
+                timeline.sortedWith(compareBy<com.aiassistant.domain.model.TimelineNode> { it.orderIndex }.thenBy { it.createdAt }).takeLast(2).forEach {
+                    Text(
+                        text = "${it.timeTag} · ${it.event}",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                if (timeline.isEmpty()) Text("尚未记录事件", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                 Text("世界书", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(storyWorldBookSelectionLabel(settings.enableWorldBook, settings.activeWorldBookIds), style = MaterialTheme.typography.bodySmall)
+
                 uiState.roleplaySession?.currentPlotSummary?.takeIf { it.isNotBlank() }?.let {
                     Text("剧情摘要", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-                TextButton(onClick = onOpenSettings, contentPadding = PaddingValues(0.dp)) { Text(if (uiState.isRoleplay) "打开故事工作台" else "管理会话资料") }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (uiState.isRoleplay && onOpenSection != null) {
+                        OutlinedButton(
+                            onClick = { onOpenSection("chapters") },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) { Text("章节伏笔", style = MaterialTheme.typography.labelSmall) }
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) { Text(if (uiState.isRoleplay) "打开工作台" else "管理资料", style = MaterialTheme.typography.labelSmall) }
+                }
             }
         }
     }

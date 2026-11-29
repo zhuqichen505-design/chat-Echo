@@ -95,8 +95,10 @@ object ContextCompressionPlanner {
                 }
                 candidate
             }
-            CompressionTier.LT -> (turns.size.toLong() * CompressionTierPolicy.normalizeTruncatePercent(retainPercent) / 100)
-                .toInt().coerceAtMost(turns.lastIndex)
+            CompressionTier.LT -> PromptCacheHelper.computeSteppedTruncateTurnCut(
+                totalTurns = turns.size,
+                truncatePercent = CompressionTierPolicy.normalizeTruncatePercent(retainPercent)
+            )
         }
         if (tier != CompressionTier.LT && !forceCompression && coveredIndex >= 0 && cut > coveredTurnCount && cut - coveredTurnCount < 4) {
             // Extend summaries in whole-turn batches during ordinary sends. A shallower

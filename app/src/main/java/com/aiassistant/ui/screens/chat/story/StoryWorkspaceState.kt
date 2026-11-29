@@ -1,9 +1,6 @@
 package com.aiassistant.ui.screens.chat.story
 
-import com.aiassistant.domain.model.MemoryItem
-import com.aiassistant.domain.model.NarrativeMode
-import com.aiassistant.domain.model.RoleplaySession
-import com.aiassistant.domain.model.TimelineNode
+import com.aiassistant.domain.model.*
 import com.aiassistant.ui.screens.chat.TempChatSettings
 import com.aiassistant.ui.screens.chat.mergeChatSettingsDraft
 import com.aiassistant.utils.TimelineReconcileCheckpoint
@@ -18,6 +15,49 @@ data class StoryKnowledgeState(
     val hasDraft: Boolean = false,
     val checkpoint: TimelineReconcileCheckpoint? = null,
     val newMessageCount: Int = 0
+)
+
+/** P1/P2 创作工作台扩展状态（章节、伏笔、文风 DNA、OOC 质检、世界书透视、宏变量与正则）。 */
+data class StoryStudioState(
+    val chapters: List<StoryChapter> = emptyList(),
+    val activeChapterId: Long? = null,
+    val foreshadowings: List<ForeshadowingItem> = emptyList(),
+    val regexRules: List<RegexRuleEntity> = emptyList(),
+    val chatVars: Map<String, String> = emptyMap(),
+    val lastWorldBookResult: WorldBookActivation.Result? = null,
+    val oocCheckResult: OocCheckResult? = null,
+    val isRunningOocCheck: Boolean = false,
+    val styleDnaProfile: StyleDnaProfile? = null,
+    val prosePriorityMode: ProsePriorityMode = ProsePriorityMode.BALANCED,
+    val isAnalyzingBook: Boolean = false,
+    val bookAnalysisProgress: String? = null,
+    val totalStoryWordCount: Int = 0
+)
+
+data class StoryStudioActions(
+    val onSaveChapter: (StoryChapter) -> Unit = {},
+    val onDeleteChapter: (StoryChapter) -> Unit = {},
+    val onSetActiveChapter: (Long?) -> Unit = {},
+    val onToggleBeat: (StoryChapter, String) -> Unit = { _, _ -> },
+    val onContinueByBeat: () -> Unit = {},
+    val onSaveForeshadowing: (ForeshadowingItem) -> Unit = {},
+    val onDeleteForeshadowing: (ForeshadowingItem) -> Unit = {},
+    val onSaveRegexRule: (RegexRuleEntity) -> Unit = {},
+    val onDeleteRegexRule: (RegexRuleEntity) -> Unit = {},
+    val onUpdateChatVars: (Map<String, String>) -> Unit = {},
+    val onUpdateDirectorNote: (String) -> Unit = {},
+    val onToggleModeChip: (String) -> Unit = {},
+    val onUpdateStyleDna: (StyleDnaProfile?) -> Unit = {},
+    val onExtractStyleDna: (String, (Result<StyleDnaProfile>) -> Unit) -> Unit = { _, cb -> cb(Result.failure(IllegalStateException("未接入"))) },
+    val onUpdateProsePriorityMode: (ProsePriorityMode) -> Unit = {},
+    val onRunOocCheck: () -> Unit = {},
+    val onClearOocCheck: () -> Unit = {},
+    val onOpenInPlaceRefineLatest: ((InPlaceRefinePreset?) -> Unit)? = null,
+    val onAnalyzeBookChapters: (String, Int, (Result<Int>) -> Unit) -> Unit = { _, _, cb -> cb(Result.failure(IllegalStateException("未接入"))) },
+    val onCancelBookAnalysis: () -> Unit = {},
+    val onBuildMarkdownExport: () -> String = { "" },
+    val onBuildEpubExport: () -> ByteArray = { ByteArray(0) },
+    val onOpenWorldBookInspector: () -> Unit = {}
 )
 
 data class StoryKnowledgeActions(

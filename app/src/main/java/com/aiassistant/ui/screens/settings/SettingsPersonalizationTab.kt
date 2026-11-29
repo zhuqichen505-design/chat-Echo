@@ -448,6 +448,29 @@ fun WorldBookEntriesManageDialog(
     val entries by repository.getWorldBookEntries(book.id).collectAsState(initial = emptyList())
     val coroutineScope = rememberCoroutineScope()
     val glass = echoGlassPalette()
+    val context = LocalContext.current
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val json = com.aiassistant.utils.WorldBookImport.exportToSillyTavernJson(book, entries)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }.onSuccess {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        android.widget.Toast.makeText(context, "已无损导出世界书 JSON（${entries.size} 条）", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }.onFailure { err ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        android.widget.Toast.makeText(context, "导出失败：${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
 
     EchoGlassDialog(
         hazeState = hazeState,
@@ -460,10 +483,15 @@ fun WorldBookEntriesManageDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("《${book.name}》词条管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("命中关键词即刻将设定动态注入上下文", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("支持多键逻辑、正则、粘滞冷却、递归扫描与 @D 深度插槽", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onAddEntry) {
-                    Icon(Icons.Default.Add, contentDescription = "添加词条", tint = MaterialTheme.colorScheme.primary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { exportLauncher.launch("${book.name.ifBlank { "worldbook" }}.json") }) {
+                        Icon(Icons.Default.FileUpload, contentDescription = "导出 JSON", tint = MaterialTheme.colorScheme.secondary)
+                    }
+                    IconButton(onClick = onAddEntry) {
+                        Icon(Icons.Default.Add, contentDescription = "添加词条", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         },
@@ -600,20 +628,52 @@ fun WorldBookEntryEditDialog(
     entry: WorldBookEntry?,
     bookId: Long,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, keys: String, content: String, isConstant: Boolean, priority: Int) -> Unit
+    onConfirm: (name: String, keys: String, content: String, isConstant: Boolean, priority: Int) -> Unit,
+    onConfirmFull: ((WorldBookEntry) -> Unit)? = null
 ) {
     var name by remember { mutableStateOf(entry?.name.orEmpty()) }
     var keys by remember { mutableStateOf(entry?.getKeyList()?.joinToString("\n").orEmpty()) }
     var content by remember { mutableStateOf(entry?.content.orEmpty()) }
     var isConstant by remember { mutableStateOf(entry?.isConstant ?: false) }
     var priorityText by remember { mutableStateOf((entry?.priority ?: 10).toString()) }
+    var showAdvanced by remember { mutableStateOf(false) }
+
+    // P1-3 高级触发规则
+    var secondaryKeys by remember { mutableStateOf(entry?.getSecondaryKeyList()?.joinToString("\n").orEmpty()) }
+    var selectiveLogic by remember { mutableStateOf(entry?.selectiveLogic ?: com.aiassistant.domain.model.WorldBookSelectiveLogic.AND_ANY.code) }
+    var useRegex by remember { mutableStateOf(entry?.useRegex ?: false) }
+    var caseSensitive by remember { mutableStateOf(entry?.caseSensitive ?: false) }
+    var matchWholeWords by remember { mutableStateOf(entry?.matchWholeWords ?: false) }
+    var probabilityText by remember { mutableStateOf((entry?.probability ?: 100).toString()) }
+    var scanDepthText by remember { mutableStateOf(entry?.scanDepth?.toString().orEmpty()) }
+    var stickyText by remember { mutableStateOf((entry?.sticky ?: 0).toString()) }
+    var cooldownText by remember { mutableStateOf((entry?.cooldown ?: 0).toString()) }
+    var delayText by remember { mutableStateOf((entry?.delay ?: 0).toString()) }
+    var excludeRecursion by remember { mutableStateOf(entry?.excludeRecursion ?: false) }
+    var preventRecursion by remember { mutableStateOf(entry?.preventRecursion ?: false) }
+    var delayUntilRecursion by remember { mutableStateOf(entry?.delayUntilRecursion ?: false) }
+    var insertionPosition by remember { mutableStateOf(entry?.insertionPosition ?: com.aiassistant.domain.model.WorldBookInsertionPosition.AUTO.code) }
+    var insertionDepthText by remember { mutableStateOf((entry?.insertionDepth ?: 4).toString()) }
+    var insertionRole by remember { mutableStateOf(entry?.insertionRole ?: "system") }
+
+    // P2-3 演进补丁（Codex Progression）
+    var progressions by remember {
+        mutableStateOf(com.aiassistant.utils.CodexProgressionHelper.parse(entry?.progressionsJson))
+    }
+    var newProgChapter by remember { mutableStateOf("1") }
+    var newProgLabel by remember { mutableStateOf("") }
+    var newProgDelta by remember { mutableStateOf("") }
 
     EchoGlassDialog(
         hazeState = hazeState,
         title = { Text(if (entry == null) "添加设定词条" else "编辑设定词条") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("词条名称", style = MaterialTheme.typography.titleSmall)
@@ -626,11 +686,11 @@ fun WorldBookEntryEditDialog(
                     shape = SettingsInnerShape
                 )
 
-                Text("触发关键词", style = MaterialTheme.typography.titleSmall)
+                Text("主触发关键词", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = keys,
                     onValueChange = { keys = it },
-                    placeholder = { Text("每行一个关键词；英文短语保留空格，例如 Quantum Core") },
+                    placeholder = { Text("每行一个关键词；勾选正则时支持 /pattern/i") },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
@@ -665,7 +725,7 @@ fun WorldBookEntryEditDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("预算保留优先级（同类词条数值越大越先入选，不改变指令权限）", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text("预算保留优先级（数值越大越先入选）", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(
                         value = priorityText,
                         onValueChange = { priorityText = it.filter { ch -> ch.isDigit() }.take(3) },
@@ -675,13 +735,312 @@ fun WorldBookEntryEditDialog(
                         shape = SettingsInnerShape
                     )
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                // 默认折叠：高级触发规则与状态演进补丁
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .echoShapeClick(SettingsInnerShape) { showAdvanced = !showAdvanced }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("高级触发规则与状态演进补丁", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "副关键词逻辑 / 正则 / 粘滞冷却 / 递归 / @D 插槽 / 章节演进（默认折叠）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null
+                    )
+                }
+
+                AnimatedVisibility(visible = showAdvanced) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = secondaryKeys,
+                            onValueChange = { secondaryKeys = it },
+                            label = { Text("副关键词（每行一个，留空不启用）") },
+                            minLines = 2,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = SettingsInnerShape
+                        )
+                        Text("副关键词判定逻辑", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.aiassistant.domain.model.WorldBookSelectiveLogic.entries.forEach { logic ->
+                                val selected = selectiveLogic == logic.code
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectiveLogic = logic.code },
+                                    label = { Text(logic.displayName, style = MaterialTheme.typography.labelSmall) },
+                                    colors = echoFilterChipColors(),
+                                    border = echoFilterChipBorder(selected)
+                                )
+                            }
+                        }
+
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = useRegex,
+                                onClick = { useRegex = !useRegex },
+                                label = { Text("启用正则", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(useRegex)
+                            )
+                            FilterChip(
+                                selected = caseSensitive,
+                                onClick = { caseSensitive = !caseSensitive },
+                                label = { Text("区分大小写", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(caseSensitive)
+                            )
+                            FilterChip(
+                                selected = matchWholeWords,
+                                onClick = { matchWholeWords = !matchWholeWords },
+                                label = { Text("全词匹配", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(matchWholeWords)
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = stickyText,
+                                onValueChange = { stickyText = it.filter { c -> c.isDigit() }.take(3) },
+                                label = { Text("粘滞轮数") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = SettingsInnerShape
+                            )
+                            OutlinedTextField(
+                                value = cooldownText,
+                                onValueChange = { cooldownText = it.filter { c -> c.isDigit() }.take(3) },
+                                label = { Text("冷却轮数") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = SettingsInnerShape
+                            )
+                            OutlinedTextField(
+                                value = delayText,
+                                onValueChange = { delayText = it.filter { c -> c.isDigit() }.take(3) },
+                                label = { Text("延迟轮数") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = SettingsInnerShape
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = probabilityText,
+                                onValueChange = { probabilityText = it.filter { c -> c.isDigit() }.take(3) },
+                                label = { Text("触发概率 %") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = SettingsInnerShape
+                            )
+                            OutlinedTextField(
+                                value = scanDepthText,
+                                onValueChange = { scanDepthText = it.filter { c -> c.isDigit() }.take(3) },
+                                label = { Text("扫描深度(空=全局)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = SettingsInnerShape
+                            )
+                        }
+
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = excludeRecursion,
+                                onClick = { excludeRecursion = !excludeRecursion },
+                                label = { Text("禁止被递归触发", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(excludeRecursion)
+                            )
+                            FilterChip(
+                                selected = preventRecursion,
+                                onClick = { preventRecursion = !preventRecursion },
+                                label = { Text("禁止继续递归", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(preventRecursion)
+                            )
+                            FilterChip(
+                                selected = delayUntilRecursion,
+                                onClick = { delayUntilRecursion = !delayUntilRecursion },
+                                label = { Text("仅递归轮激活", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(delayUntilRecursion)
+                            )
+                        }
+
+                        Text("注入位置槽位", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.aiassistant.domain.model.WorldBookInsertionPosition.entries.forEach { pos ->
+                                val selected = insertionPosition == pos.code
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { insertionPosition = pos.code },
+                                    label = { Text(pos.displayName, style = MaterialTheme.typography.labelSmall) },
+                                    colors = echoFilterChipColors(),
+                                    border = echoFilterChipBorder(selected)
+                                )
+                            }
+                        }
+
+                        if (insertionPosition == com.aiassistant.domain.model.WorldBookInsertionPosition.AT_DEPTH.code) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = insertionDepthText,
+                                    onValueChange = { insertionDepthText = it.filter { c -> c.isDigit() }.take(2) },
+                                    label = { Text("倒数深度 @D") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                    shape = SettingsInnerShape
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf("system", "user", "assistant").forEach { role ->
+                                        val selected = insertionRole == role
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { insertionRole = role },
+                                            label = { Text(role, style = MaterialTheme.typography.labelSmall) },
+                                            colors = echoFilterChipColors(),
+                                            border = echoFilterChipBorder(selected)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                        Text("状态演进补丁（Codex Progression · 按章节叠加）", style = MaterialTheme.typography.labelMedium)
+                        progressions.forEach { prog ->
+                            Surface(
+                                shape = SettingsInnerShape,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "第${prog.effectiveFromChapter}章起${prog.label.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(prog.deltaNote, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    IconButton(
+                                        onClick = { progressions = progressions.filterNot { it.id == prog.id } },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "删除补丁", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = newProgChapter,
+                                onValueChange = { newProgChapter = it.filter { c -> c.isDigit() }.take(3) },
+                                label = { Text("起始章") },
+                                singleLine = true,
+                                modifier = Modifier.width(74.dp),
+                                shape = SettingsInnerShape
+                            )
+                            OutlinedTextField(
+                                value = newProgLabel,
+                                onValueChange = { newProgLabel = it },
+                                label = { Text("阶段标签") },
+                                placeholder = { Text("如：封印解除") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = SettingsInnerShape
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = newProgDelta,
+                                onValueChange = { newProgDelta = it },
+                                label = { Text("演进状态描述") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = SettingsInnerShape
+                            )
+                            FilledTonalButton(
+                                enabled = newProgDelta.isNotBlank(),
+                                onClick = {
+                                    progressions = progressions + com.aiassistant.domain.model.CodexProgression(
+                                        effectiveFromChapter = (newProgChapter.toIntOrNull() ?: 1).coerceAtLeast(1),
+                                        label = newProgLabel.trim(),
+                                        deltaNote = newProgDelta.trim()
+                                    )
+                                    newProgLabel = ""
+                                    newProgDelta = ""
+                                }
+                            ) { Text("添加") }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     val prio = priorityText.toIntOrNull() ?: 10
-                    onConfirm(name, com.google.gson.Gson().toJson(keys.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()), content, isConstant, prio)
+                    val keysJson = com.google.gson.Gson().toJson(keys.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct())
+                    val secKeysJson = secondaryKeys.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                        .takeIf { it.isNotEmpty() }?.let { com.google.gson.Gson().toJson(it) }
+                    if (onConfirmFull != null) {
+                        val full = (entry ?: WorldBookEntry(
+                            bookId = bookId,
+                            name = name.trim(),
+                            keys = keysJson,
+                            content = content.trim()
+                        )).copy(
+                            name = name.trim(),
+                            keys = keysJson,
+                            content = content.trim(),
+                            isConstant = isConstant,
+                            priority = prio,
+                            secondaryKeys = secKeysJson.orEmpty(),
+                            selectiveLogic = selectiveLogic,
+                            useRegex = useRegex,
+                            caseSensitive = caseSensitive,
+                            matchWholeWords = matchWholeWords,
+                            probability = (probabilityText.toIntOrNull() ?: 100).coerceIn(0, 100),
+                            scanDepth = scanDepthText.toIntOrNull()?.coerceAtLeast(1),
+                            sticky = (stickyText.toIntOrNull() ?: 0).coerceAtLeast(0),
+                            cooldown = (cooldownText.toIntOrNull() ?: 0).coerceAtLeast(0),
+                            delay = (delayText.toIntOrNull() ?: 0).coerceAtLeast(0),
+                            excludeRecursion = excludeRecursion,
+                            preventRecursion = preventRecursion,
+                            delayUntilRecursion = delayUntilRecursion,
+                            insertionPosition = insertionPosition,
+                            insertionDepth = (insertionDepthText.toIntOrNull() ?: 4).coerceIn(0, 32),
+                            insertionRole = insertionRole,
+                            progressionsJson = com.aiassistant.utils.CodexProgressionHelper.encode(progressions),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        onConfirmFull(full)
+                    } else {
+                        onConfirm(name, keysJson, content, isConstant, prio)
+                    }
                 },
                 enabled = name.isNotBlank() && content.isNotBlank()
             ) {

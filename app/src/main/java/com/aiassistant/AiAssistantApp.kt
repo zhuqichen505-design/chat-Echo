@@ -95,7 +95,10 @@ class AiAssistantApp : Application() {
                 worldBookDao = database.worldBookDao(),
                 timelineNodeDao = database.timelineNodeDao(),
                 summaryChunkDao = database.summaryChunkDao(),
-                vectorEmbeddingDao = database.vectorEmbeddingDao()
+                vectorEmbeddingDao = database.vectorEmbeddingDao(),
+                storyChapterDao = database.storyChapterDao(),
+                foreshadowingDao = database.foreshadowingDao(),
+                regexRuleDao = database.regexRuleDao()
             )
             roleplayRepository = com.aiassistant.data.repository.RoleplayRepository(
                 characterProfileDao = database.characterProfileDao(),
@@ -106,7 +109,10 @@ class AiAssistantApp : Application() {
                 conversationDao = database.conversationDao(),
                 messageDao = database.messageDao(),
                 worldBookDao = database.worldBookDao(),
-                memoryDao = database.memoryDao()
+                memoryDao = database.memoryDao(),
+                storyChapterDao = database.storyChapterDao(),
+                foreshadowingDao = database.foreshadowingDao(),
+                timelineNodeDao = database.timelineNodeDao()
             )
             isDatabaseInitialized = true
         } catch (e: Exception) {

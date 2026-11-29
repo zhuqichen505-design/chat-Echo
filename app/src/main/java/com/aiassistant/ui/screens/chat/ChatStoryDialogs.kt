@@ -63,7 +63,9 @@ fun StoryUnifiedSettingsDialog(
     onOpenSharedSettings: () -> Unit,
     onOpenContext: () -> Unit,
     title: String,
-    initialSection: String = "writing"
+    initialSection: String = "writing",
+    studioState: com.aiassistant.ui.screens.chat.story.StoryStudioState = com.aiassistant.ui.screens.chat.story.StoryStudioState(),
+    studioActions: com.aiassistant.ui.screens.chat.story.StoryStudioActions = com.aiassistant.ui.screens.chat.story.StoryStudioActions()
 ) {
     com.aiassistant.ui.screens.chat.story.StoryUnifiedSettingsDialog(
         hazeState = hazeState,
@@ -98,7 +100,9 @@ fun StoryUnifiedSettingsDialog(
         onOpenSharedSettings = onOpenSharedSettings,
         onOpenContext = onOpenContext,
         title = title,
-        initialSection = initialSection
+        initialSection = initialSection,
+        studioState = studioState,
+        studioActions = studioActions
     )
 }
 

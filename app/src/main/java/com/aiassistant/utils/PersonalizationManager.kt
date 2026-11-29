@@ -190,7 +190,18 @@ data class PersonalizationSettings(
     val enableSettingContinuityAnchor: Boolean = true,
     val enablePlotChunkRecall: Boolean = true,
     val sensitiveCompressionMode: String = EchoSensitiveCompressionMode.ROLEPLAY_AUTO,
-    val useAuxiliaryModelForCompression: Boolean = false
+    val useAuxiliaryModelForCompression: Boolean = false,
+    // P1-1 无损结构化语气分段与普通对话语气工具（默认均关闭，零学习与迁移成本）
+    val structuredSoulEnabled: Boolean = false,
+    val soulIdentity: String = "",
+    val soulToneStyle: String = "",
+    val soulBoundaries: String = "",
+    val ordinaryChatToneToolsEnabled: Boolean = false,
+    // P1-4 & P2-4 宏引擎、双态正则与 AI 套话标黄配置
+    val macroEngineEnabled: Boolean = true,
+    val regexEngineEnabled: Boolean = true,
+    val aiClicheHighlightEnabled: Boolean = false,
+    val aiClicheBlacklist: String = ""
 )
 
 class PersonalizationManager(private val context: Context) {
@@ -333,7 +344,16 @@ class PersonalizationManager(private val context: Context) {
             sensitiveCompressionMode = EchoSensitiveCompressionMode.sanitize(
                 prefs.getString(KEY_SENSITIVE_COMPRESSION_MODE, EchoSensitiveCompressionMode.ROLEPLAY_AUTO)
             ),
-            useAuxiliaryModelForCompression = prefs.getBoolean(KEY_USE_AUXILIARY_FOR_COMPRESSION, false)
+            useAuxiliaryModelForCompression = prefs.getBoolean(KEY_USE_AUXILIARY_FOR_COMPRESSION, false),
+            structuredSoulEnabled = prefs.getBoolean(KEY_STRUCTURED_SOUL_ENABLED, false),
+            soulIdentity = prefs.getString(KEY_SOUL_IDENTITY, "").orEmpty(),
+            soulToneStyle = prefs.getString(KEY_SOUL_TONE_STYLE, "").orEmpty(),
+            soulBoundaries = prefs.getString(KEY_SOUL_BOUNDARIES, "").orEmpty(),
+            ordinaryChatToneToolsEnabled = prefs.getBoolean(KEY_ORDINARY_CHAT_TONE_TOOLS_ENABLED, false),
+            macroEngineEnabled = prefs.getBoolean(KEY_MACRO_ENGINE_ENABLED, true),
+            regexEngineEnabled = prefs.getBoolean(KEY_REGEX_ENGINE_ENABLED, true),
+            aiClicheHighlightEnabled = prefs.getBoolean(KEY_AI_CLICHE_HIGHLIGHT_ENABLED, false),
+            aiClicheBlacklist = prefs.getString(KEY_AI_CLICHE_BLACKLIST, "").orEmpty()
         )
     }
 
@@ -392,6 +412,15 @@ class PersonalizationManager(private val context: Context) {
             .putBoolean(KEY_ENABLE_PLOT_CHUNK_RECALL, settings.enablePlotChunkRecall)
             .putString(KEY_SENSITIVE_COMPRESSION_MODE, EchoSensitiveCompressionMode.sanitize(settings.sensitiveCompressionMode))
             .putBoolean(KEY_USE_AUXILIARY_FOR_COMPRESSION, settings.useAuxiliaryModelForCompression)
+            .putBoolean(KEY_STRUCTURED_SOUL_ENABLED, settings.structuredSoulEnabled)
+            .putString(KEY_SOUL_IDENTITY, settings.soulIdentity)
+            .putString(KEY_SOUL_TONE_STYLE, settings.soulToneStyle)
+            .putString(KEY_SOUL_BOUNDARIES, settings.soulBoundaries)
+            .putBoolean(KEY_ORDINARY_CHAT_TONE_TOOLS_ENABLED, settings.ordinaryChatToneToolsEnabled)
+            .putBoolean(KEY_MACRO_ENGINE_ENABLED, settings.macroEngineEnabled)
+            .putBoolean(KEY_REGEX_ENGINE_ENABLED, settings.regexEngineEnabled)
+            .putBoolean(KEY_AI_CLICHE_HIGHLIGHT_ENABLED, settings.aiClicheHighlightEnabled)
+            .putString(KEY_AI_CLICHE_BLACKLIST, settings.aiClicheBlacklist)
             .commit()
     }
 
@@ -399,20 +428,32 @@ class PersonalizationManager(private val context: Context) {
         val settings = getSettings()
         if (!settings.enabled) return null
 
-        val sections = listOfNotNull(
-            settings.aboutUser.trim().takeIf { it.isNotBlank() }?.let {
-                "用户自定义偏好：\n$it"
-            },
-            settings.responseStyle.trim().takeIf { it.isNotBlank() }?.let {
-                "回答风格偏好：\n$it"
-            },
-            settings.preferences.trim().takeIf { it.isNotBlank() }?.let {
-                "长期偏好和习惯：\n$it"
-            },
-            settings.avoid.trim().takeIf { it.isNotBlank() }?.let {
-                "尽量避免：\n$it"
+        val sections = mutableListOf<String>()
+        // 原始单框「关于我」与旧字段永远保留生效，开关结构化三段绝不丢失或令原有内容失效
+        settings.aboutUser.trim().takeIf { it.isNotBlank() }?.let {
+            sections += "用户自定义偏好：\n$it"
+        }
+        settings.responseStyle.trim().takeIf { it.isNotBlank() }?.let {
+            sections += "回答风格偏好：\n$it"
+        }
+        settings.preferences.trim().takeIf { it.isNotBlank() }?.let {
+            sections += "长期偏好和习惯：\n$it"
+        }
+        settings.avoid.trim().takeIf { it.isNotBlank() }?.let {
+            sections += "尽量避免：\n$it"
+        }
+
+        if (settings.structuredSoulEnabled) {
+            stripSoulScaffold(settings.soulIdentity).takeIf { it.isNotBlank() }?.let {
+                sections += "身份与背景：\n$it"
             }
-        )
+            stripSoulScaffold(settings.soulToneStyle).takeIf { it.isNotBlank() }?.let {
+                sections += "默认语气与风格：\n$it"
+            }
+            stripSoulScaffold(settings.soulBoundaries).takeIf { it.isNotBlank() }?.let {
+                sections += "明确禁止与边界：\n$it"
+            }
+        }
 
         if (sections.isEmpty()) return null
 
@@ -500,6 +541,47 @@ class PersonalizationManager(private val context: Context) {
         private const val KEY_ENABLE_PLOT_CHUNK_RECALL = "enable_plot_chunk_recall"
         private const val KEY_SENSITIVE_COMPRESSION_MODE = "sensitive_compression_mode"
         private const val KEY_USE_AUXILIARY_FOR_COMPRESSION = "use_auxiliary_for_compression"
+        private const val KEY_STRUCTURED_SOUL_ENABLED = "structured_soul_enabled"
+        private const val KEY_SOUL_IDENTITY = "soul_identity"
+        private const val KEY_SOUL_TONE_STYLE = "soul_tone_style"
+        private const val KEY_SOUL_BOUNDARIES = "soul_boundaries"
+        private const val KEY_ORDINARY_CHAT_TONE_TOOLS_ENABLED = "ordinary_chat_tone_tools_enabled"
+        private const val KEY_MACRO_ENGINE_ENABLED = "macro_engine_enabled"
+        private const val KEY_REGEX_ENGINE_ENABLED = "regex_engine_enabled"
+        private const val KEY_AI_CLICHE_HIGHLIGHT_ENABLED = "ai_cliche_highlight_enabled"
+        private const val KEY_AI_CLICHE_BLACKLIST = "ai_cliche_blacklist"
+
+        /**
+         * 脚手架自动剥离：移除 HTML 注释、纯说明型 Markdown 标题和 `>` 引用引导行，
+         * 防止模板占位说明白白浪费输入 Token。
+         */
+        fun stripSoulScaffold(raw: String?): String {
+            if (raw.isNullOrBlank()) return ""
+            val withoutComments = raw.replace(Regex("<!--[\\s\\S]*?-->"), "")
+            return withoutComments.lines()
+                .map { it.trimEnd() }
+                .filterNot { line ->
+                    val t = line.trim()
+                    t.startsWith("#") || t.startsWith(">")
+                }
+                .joinToString("\n")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+        }
+
+        val SOUL_TONE_PRESETS: List<Pair<String, String>> = listOf(
+            "去 AI 味直给" to "真诚直接，不寒暄、不捧场（跳过“好问题！”“非常理解”等客套）；结论先行，只在确有深度价值时展开；不确定时坦诚说明，不编造。",
+            "简明干练" to "保持精炼紧凑，优先使用短句和清晰要点；避免同义反复、冗长铺垫与强行总分总。",
+            "自然口语" to "像熟悉的朋友日常聊天一样自然松弛，少用书面腔和机械列表，适当留白，不说教。",
+            "温柔陪伴" to "温和耐心、有同理心但不浮夸煽情；先接住情绪再给温和务实的建议，语气温润克制。",
+            "严谨分析" to "客观中立、结构清晰、区分事实与推断；涉及权衡时给出利弊和边界条件，不轻易迎合。"
+        )
+
+        val SOUL_BOUNDARY_PRESETS: List<Pair<String, String>> = listOf(
+            "禁客套总分总" to "不要以“这是一个好问题/总的来说/综上所述”开头或结尾，不要强行用一二三总分总套话。",
+            "禁过度 emoji 与破折号" to "正文少用或不用 emoji、过度感叹号以及连续破折号。",
+            "禁说教敷衍" to "不要对用户进行道德说教或空泛鸡汤，遇到无法确认的事实直接说明未知。"
+        )
 
         const val DEFAULT_CONNECTION_TIMEOUT_SECONDS = 120
         const val MIN_CONNECTION_TIMEOUT_SECONDS = 30

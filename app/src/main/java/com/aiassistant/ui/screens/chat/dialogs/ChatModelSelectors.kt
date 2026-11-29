@@ -344,8 +344,8 @@ internal fun chatTuningProfile(
 
     val reason: String? = null
 
-    val isDeepSeek = cap.reasoningProviderType == "deepseek_fixed" || modelName.lowercase().contains("deepseek")
-    val tempMax = if (isDeepSeek) 2f else 1f
+    val isClaude = apiType.equals("anthropic", ignoreCase = true) || cap.reasoningProviderType == "anthropic" || modelName.lowercase().contains("claude")
+    val tempMax = if (isClaude) 1f else 2f
     val tempEnabled = !(enableThinking && (cap.reasoningProviderType == "openai" || cap.reasoningProviderType == "deepseek_fixed"))
 
     return ChatTuningProfile(

@@ -50,6 +50,9 @@ data class ApiConfig(
     val stopSequences: String? = null,
     val seed: Int? = null,
     val responseFormat: String? = null,
+    val minP: Float? = null,
+    val repetitionPenalty: Float? = null,
+    val extraBodyJson: String? = null,
     val isDefault: Boolean = false,
     val isEnabled: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
@@ -108,7 +111,22 @@ data class Conversation(
     val updatedAt: Long = System.currentTimeMillis(),
     /** Off by default; only new sends use the configured trigger. */
     @ColumnInfo(defaultValue = "0") val enableInputInjection: Boolean = false,
-    val inputInjectionTrigger: String? = null
+    val inputInjectionTrigger: String? = null,
+    /** P1-1: 会话级导演便签（默认空，注入 Zone 3 尾槽，不破坏前缀缓存） */
+    val directorNote: String? = null,
+    /** P1-1: 会话级已启用的快捷风格芯片 ID 列表（逗号分隔，默认空） */
+    val activeModeChips: String? = null,
+    /** P1-4: 会话级宏状态变量 JSON（{{getvar}}/{{setvar}}） */
+    val chatVarsJson: String? = null,
+    /** P1-2: 会话级高级采样覆盖参数（null 表示跟随 API 配置或模型默认） */
+    val topK: Int? = null,
+    val frequencyPenalty: Float? = null,
+    val presencePenalty: Float? = null,
+    val stopSequences: String? = null,
+    val seed: Int? = null,
+    val minP: Float? = null,
+    val repetitionPenalty: Float? = null,
+    val extraBodyJson: String? = null
 )
 
 // 消息
@@ -195,7 +213,8 @@ data class ApiUsageStat(
     @ColumnInfo(defaultValue = "'legacy'") val requestKind: String = "legacy",
     @ColumnInfo(defaultValue = "'legacy'") val tokenSource: String = "legacy",
     @ColumnInfo(defaultValue = "'legacy'") val completionStatus: String = "legacy",
-    @ColumnInfo(defaultValue = "0") val firstTokenTimeMs: Long = 0
+    @ColumnInfo(defaultValue = "0") val firstTokenTimeMs: Long = 0,
+    @ColumnInfo(defaultValue = "0") val cacheCreationTokens: Int = 0
 )
 
 // 模型使用统计汇总
@@ -206,6 +225,7 @@ data class ModelUsageSummary(
     val totalOutputTokens: Int,
     val totalThinkingTokens: Int,
     val totalCachedTokens: Int,
+    val totalCacheCreationTokens: Int = 0,
     val totalTokens: Int,
     val requestCount: Int,
     val successCount: Int,
@@ -488,6 +508,18 @@ data class ChatRequestOptions(
     val preparedDirectionContext: PreparedDirectionContext? = null,
     val directionPlanningCount: Int? = null,
     val replyDirection: String? = null,
+    /** P1-1: 本轮生效的导演便签与模式芯片 */
+    val directorNote: String? = null,
+    val activeModeChips: String? = null,
+    /** P1-2: 单次请求高级采样参数覆盖 */
+    val topK: Int? = null,
+    val frequencyPenalty: Float? = null,
+    val presencePenalty: Float? = null,
+    val stopSequences: String? = null,
+    val seed: Int? = null,
+    val minP: Float? = null,
+    val repetitionPenalty: Float? = null,
+    val extraBodyJson: String? = null,
     /** Original input for contextual retrieval when the model-facing user body is a trigger. */
     val retrievalQuery: String? = null,
     /** In-memory save ownership shared by normal completion and user pause. Never sent to the API. */
@@ -559,7 +591,9 @@ data class ChatCompletionRequest(
     val thinking: AnthropicThinking? = null,
     val prompt_cache_key: String? = null,
     val cache_control: AnthropicCacheControl? = null,
-    val session_id: String? = null
+    val session_id: String? = null,
+    val min_p: Float? = null,
+    val repetition_penalty: Float? = null
 )
 
 data class StreamOptions(
