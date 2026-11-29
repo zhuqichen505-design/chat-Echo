@@ -368,7 +368,12 @@ class RoleplayRepository(
         queryText: String? = null,
         includeWorldBook: Boolean = true,
         includeTimelineContext: Boolean = true,
-        includeSessionMemories: Boolean = true
+        includeSessionMemories: Boolean = true,
+        includeGlobalRoleplayPrompt: Boolean = true,
+        includeStyleDna: Boolean = true,
+        includeChapterSummaries: Boolean = true,
+        includeForeshadowings: Boolean = true,
+        includeCodexProgressions: Boolean = true
     ): String {
         val session = roleplaySessionDao.getSessionById(sessionId)
             ?: return userMessage ?: ""
@@ -376,13 +381,15 @@ class RoleplayRepository(
         val parts = mutableListOf<String>()
         parts.add(PROMPT_SOURCE_GUIDE)
 
-        // 1. 全局创作规范与教学指引 (全局提示词)
-        val teachingPrompt = if (!globalRoleplayPrompt.isNullOrBlank()) {
-            globalRoleplayPrompt.trim()
-        } else {
-            DEFAULT_FICTION_TEACHING_GUIDELINES
+        // 1. 全局创作规范与教学指引（仅在用户显式开启开关时注入，绝不强行拼接默认模板）
+        if (includeGlobalRoleplayPrompt) {
+            val teachingPrompt = if (!globalRoleplayPrompt.isNullOrBlank()) {
+                globalRoleplayPrompt.trim()
+            } else {
+                DEFAULT_FICTION_TEACHING_GUIDELINES
+            }
+            parts.add("【全局创作规范与教学指引】\n$teachingPrompt")
         }
-        parts.add("【全局创作规范与教学指引】\n$teachingPrompt")
 
         // 2. 本故事专属系统提示词 (会话级系统提示词)
         if (!globalSystemPrompt.isNullOrBlank()) {
@@ -390,17 +397,28 @@ class RoleplayRepository(
         }
 
         // 3. 角色卡 (支持多角色与故事编排，支持本故事专属定制覆盖 + P2-3 Codex 随章节/时间线演进补丁)
-        val chapters = runCatching { effectiveChapterDao()?.getChaptersList(session.conversationId).orEmpty() }.getOrDefault(emptyList())
+        val chapters = if (includeCodexProgressions || includeChapterSummaries) {
+            runCatching { effectiveChapterDao()?.getChaptersList(session.conversationId).orEmpty() }.getOrDefault(emptyList())
+        } else emptyList()
         val activeChapter = session.activeChapterId?.let { cid -> chapters.firstOrNull { it.id == cid } }
             ?: chapters.lastOrNull { it.status == ChapterStatus.WRITING.code }
             ?: chapters.lastOrNull()
-        val currentChapterIndex = activeChapter?.chapterIndex
-        val timelineNodeIds = runCatching {
-            effectiveTimelineDao()?.getTimelineNodes(session.conversationId)?.map { it.id }?.toSet().orEmpty()
-        }.getOrDefault(emptySet())
+        val currentChapterIndex = if (includeCodexProgressions) activeChapter?.chapterIndex else null
+        val timelineNodeIds = if (includeCodexProgressions) {
+            runCatching {
+                effectiveTimelineDao()?.getTimelineNodes(session.conversationId)?.map { it.id }?.toSet().orEmpty()
+            }.getOrDefault(emptySet())
+        } else emptySet()
 
         val effectiveChars = getEffectiveCharactersForSession(session)
-        val charPrompts = effectiveChars.map { buildCharacterCardPrompt(it, currentChapterIndex, timelineNodeIds) }
+        val charPrompts = effectiveChars.map {
+            buildCharacterCardPrompt(
+                character = it,
+                currentChapterIndex = currentChapterIndex,
+                timelineNodeIds = timelineNodeIds,
+                includeCodexProgressions = includeCodexProgressions
+            )
+        }
         if (charPrompts.isNotEmpty()) {
             parts.add("【登场角色设定 (${charPrompts.size}位)】\n\n" + charPrompts.joinToString("\n\n---\n\n"))
         }
@@ -412,43 +430,49 @@ class RoleplayRepository(
             parts.add(buildScenarioCardPrompt(effectiveScenario))
         }
 
-        // 3b. P2-4 作品风格 DNA 与文风/设定权重模式（置于静态前缀区，极度缓存友好）
-        val styleDna = StyleDnaProfile.fromJson(session.styleDnaJson)
-        val proseMode = ProsePriorityMode.fromCode(session.prosePriorityMode)
-        val styleBlock = com.aiassistant.utils.ProseStyleEngine.formatStyleDnaPromptBlock(
-            profile = styleDna,
-            mode = proseMode
-        )
-        if (!styleBlock.isNullOrBlank()) {
-            parts.add(styleBlock)
+        // 3b. P2-4 作品风格 DNA 与文风/设定权重模式（仅开启开关时注入，置于静态前缀区，极度缓存友好）
+        if (includeStyleDna) {
+            val styleDna = StyleDnaProfile.fromJson(session.styleDnaJson)
+            val proseMode = ProsePriorityMode.fromCode(session.prosePriorityMode)
+            val styleBlock = com.aiassistant.utils.ProseStyleEngine.formatStyleDnaPromptBlock(
+                profile = styleDna,
+                mode = proseMode
+            )
+            if (!styleBlock.isNullOrBlank()) {
+                parts.add(styleBlock)
+            }
         }
 
-        // 3c. P2-1 已完结前序章节摘要（仅在完结新章时增量追加，缓存友好）
-        val completedChapters = chapters.filter {
-            it.status == ChapterStatus.COMPLETED.code &&
-                it.id != activeChapter?.id &&
-                it.summary.isNotBlank()
-        }.sortedBy { it.chapterIndex }
-        if (completedChapters.isNotEmpty()) {
-            val chapterSummaryLines = completedChapters.map { ch ->
-                "- 第 ${ch.chapterIndex} 章《${ch.title}》：${ch.summary.trim()}"
+        // 3c. P2-1 已完结前序章节摘要（仅开启章节细纲与节拍注入开关时注入）
+        if (includeChapterSummaries) {
+            val completedChapters = chapters.filter {
+                it.status == ChapterStatus.COMPLETED.code &&
+                    it.id != activeChapter?.id &&
+                    it.summary.isNotBlank()
+            }.sortedBy { it.chapterIndex }
+            if (completedChapters.isNotEmpty()) {
+                val chapterSummaryLines = completedChapters.map { ch ->
+                    "- 第 ${ch.chapterIndex} 章《${ch.title}》：${ch.summary.trim()}"
+                }
+                parts.add("【前序已完结章节摘要】\n" + chapterSummaryLines.joinToString("\n"))
             }
-            parts.add("【前序已完结章节摘要】\n" + chapterSummaryLines.joinToString("\n"))
         }
 
-        // 3d. P2-1 伏笔账本（仅注入未回收 / 已推进的伏笔，防止长篇遗忘）
-        val openForeshadowings = runCatching {
-            effectiveForeshadowingDao()?.getItemsList(session.conversationId).orEmpty()
-                .filter { it.status != ForeshadowingStatus.RESOLVED.code }
-                .take(12)
-        }.getOrDefault(emptyList())
-        if (openForeshadowings.isNotEmpty()) {
-            val fsLines = openForeshadowings.map { f ->
-                val stateLabel = ForeshadowingStatus.fromCode(f.status).displayName
-                val planted = f.plantedAtLabel.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
-                "- ($stateLabel) $planted${f.title}：${f.description.trim()}"
+        // 3d. P2-1 伏笔账本（仅开启伏笔账本注入开关时注入）
+        if (includeForeshadowings) {
+            val openForeshadowings = runCatching {
+                effectiveForeshadowingDao()?.getItemsList(session.conversationId).orEmpty()
+                    .filter { it.status != ForeshadowingStatus.RESOLVED.code }
+                    .take(12)
+            }.getOrDefault(emptyList())
+            if (openForeshadowings.isNotEmpty()) {
+                val fsLines = openForeshadowings.map { f ->
+                    val stateLabel = ForeshadowingStatus.fromCode(f.status).displayName
+                    val planted = f.plantedAtLabel.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
+                    "- ($stateLabel) $planted${f.title}：${f.description.trim()}"
+                }
+                parts.add("【待回收伏笔账本】\n以下线索已埋设但尚未彻底回收，请在剧情自然契机呼应推进，切勿与既埋伏笔矛盾：\n" + fsLines.joinToString("\n"))
             }
-            parts.add("【待回收伏笔账本】\n以下线索已埋设但尚未彻底回收，请在剧情自然契机呼应推进，切勿与既埋伏笔矛盾：\n" + fsLines.joinToString("\n"))
         }
 
         // 4. 世界书设定 (如果启用了世界书，根据用户输入和当前剧情动态匹配词条)
@@ -587,7 +611,8 @@ class RoleplayRepository(
     private fun buildCharacterCardPrompt(
         character: CharacterProfile,
         currentChapterIndex: Int? = null,
-        timelineNodeIds: Set<Long> = emptySet()
+        timelineNodeIds: Set<Long> = emptySet(),
+        includeCodexProgressions: Boolean = true
     ): String {
         val parts = mutableListOf<String>()
         parts.add("【角色设定】")
@@ -604,9 +629,11 @@ class RoleplayRepository(
         if (character.behaviorRules.isNotBlank()) parts.add("行为约束：${character.behaviorRules}")
         if (character.greeting.isNotBlank()) parts.add("初始问候：${character.greeting}")
         if (character.exampleDialogue.isNotBlank()) parts.add("示例对话：${character.exampleDialogue}")
-        val progressions = com.aiassistant.utils.CodexProgressionHelper.parse(character.progressionsJson)
-        com.aiassistant.utils.CodexProgressionHelper.formatPromptPatch(progressions, currentChapterIndex, timelineNodeIds)?.let {
-            parts.add(it)
+        if (includeCodexProgressions) {
+            val progressions = com.aiassistant.utils.CodexProgressionHelper.parse(character.progressionsJson)
+            com.aiassistant.utils.CodexProgressionHelper.formatPromptPatch(progressions, currentChapterIndex, timelineNodeIds)?.let {
+                parts.add(it)
+            }
         }
 
         return parts.joinToString("\n")

@@ -671,6 +671,9 @@ fun AppearanceTab(
                 HomeLayoutSwitch("显示思考气泡", "控制普通对话与创作消息中的思考状态与展开内容，不影响模型思考和请求参数。", settings.showThinkingBubbles) { enabled ->
                     saveVisualPreference(if (enabled) "思考气泡已显示" else "思考气泡已隐藏") { it.copy(showThinkingBubbles = enabled) }
                 }
+                HomeLayoutSwitch("显示创作快捷状态条（HUD）", "创作对话输入框上方显示章节、导演便签与伏笔快捷胶囊；默认关闭以保持阅读界面纯净。", settings.showStoryStudioHud) { enabled ->
+                    saveVisualPreference(if (enabled) "创作快捷状态条已开启" else "创作快捷状态条已隐藏") { it.copy(showStoryStudioHud = enabled) }
+                }
             }
         }
 

@@ -463,6 +463,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     inputInjectionTrigger = conv.inputInjectionTrigger.orEmpty(),
                     enableExternalMemory = conv.enableExternalMemory ?: rpSessionForInit?.enableExternalMemory ?: false,
                     enableWorldBook = conv.enableWorldBook ?: rpSessionForInit?.enableWorldBook ?: false,
+                    enablePersonalization = conv.enablePersonalization,
                     enableReplyDirections = conv.enableReplyDirections,
                     replyDirectionCount = conv.replyDirectionCount.coerceIn(2, 4),
                     activeWorldBookIds = conv.activeWorldBookIds ?: rpSessionForInit?.activeWorldBookIds,
@@ -685,10 +686,21 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                             inputInjectionTrigger = current.inputInjectionTrigger,
                             enableExternalMemory = current.enableExternalMemory,
                             enableWorldBook = current.enableWorldBook,
+                            enablePersonalization = current.enablePersonalization,
                             enableReplyDirections = current.enableReplyDirections,
                             replyDirectionCount = current.replyDirectionCount,
                             activeWorldBookIds = current.activeWorldBookIds,
-                            contextWindowTokens = current.contextWindowTokens
+                            contextWindowTokens = current.contextWindowTokens,
+                            directorNote = current.directorNote,
+                            activeModeChips = current.activeModeChips,
+                            topK = current.topK,
+                            frequencyPenalty = current.frequencyPenalty,
+                            presencePenalty = current.presencePenalty,
+                            stopSequences = current.stopSequences,
+                            seed = current.seed,
+                            minP = current.minP,
+                            repetitionPenalty = current.repetitionPenalty,
+                            extraBodyJson = current.extraBodyJson
                         )
                     }
                 }
@@ -724,10 +736,21 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                             inputInjectionTrigger = current.inputInjectionTrigger,
                             enableExternalMemory = current.enableExternalMemory,
                             enableWorldBook = current.enableWorldBook,
+                            enablePersonalization = current.enablePersonalization,
                             enableReplyDirections = current.enableReplyDirections,
                             replyDirectionCount = current.replyDirectionCount,
                             activeWorldBookIds = current.activeWorldBookIds,
-                            contextWindowTokens = current.contextWindowTokens
+                            contextWindowTokens = current.contextWindowTokens,
+                            directorNote = current.directorNote,
+                            activeModeChips = current.activeModeChips,
+                            topK = current.topK,
+                            frequencyPenalty = current.frequencyPenalty,
+                            presencePenalty = current.presencePenalty,
+                            stopSequences = current.stopSequences,
+                            seed = current.seed,
+                            minP = current.minP,
+                            repetitionPenalty = current.repetitionPenalty,
+                            extraBodyJson = current.extraBodyJson
                         )
                     }
                 }
@@ -1181,6 +1204,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 inputInjectionTrigger = settings?.inputInjectionTrigger ?: conv.inputInjectionTrigger,
                 enableExternalMemory = settings?.enableExternalMemory ?: conv.enableExternalMemory ?: false,
                 enableWorldBook = settings?.enableWorldBook ?: conv.enableWorldBook ?: false,
+                enablePersonalization = settings?.enablePersonalization ?: conv.enablePersonalization,
                 enableReplyDirections = settings?.enableReplyDirections ?: conv.enableReplyDirections,
                 replyDirectionCount = (settings?.replyDirectionCount ?: conv.replyDirectionCount).coerceIn(2, 4),
                 activeWorldBookIds = if (settings != null) settings.activeWorldBookIds else conv.activeWorldBookIds,
@@ -1208,6 +1232,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     enableTimeline = updated.enableTimeline,
                     enableInputInjection = updated.enableInputInjection, inputInjectionTrigger = updated.inputInjectionTrigger,
                     enableExternalMemory = updated.enableExternalMemory, enableWorldBook = updated.enableWorldBook,
+                    enablePersonalization = updated.enablePersonalization,
                     enableReplyDirections = updated.enableReplyDirections, replyDirectionCount = updated.replyDirectionCount,
                     activeWorldBookIds = updated.activeWorldBookIds, contextWindowTokens = updated.contextWindowTokens,
                     directorNote = updated.directorNote, activeModeChips = updated.activeModeChips,
@@ -1518,16 +1543,21 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 val roleplayRepo = AiAssistantApp.instance.roleplayRepository
                 val currentRoleplaySession = _uiState.value.roleplaySession
                 val effectiveSystemPrompt = if (currentRoleplaySession != null) {
-                    val globalRpPrompt = AiAssistantApp.instance.personalizationManager.getSettings().globalRoleplayPrompt
+                    val pSettings = AiAssistantApp.instance.personalizationManager.getSettings()
                     roleplayRepo.assembleRoleplayContext(
                         sessionId = currentRoleplaySession.id,
                         globalSystemPrompt = currentSystemPrompt,
                         userMessage = null, // 设定与上下文纯净解耦，用户消息由 user 角色独立发送
-                        globalRoleplayPrompt = globalRpPrompt,
+                        globalRoleplayPrompt = pSettings.globalRoleplayPrompt,
                         queryText = content,
                         includeWorldBook = false, // 世界书统一由实际请求链按本轮开关、范围和预算注入一次
                         includeTimelineContext = false, // 时间线及当前参照由实际请求链统一注入
-                        includeSessionMemories = false // 会话专属记忆统一由 AiRepository 按缓存稳定区注入，杜绝重复
+                        includeSessionMemories = false, // 会话专属记忆统一由 AiRepository 按缓存稳定区注入，杜绝重复
+                        includeGlobalRoleplayPrompt = pSettings.globalRoleplayPromptEnabled,
+                        includeStyleDna = pSettings.enableStyleDnaInjection,
+                        includeChapterSummaries = pSettings.enableChapterBeatInjection,
+                        includeForeshadowings = pSettings.enableForeshadowingInjection,
+                        includeCodexProgressions = pSettings.enableCodexProgressionInjection
                     )
                 } else {
                     currentSystemPrompt
@@ -1545,6 +1575,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     enableTimeline = settings?.enableTimeline ?: conversation?.enableTimeline ?: true,
                     enableExternalMemory = settings?.enableExternalMemory ?: conversation?.enableExternalMemory ?: false,
                     enableWorldBook = settings?.enableWorldBook ?: currentRoleplaySession?.enableWorldBook ?: conversation?.enableWorldBook ?: false,
+                    enablePersonalization = settings?.enablePersonalization ?: conversation?.enablePersonalization ?: false,
                     activeWorldBookIds = if (settings != null) settings.activeWorldBookIds
                         else if (currentRoleplaySession != null) currentRoleplaySession.activeWorldBookIds else conversation?.activeWorldBookIds,
                     overrideSystemPrompt = true,
@@ -4066,6 +4097,7 @@ data class TempChatSettings(
     val inputInjectionTrigger: String = "",
     val enableExternalMemory: Boolean = false,
     val enableWorldBook: Boolean = false,
+    val enablePersonalization: Boolean = false,
     val enableReplyDirections: Boolean = false,
     val replyDirectionCount: Int = 2,
     val activeWorldBookIds: String? = null,

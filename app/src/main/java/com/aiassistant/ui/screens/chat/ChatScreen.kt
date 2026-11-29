@@ -908,7 +908,7 @@ fun ChatScreen(
                 },
                 input = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (uiState.isRoleplay && !isBarsHidden) {
+                    if (uiState.isRoleplay && appearanceSettings.showStoryStudioHud && !isBarsHidden) {
                         val totalWords = remember(displayMessages) {
                             displayMessages.filter { it.message.role == "assistant" }.sumOf { it.message.content.length }
                         }

@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.room.Room
 import com.aiassistant.data.local.AppDatabase
 import com.aiassistant.data.local.migrations.AppDatabaseMigrations
+import com.aiassistant.data.repository.AiRepository
+import com.aiassistant.data.repository.RoleplayRepository
 import com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper
 import com.aiassistant.data.repository.helpers.PromptCacheHelper
 import com.aiassistant.domain.model.*
 import com.aiassistant.utils.*
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -489,34 +492,272 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun roomV39DatabaseSupportsNewWorkbenchTables() {
+    fun roomV40DatabaseSupportsNewWorkbenchTablesAndPersonalizationToggle() {
         val ctx: Context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_38_39)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40)
             .allowMainThreadQueries()
             .build()
         try {
             assertNotNull(db.storyChapterDao())
             assertNotNull(db.foreshadowingDao())
             assertNotNull(db.regexRuleDao())
+            assertEquals(40, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV298() {
+    fun allDetailOptimizationTogglesDefaultOffWithNoForcedEnablement() {
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        val freshSettings = PersonalizationManager(ctx).getSettings()
+        val defaultData = PersonalizationSettings()
+        for (s in listOf(freshSettings, defaultData)) {
+            assertFalse(s.globalSystemPromptEnabled)
+            assertFalse(s.globalRoleplayPromptEnabled)
+            assertFalse(s.defaultAssistantBasePromptEnabled)
+            assertFalse(s.structuredSoulEnabled)
+            assertFalse(s.ordinaryChatToneToolsEnabled)
+            assertFalse(s.macroEngineEnabled)
+            assertFalse(s.regexEngineEnabled)
+            assertFalse(s.enableSettingContinuityAnchor)
+            assertFalse(s.enablePlotChunkRecall)
+            assertFalse(s.aiClicheHighlightEnabled)
+            assertFalse(s.showStoryStudioHud)
+            assertFalse(s.enableChapterBeatInjection)
+            assertFalse(s.enableForeshadowingInjection)
+            assertFalse(s.enableCodexProgressionInjection)
+            assertFalse(s.enableStyleDnaInjection)
+            assertFalse(s.embeddingEnabled)
+            assertFalse(s.autoCompressionTierEnabled)
+            assertFalse(s.auxiliaryMemoryEnabled)
+            assertFalse(s.useAuxiliaryModelForCompression)
+        }
+        val conv = Conversation(title = "普通对话", apiConfigId = 1L, modelName = "m")
+        assertFalse("新建对话 enablePersonalization 必须默认关闭", conv.enablePersonalization)
+        assertFalse("TempChatSettings enablePersonalization 必须默认关闭", com.aiassistant.ui.screens.chat.TempChatSettings().enablePersonalization)
+    }
+
+    @Test
+    fun aboutMePerConversationSwitchAndGlobalPromptSwitchesStrictlyGateInjection() {
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        val mgr = PersonalizationManager(ctx)
+        try {
+            mgr.saveSettings(
+                PersonalizationSettings(
+                    globalSystemPrompt = "全局兜底规则XYZ",
+                    globalSystemPromptEnabled = false,
+                    defaultAssistantBasePromptEnabled = false,
+                    enabled = true,
+                    aboutUser = "我是合成测试工程师，偏好简洁输出"
+                )
+            )
+            val unsafeClass = Class.forName("sun.misc.Unsafe")
+            val unsafe = unsafeClass.getDeclaredField("theUnsafe").let { it.isAccessible = true; it.get(null) }
+            val cryptoManager = unsafeClass.getMethod("allocateInstance", Class::class.java)
+                .invoke(unsafe, CryptoManager::class.java) as CryptoManager
+            val repo = AiRepository(
+                folderDao = db.folderDao(),
+                apiConfigDao = db.apiConfigDao(),
+                conversationDao = db.conversationDao(),
+                messageDao = db.messageDao(),
+                usageStatDao = db.usageStatDao(),
+                environmentVariableDao = db.environmentVariableDao(),
+                promptTemplateDao = db.promptTemplateDao(),
+                memoryDao = db.memoryDao(),
+                conversationBranchDao = db.conversationBranchDao(),
+                selectedModelDao = db.selectedModelDao(),
+                worldBookDao = db.worldBookDao(),
+                timelineNodeDao = db.timelineNodeDao(),
+                cryptoManager = cryptoManager,
+                personalizationManager = mgr,
+                tavilySearchManager = TavilySearchManager(ctx, cryptoManager),
+                summaryChunkDao = db.summaryChunkDao(),
+                vectorEmbeddingDao = db.vectorEmbeddingDao(),
+                storyChapterDao = db.storyChapterDao(),
+                foreshadowingDao = db.foreshadowingDao(),
+                regexRuleDao = db.regexRuleDao()
+            )
+            val convOff = Conversation(id = 1L, title = "默认关闭", apiConfigId = 1L, modelName = "m", enablePersonalization = false)
+
+            // 1. 全局提示词关闭时，resolveSystemPromptWithPriority 不兜底注入
+            assertNull(repo.resolveSystemPromptWithPriority(convOff, ChatRequestOptions()).first)
+
+            // 2. 开启全局提示词开关后才兜底注入
+            mgr.saveSettings(mgr.getSettings().copy(globalSystemPromptEnabled = true))
+            assertEquals("全局兜底规则XYZ", repo.resolveSystemPromptWithPriority(convOff, ChatRequestOptions()).first)
+
+            // 3. 单会话开关默认关闭：不注入关于我；内置基础提示词默认关闭：也不附加内置套话
+            val sysAllOff = repo.buildEffectiveSystemPrompt(
+                customPrompt = null,
+                olderSummary = null,
+                memoryBlock = null,
+                options = ChatRequestOptions(enablePersonalization = false),
+                isConversationSpecific = false,
+                isRoleplay = false
+            )
+            assertNull("单会话关于我与内置规范均关闭且无自定义提示词时，系统提示词应为 null", sysAllOff)
+
+            // 4. 打开单会话开关且全局总开关开启：普通对话注入「关于我」，角色扮演仍隔离
+            val sysConvOn = repo.buildEffectiveSystemPrompt(
+                customPrompt = null,
+                olderSummary = null,
+                memoryBlock = null,
+                options = ChatRequestOptions(enablePersonalization = true),
+                isConversationSpecific = false,
+                isRoleplay = false
+            ).orEmpty()
+            assertTrue(sysConvOn.contains("我是合成测试工程师"))
+            assertFalse("内置基础规范关闭时不得拼接", sysConvOn.contains("你是一个可靠、清晰的 AI 助手"))
+
+            val sysRoleplayIsolated = repo.buildEffectiveSystemPrompt(
+                customPrompt = "角色底设",
+                olderSummary = null,
+                memoryBlock = null,
+                options = ChatRequestOptions(enablePersonalization = true),
+                isConversationSpecific = true,
+                isRoleplay = true
+            ).orEmpty()
+            assertFalse("角色扮演模式始终隔离关于我", sysRoleplayIsolated.contains("我是合成测试工程师"))
+
+            // 5. 关闭全局总开关：即使单会话开启也不注入，但已填内容完整保留
+            mgr.saveSettings(mgr.getSettings().copy(enabled = false))
+            val sysGlobalOff = repo.buildEffectiveSystemPrompt(
+                customPrompt = null,
+                olderSummary = null,
+                memoryBlock = null,
+                options = ChatRequestOptions(enablePersonalization = true),
+                isConversationSpecific = false,
+                isRoleplay = false
+            )
+            assertNull(sysGlobalOff)
+            assertEquals("我是合成测试工程师，偏好简洁输出", mgr.getSettings().aboutUser)
+
+            // 6. 开启内置基础助手规范开关后才附加内置提示词
+            mgr.saveSettings(mgr.getSettings().copy(defaultAssistantBasePromptEnabled = true))
+            val sysBaseOn = repo.buildEffectiveSystemPrompt(
+                customPrompt = null,
+                olderSummary = null,
+                memoryBlock = null,
+                options = ChatRequestOptions(enablePersonalization = false),
+                isConversationSpecific = false,
+                isRoleplay = false
+            ).orEmpty()
+            assertTrue(sysBaseOn.contains("你是一个可靠、清晰的 AI 助手"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun roleplayWorkbenchEnhancementSwitchesGateAllOptionalInjections() = runBlocking {
+        val ctx: Context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val convId = db.conversationDao().insertConversation(
+                Conversation(title = "开关测试故事", apiConfigId = 1L, modelName = "m", tags = "story")
+            )
+            val charId = db.characterProfileDao().insertCharacter(
+                CharacterProfile(
+                    name = "林墨",
+                    identity = "钟表匠",
+                    progressionsJson = CodexProgressionHelper.encode(
+                        listOf(CodexProgression(effectiveFromChapter = 1, label = "初章", deltaNote = "CODEX_SECRET_DELTA"))
+                    )
+                )
+            )
+            val ch1Id = db.storyChapterDao().insertChapter(
+                StoryChapter(conversationId = convId, chapterIndex = 1, title = "雾港", summary = "COMPLETED_CH1_SUMMARY", status = ChapterStatus.COMPLETED.code)
+            )
+            val ch2Id = db.storyChapterDao().insertChapter(
+                StoryChapter(conversationId = convId, chapterIndex = 2, title = "暗巷", outline = "ACTIVE_CH2_OUTLINE", status = ChapterStatus.WRITING.code)
+            )
+            db.foreshadowingDao().insertItem(
+                ForeshadowingItem(conversationId = convId, chapterId = ch1Id, title = "铜钥匙", description = "FORESHADOW_KEY_DESC", status = ForeshadowingStatus.OPEN.code)
+            )
+            val styleJson = StyleDnaProfile(title = "STYLE_DNA_MARKER", sentenceRhythm = "短句冷冽").toJson()
+            val sessionId = db.roleplaySessionDao().insertSession(
+                RoleplaySession(
+                    conversationId = convId,
+                    characterId = charId,
+                    activeChapterId = ch2Id,
+                    styleDnaJson = styleJson,
+                    prosePriorityMode = ProsePriorityMode.STYLE_FIRST.code
+                )
+            )
+            val rpRepo = RoleplayRepository(
+                characterProfileDao = db.characterProfileDao(),
+                roleplayScenarioDao = db.roleplayScenarioDao(),
+                roleplaySessionDao = db.roleplaySessionDao(),
+                roleplayMemoryDao = db.roleplayMemoryDao(),
+                characterTagDao = db.characterTagDao(),
+                conversationDao = db.conversationDao(),
+                messageDao = db.messageDao(),
+                worldBookDao = db.worldBookDao(),
+                memoryDao = db.memoryDao(),
+                storyChapterDao = db.storyChapterDao(),
+                foreshadowingDao = db.foreshadowingDao(),
+                timelineNodeDao = db.timelineNodeDao()
+            )
+
+            val allOff = rpRepo.assembleRoleplayContext(
+                sessionId = sessionId,
+                globalSystemPrompt = "故事专属规则",
+                userMessage = null,
+                globalRoleplayPrompt = "CUSTOM_RP_GUIDE",
+                includeHistory = false,
+                includeGlobalRoleplayPrompt = false,
+                includeStyleDna = false,
+                includeChapterSummaries = false,
+                includeForeshadowings = false,
+                includeCodexProgressions = false
+            )
+            assertTrue(allOff.contains("故事专属规则"))
+            assertTrue(allOff.contains("林墨"))
+            assertFalse("关闭全局教学指引后不得注入自定义指引", allOff.contains("CUSTOM_RP_GUIDE"))
+            assertFalse("关闭全局教学指引后不得强行回退默认规范", allOff.contains("全局创作规范与教学指引"))
+            assertFalse("关闭文风 DNA 后不得注入", allOff.contains("STYLE_DNA_MARKER"))
+            assertFalse("关闭章节摘要后不得注入", allOff.contains("COMPLETED_CH1_SUMMARY"))
+            assertFalse("关闭伏笔账本后不得注入", allOff.contains("FORESHADOW_KEY_DESC"))
+            assertFalse("关闭 Codex 演进后不得注入", allOff.contains("CODEX_SECRET_DELTA"))
+
+            val allOn = rpRepo.assembleRoleplayContext(
+                sessionId = sessionId,
+                globalSystemPrompt = "故事专属规则",
+                userMessage = null,
+                globalRoleplayPrompt = "CUSTOM_RP_GUIDE",
+                includeHistory = false,
+                includeGlobalRoleplayPrompt = true,
+                includeStyleDna = true,
+                includeChapterSummaries = true,
+                includeForeshadowings = true,
+                includeCodexProgressions = true
+            )
+            assertTrue(allOn.contains("CUSTOM_RP_GUIDE"))
+            assertTrue(allOn.contains("STYLE_DNA_MARKER"))
+            assertTrue(allOn.contains("COMPLETED_CH1_SUMMARY"))
+            assertTrue(allOn.contains("FORESHADOW_KEY_DESC"))
+            assertTrue(allOn.contains("CODEX_SECRET_DELTA"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV299() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
-        assertTrue(updates.size >= 8)
-        assertTrue(updates.any { it.contains("前缀缓存") && it.contains("同前缀") })
-        assertTrue(updates.any { it.contains("三段式人格") && it.contains("高级采样参数") })
-        assertTrue(updates.any { it.contains("世界书引擎") && it.contains("命中透视") })
-        assertTrue(updates.any { it.contains("原地 Diff 改写") })
-        assertTrue(updates.any { it.contains("EPUB 3") && it.contains("伏笔台账") })
-        assertTrue(updates.any { it.contains("创作对话 UI") && it.contains("5 分区") })
+        assertTrue(updates.size >= 6)
+        assertTrue(updates.any { it.contains("关于我") && it.contains("单会话开关") && it.contains("默认关闭") })
+        assertTrue(updates.any { it.contains("全局提示词") && it.contains("默认关闭") })
+        assertTrue(updates.any { it.contains("创作工作台细节优化") && it.contains("HUD") })
+        assertTrue(updates.any { it.contains("宏变量替换") && it.contains("默认关闭") })
+        assertTrue(updates.any { it.contains("v40") && it.contains("enablePersonalization") })
 
-        assertTrue(highlights.size >= 10)
+        assertTrue(highlights.size >= 11)
+        assertTrue(highlights.any { it.contains("全量可控开关体系") && it.contains("默认关闭") })
         assertTrue(highlights.any { it.contains("原地 Diff 改写") })
         assertTrue(highlights.any { it.contains("EPUB 3") })
         assertTrue(highlights.any { it.contains("前缀缓存") })

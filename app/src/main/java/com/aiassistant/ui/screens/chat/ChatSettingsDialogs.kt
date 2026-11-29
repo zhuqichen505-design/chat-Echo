@@ -215,6 +215,7 @@ fun ChatSettingsDialog(
     var enableTimeline by remember { mutableStateOf(tempSettings.enableTimeline) }
     var enableExternalMemory by remember { mutableStateOf(tempSettings.enableExternalMemory) }
     var enableWorldBook by remember { mutableStateOf(tempSettings.enableWorldBook) }
+    var enablePersonalization by remember { mutableStateOf(tempSettings.enablePersonalization) }
     var activeWorldBookIds by remember { mutableStateOf(tempSettings.activeWorldBookIds) }
     var enableReplyDirections by remember { mutableStateOf(tempSettings.enableReplyDirections) }
     var replyDirectionCount by remember { mutableIntStateOf(tempSettings.replyDirectionCount.coerceIn(2, 4)) }
@@ -236,8 +237,12 @@ fun ChatSettingsDialog(
     var seedText by remember { mutableStateOf(tempSettings.seed?.toString().orEmpty()) }
     var extraBodyJsonText by remember { mutableStateOf(tempSettings.extraBodyJson.orEmpty()) }
     var advancedSamplingExpanded by rememberSaveable { mutableStateOf(false) }
-    val ordinaryToneToolsEnabled = remember {
-        AiAssistantApp.instance.personalizationManager.getSettings().ordinaryChatToneToolsEnabled
+    val personalizationSnapshot = remember {
+        AiAssistantApp.instance.personalizationManager.getSettings()
+    }
+    val ordinaryToneToolsEnabled = personalizationSnapshot.ordinaryChatToneToolsEnabled
+    val hasConfiguredPersonalizationPrompt = remember(personalizationSnapshot) {
+        AiAssistantApp.instance.personalizationManager.buildPrompt() != null
     }
     var promptTextFieldValue by rememberSaveable(conversationId, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(
@@ -294,6 +299,7 @@ fun ChatSettingsDialog(
             enableTimeline = enableTimeline,
             enableExternalMemory = enableExternalMemory,
             enableWorldBook = enableWorldBook,
+            enablePersonalization = enablePersonalization,
             enableReplyDirections = enableReplyDirections,
             replyDirectionCount = replyDirectionCount,
             enableInputInjection = enableInputInjection,
@@ -323,6 +329,7 @@ fun ChatSettingsDialog(
         enableTimeline = merged.enableTimeline
         enableExternalMemory = merged.enableExternalMemory
         enableWorldBook = merged.enableWorldBook
+        enablePersonalization = merged.enablePersonalization
         activeWorldBookIds = merged.activeWorldBookIds
         enableReplyDirections = merged.enableReplyDirections
         replyDirectionCount = merged.replyDirectionCount.coerceIn(2, 4)
@@ -353,6 +360,7 @@ fun ChatSettingsDialog(
         enableTimeline = enableTimeline,
         enableExternalMemory = enableExternalMemory,
         enableWorldBook = enableWorldBook,
+        enablePersonalization = enablePersonalization,
         enableReplyDirections = enableReplyDirections,
         replyDirectionCount = replyDirectionCount,
         enableInputInjection = enableInputInjection,
@@ -1024,6 +1032,57 @@ fun ChatSettingsDialog(
                             onChooseTemplate = { showTemplates = true },
                             onSaveTemplate = { showSaveDialog = true }
                         )
+                    }
+
+                    if (!isRoleplay) {
+                        item {
+                            EchoGlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = EchoTokens.Radius.shapeMd,
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "“关于我”与自定义偏好",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = dialogContentColor
+                                        )
+                                        Text(
+                                            text = when {
+                                                !personalizationSnapshot.enabled ->
+                                                    "本会话开关默认关闭；当前已在「设置 → 提示词与记忆」中关闭全局总开关，开启全局总开关后此处才会注入。"
+                                                !hasConfiguredPersonalizationPrompt ->
+                                                    "开启后将注入全局设置中的「关于我」与自定义偏好作为通用背景引导；默认关闭，当前全局偏好尚未填写内容。"
+                                                else ->
+                                                    "开启后将设置中的「关于我」与自定义偏好注入本对话作为通用背景引导；默认关闭，避免跨场景串味。"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = dialogSecondaryColor
+                                        )
+                                    }
+                                    com.aiassistant.ui.components.EchoSwitch(
+                                        checked = enablePersonalization,
+                                        onCheckedChange = {
+                                            enablePersonalization = it
+                                            notifyTempSettingsChange()
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     item {

@@ -124,7 +124,11 @@ fun PromptsMemoryTab(
 
     var settings by remember { mutableStateOf(manager.getSettings()) }
     var globalPrompt by remember(settings) { mutableStateOf(settings.globalSystemPrompt) }
+    var globalSystemPromptEnabled by remember(settings) { mutableStateOf(settings.globalSystemPromptEnabled) }
     var globalRoleplayPrompt by remember(settings) { mutableStateOf(settings.globalRoleplayPrompt) }
+    var globalRoleplayPromptEnabled by remember(settings) { mutableStateOf(settings.globalRoleplayPromptEnabled) }
+    var defaultAssistantBasePromptEnabled by remember(settings) { mutableStateOf(settings.defaultAssistantBasePromptEnabled) }
+    var personalizationEnabled by remember(settings) { mutableStateOf(settings.enabled) }
     var instruction by remember(settings) {
         mutableStateOf(
             listOf(
@@ -145,6 +149,11 @@ fun PromptsMemoryTab(
     var ordinaryChatToneToolsEnabled by remember(settings) { mutableStateOf(settings.ordinaryChatToneToolsEnabled) }
     var macroEngineEnabled by remember(settings) { mutableStateOf(settings.macroEngineEnabled) }
     var regexEngineEnabled by remember(settings) { mutableStateOf(settings.regexEngineEnabled) }
+    var showStoryStudioHud by remember(settings) { mutableStateOf(settings.showStoryStudioHud) }
+    var enableChapterBeatInjection by remember(settings) { mutableStateOf(settings.enableChapterBeatInjection) }
+    var enableForeshadowingInjection by remember(settings) { mutableStateOf(settings.enableForeshadowingInjection) }
+    var enableCodexProgressionInjection by remember(settings) { mutableStateOf(settings.enableCodexProgressionInjection) }
+    var enableStyleDnaInjection by remember(settings) { mutableStateOf(settings.enableStyleDnaInjection) }
     var isMemoryTraceExpanded by remember { mutableStateOf(false) }
     var isRegexRulesExpanded by remember { mutableStateOf(false) }
     var isRebuildingFts by remember { mutableStateOf(false) }
@@ -164,7 +173,11 @@ fun PromptsMemoryTab(
 
     fun persistPromptSettings(
         newGlobalPrompt: String = globalPrompt,
+        newGlobalSystemPromptEnabled: Boolean = globalSystemPromptEnabled,
         newGlobalRoleplayPrompt: String = globalRoleplayPrompt,
+        newGlobalRoleplayPromptEnabled: Boolean = globalRoleplayPromptEnabled,
+        newDefaultAssistantBasePromptEnabled: Boolean = defaultAssistantBasePromptEnabled,
+        newPersonalizationEnabled: Boolean = personalizationEnabled,
         newInstruction: String = instruction,
         instructionModified: Boolean = false,
         newAutoMemoryEnabled: Boolean = autoMemoryEnabled
@@ -174,7 +187,11 @@ fun PromptsMemoryTab(
             if (instructionModified) {
                 current.copy(
                     globalSystemPrompt = newGlobalPrompt.trim(),
+                    globalSystemPromptEnabled = newGlobalSystemPromptEnabled,
                     globalRoleplayPrompt = newGlobalRoleplayPrompt.trim(),
+                    globalRoleplayPromptEnabled = newGlobalRoleplayPromptEnabled,
+                    defaultAssistantBasePromptEnabled = newDefaultAssistantBasePromptEnabled,
+                    enabled = newPersonalizationEnabled,
                     aboutUser = newInstruction.trim(),
                     responseStyle = "",
                     preferences = "",
@@ -184,7 +201,11 @@ fun PromptsMemoryTab(
             } else {
                 current.copy(
                     globalSystemPrompt = newGlobalPrompt.trim(),
+                    globalSystemPromptEnabled = newGlobalSystemPromptEnabled,
                     globalRoleplayPrompt = newGlobalRoleplayPrompt.trim(),
+                    globalRoleplayPromptEnabled = newGlobalRoleplayPromptEnabled,
+                    defaultAssistantBasePromptEnabled = newDefaultAssistantBasePromptEnabled,
+                    enabled = newPersonalizationEnabled,
                     autoMemoryEnabled = newAutoMemoryEnabled
                 )
             }
@@ -199,7 +220,12 @@ fun PromptsMemoryTab(
         newSoulBoundaries: String = soulBoundaries,
         newOrdinaryChatToneToolsEnabled: Boolean = ordinaryChatToneToolsEnabled,
         newMacroEngineEnabled: Boolean = macroEngineEnabled,
-        newRegexEngineEnabled: Boolean = regexEngineEnabled
+        newRegexEngineEnabled: Boolean = regexEngineEnabled,
+        newShowStoryStudioHud: Boolean = showStoryStudioHud,
+        newEnableChapterBeatInjection: Boolean = enableChapterBeatInjection,
+        newEnableForeshadowingInjection: Boolean = enableForeshadowingInjection,
+        newEnableCodexProgressionInjection: Boolean = enableCodexProgressionInjection,
+        newEnableStyleDnaInjection: Boolean = enableStyleDnaInjection
     ) {
         val current = manager.getSettings()
         // 严禁改动 aboutUser / responseStyle / preferences / avoid，保证开关与三段编辑 100% 无损兼容
@@ -211,7 +237,12 @@ fun PromptsMemoryTab(
                 soulBoundaries = newSoulBoundaries.trim(),
                 ordinaryChatToneToolsEnabled = newOrdinaryChatToneToolsEnabled,
                 macroEngineEnabled = newMacroEngineEnabled,
-                regexEngineEnabled = newRegexEngineEnabled
+                regexEngineEnabled = newRegexEngineEnabled,
+                showStoryStudioHud = newShowStoryStudioHud,
+                enableChapterBeatInjection = newEnableChapterBeatInjection,
+                enableForeshadowingInjection = newEnableForeshadowingInjection,
+                enableCodexProgressionInjection = newEnableCodexProgressionInjection,
+                enableStyleDnaInjection = newEnableStyleDnaInjection
             )
         )
         settings = manager.getSettings()
@@ -441,15 +472,15 @@ fun PromptsMemoryTab(
                                 badgeColor = MaterialTheme.colorScheme.primary
                             )
                             PriorityRuleRow(
-                                badge = "默认兜底",
-                                title = "全局系统提示词 (全局兜底)",
-                                description = "仅在对话未设置任何专属系统提示词时自动继承；一旦对话设置了专属提示词即刻失效。",
+                                badge = "按需兜底",
+                                title = "全局系统提示词 (默认关闭，手动开启后生效)",
+                                description = "开启全局开关后，仅在普通对话未设置专属系统提示词时作为兜底；关闭时绝不注入。",
                                 badgeColor = MaterialTheme.colorScheme.secondary
                             )
                             PriorityRuleRow(
-                                badge = "全局引导",
-                                title = "个性化偏好 (全局引导)",
-                                description = "对所有普通对话起全局引导与输出润色效果；若偏好内容与提示词规则发生冲突，严格以提示词为准。",
+                                badge = "单会话开关",
+                                title = "个性化偏好 / 关于我 (默认关闭，按会话开启)",
+                                description = "需在具体普通对话的「对话设置 → 提示与记忆」中开启单会话开关（默认关闭）且全局总开关开启时才会生效；与系统提示词冲突时以提示词为准。",
                                 badgeColor = MaterialTheme.colorScheme.tertiary
                             )
                             PriorityRuleRow(
@@ -472,30 +503,32 @@ fun PromptsMemoryTab(
             // 2. 全局系统提示词模块
             item {
                 SettingsGlassCard(hazeState = hazeState) {
+                    EchoSettingRow(
+                        title = "全局系统提示词（默认关闭）",
+                        subtitle = "开启后作为未设专属提示词普通对话的默认兜底；关闭时保留已填内容且绝不注入。",
+                        icon = Icons.Default.EditNote,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = globalSystemPromptEnabled,
+                            onCheckedChange = { enabled ->
+                                globalSystemPromptEnabled = enabled
+                                persistPromptSettings(newGlobalSystemPromptEnabled = enabled)
+                                savedMessage = if (enabled) "已开启全局系统提示词兜底" else "已关闭全局系统提示词（已填内容已保留）"
+                            }
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        Icon(
-                            Icons.Default.EditNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("全局系统提示词", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "设置的系统提示词将作为默认提示词应用于普通新对话（角色扮演/故事创作模式使用专属设定）。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         TextButton(
                             onClick = {
                                 val defaultPrompt = "你是一个专业、严谨、有深度思考能力的 AI 助手。回答问题时逻辑清晰、论证充分，遇到专业问题主动给出高质量的代码或技术解释，语言自然流畅。"
                                 globalPrompt = defaultPrompt
                                 persistPromptSettings(newGlobalPrompt = defaultPrompt)
-                                savedMessage = "已填入并保存默认提示词"
+                                savedMessage = "已填入并保存默认提示词（需开启上方开关才会生效）"
                             }
                         ) {
                             Text("填入默认预设", style = MaterialTheme.typography.labelSmall)
@@ -516,36 +549,56 @@ fun PromptsMemoryTab(
                         maxLines = 14,
                         shape = SettingsInnerShape
                     )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "附加内置基础助手行为规范（默认关闭）",
+                        subtitle = "开启后在普通对话系统提示词顶部附加语言跟随、附件引用说明与不编造提醒；关闭后仅发送您主动配置的内容，不拼接任何内置提示。",
+                        icon = Icons.Default.Rule,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = defaultAssistantBasePromptEnabled,
+                            onCheckedChange = { enabled ->
+                                defaultAssistantBasePromptEnabled = enabled
+                                persistPromptSettings(newDefaultAssistantBasePromptEnabled = enabled)
+                                savedMessage = if (enabled) "已开启内置基础助手行为规范" else "已关闭内置基础助手行为规范"
+                            }
+                        )
+                    }
                 }
             }
 
             // 3. 故事创作与角色扮演全局教学指引
             item {
                 SettingsGlassCard(hazeState = hazeState) {
+                    EchoSettingRow(
+                        title = "故事创作与角色扮演全局教学指引（默认关闭）",
+                        subtitle = "开启后为创作/角色扮演附加全局行文规范（留空使用内置规范）；关闭时绝不强制注入任何默认或自定义教学指引。",
+                        icon = Icons.Default.AutoStories,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = globalRoleplayPromptEnabled,
+                            onCheckedChange = { enabled ->
+                                globalRoleplayPromptEnabled = enabled
+                                persistPromptSettings(newGlobalRoleplayPromptEnabled = enabled)
+                                savedMessage = if (enabled) "已开启创作全局教学指引" else "已关闭创作全局教学指引（不再注入默认规范）"
+                            }
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        Icon(
-                            Icons.Default.AutoStories,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("故事创作与角色扮演全局教学指引", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "用于教学模型如何创作故事、行文规范与沉浸感（如以演代述、避免性格副词、维持角色独立性）。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         TextButton(
                             onClick = {
                                 val defaultGuidelines = com.aiassistant.data.repository.RoleplayRepository.DEFAULT_FICTION_TEACHING_GUIDELINES
                                 globalRoleplayPrompt = defaultGuidelines
                                 persistPromptSettings(newGlobalRoleplayPrompt = defaultGuidelines)
-                                savedMessage = "已填入并保存创作规范"
+                                savedMessage = "已填入并保存创作规范（需开启上方开关才会生效）"
                             }
                         ) {
                             Text("填入默认规范", style = MaterialTheme.typography.labelSmall)
@@ -561,7 +614,7 @@ fun PromptsMemoryTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 120.dp),
-                        placeholder = { Text("留空将使用内置文学创作铁律（Show Don't Tell、真实对白与微动作交融）...") },
+                        placeholder = { Text("开启上方开关后，留空将使用内置文学创作规范；关闭开关则完全不注入...") },
                         minLines = 4,
                         maxLines = 14,
                         shape = SettingsInnerShape
@@ -572,24 +625,20 @@ fun PromptsMemoryTab(
             // 4. 自定义偏好与关于我画像
             item {
                 SettingsGlassCard(hazeState = hazeState) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    EchoSettingRow(
+                        title = "“关于我”与自定义偏好（全局总开关）",
+                        subtitle = "普通对话默认关闭且不会强制注入；开启此总开关后，需在具体普通对话的「对话设置 → 提示与记忆」中单独启用。关闭总开关将立即停用全部对话并保留下方已填内容。",
+                        icon = Icons.Default.Psychology,
+                        contentPaddingHorizontal = 0.dp
                     ) {
-                        Icon(
-                            Icons.Default.Psychology,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                        EchoSwitch(
+                            checked = personalizationEnabled,
+                            onCheckedChange = { enabled ->
+                                personalizationEnabled = enabled
+                                persistPromptSettings(newPersonalizationEnabled = enabled)
+                                savedMessage = if (enabled) "已开启「关于我」全局总开关（单会话仍默认关闭，需按需开启）" else "已全局停用「关于我」与自定义偏好（已填内容完整保留）"
+                            }
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("“关于我”与自定义偏好", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "模型在所有普通对话中都会参考这些背景信息，让回答更贴合您的喜好与需求。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
 
                     PersonalizationTextField(
@@ -1125,8 +1174,8 @@ fun PromptsMemoryTab(
             item {
                 SettingsGlassCard(hazeState = hazeState) {
                     EchoSettingRow(
-                        title = "近端设定与时空锚点强化",
-                        subtitle = "在贴近当前轮次的位置补充高相关已确认设定与故事时间锚点，显著降低长对话遗忘设定的概率，且不破坏前缀缓存。",
+                        title = "近端设定与时空锚点强化（默认关闭）",
+                        subtitle = "开启后在贴近当前轮次的位置补充高相关已确认设定与故事时间锚点，降低长对话遗忘概率，且不破坏前缀缓存。",
                         icon = Icons.Default.BookmarkAdded,
                         contentPaddingHorizontal = 0.dp
                     ) {
@@ -1142,8 +1191,8 @@ fun PromptsMemoryTab(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
                     EchoSettingRow(
-                        title = "长篇剧情块按需召回（M3）",
-                        subtitle = "星标伏笔与近期段落常驻前文，远古剧情块按当前场景自动召回并按原始时间顺序注入。",
+                        title = "长篇剧情块按需召回 M3（默认关闭）",
+                        subtitle = "开启后星标伏笔与近期段落常驻前文，远古剧情块按当前场景自动召回并按原始时间顺序注入。",
                         icon = Icons.Default.AutoAwesomeMotion,
                         contentPaddingHorizontal = 0.dp
                     ) {
@@ -1280,12 +1329,12 @@ fun PromptsMemoryTab(
                 }
             }
 
-            // 5d. 宏引擎与双态正则清洗规则（普通对话与创作通用）
+            // 5d. 宏引擎与双态正则清洗规则（普通对话与创作通用，默认关闭）
             item {
                 SettingsGlassCard(hazeState = hazeState) {
                     EchoSettingRow(
-                        title = "统一宏变量替换（{{char}} / {{user}} / {{getvar}}）",
-                        subtitle = "激活环境变量与会话级宏状态变量，支持世界书、角色卡与提示词动态替换（不含动态跳表时间戳，不伤缓存）。",
+                        title = "统一宏变量替换（默认关闭）",
+                        subtitle = "开启后激活 {{char}} / {{user}} / {{getvar}} 等环境变量与会话级宏状态替换（不含动态跳表时间戳，不伤缓存）。",
                         icon = Icons.Default.DataObject,
                         contentPaddingHorizontal = 0.dp
                     ) {
@@ -1301,8 +1350,8 @@ fun PromptsMemoryTab(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
                     EchoSettingRow(
-                        title = "双态正则清洗引擎（展示态 / 发送态分离）",
-                        subtitle = "可将 <status>/<ooc> 标签折叠成状态卡（不改原文），或按深度清洗发给模型的冗余内容。",
+                        title = "双态正则清洗引擎（默认关闭）",
+                        subtitle = "开启后可将 <status>/<ooc> 标签折叠成状态卡（不改原文），或按深度清洗发给模型的冗余内容。",
                         icon = Icons.Default.AutoAwesomeMotion,
                         contentPaddingHorizontal = 0.dp
                     ) {
@@ -1408,6 +1457,116 @@ fun PromptsMemoryTab(
                 }
             }
 
+
+            // 5e. 创作工作台增强功能开关（全部默认关闭，按需开启）
+            item {
+                SettingsGlassCard(hazeState = hazeState) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Tune,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("创作工作台细节优化开关（默认关闭）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "所有创作增强显示与自动上下文注入均由独立开关控制，默认关闭；关闭后保留已写数据，绝不强制注入。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "创作对话顶部快捷状态条（HUD）",
+                        subtitle = "在创作输入框上方显示章节、导演便签、伏笔与 OOC 快捷胶囊；默认关闭。",
+                        icon = Icons.Default.ViewCarousel,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = showStoryStudioHud,
+                            onCheckedChange = { enabled ->
+                                showStoryStudioHud = enabled
+                                persistSoulAndEngineSettings(newShowStoryStudioHud = enabled)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "注入章节细纲、场景节拍与已完结章摘要",
+                        subtitle = "开启后将当前写作章细纲/待写 Scene Beats 及前序完结章摘要自动注入上下文；默认关闭。",
+                        icon = Icons.Default.FormatListNumbered,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = enableChapterBeatInjection,
+                            onCheckedChange = { enabled ->
+                                enableChapterBeatInjection = enabled
+                                persistSoulAndEngineSettings(newEnableChapterBeatInjection = enabled)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "注入待回收伏笔账本",
+                        subtitle = "开启后将尚未回收的伏笔线索注入故事系统提示词；默认关闭。",
+                        icon = Icons.Default.BookmarkBorder,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = enableForeshadowingInjection,
+                            onCheckedChange = { enabled ->
+                                enableForeshadowingInjection = enabled
+                                persistSoulAndEngineSettings(newEnableForeshadowingInjection = enabled)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "注入角色与世界书 Codex 演进档案",
+                        subtitle = "开启后按当前章节与时间线自动附加角色卡与世界书词条的阶段变化补丁；默认关闭。",
+                        icon = Icons.Default.Timeline,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = enableCodexProgressionInjection,
+                            onCheckedChange = { enabled ->
+                                enableCodexProgressionInjection = enabled
+                                persistSoulAndEngineSettings(newEnableCodexProgressionInjection = enabled)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                    EchoSettingRow(
+                        title = "注入样章文风 DNA 与创作优先级模式",
+                        subtitle = "开启后将提炼的样章文风卡与文风/设定权重偏好注入故事系统提示词；默认关闭。",
+                        icon = Icons.Default.Brush,
+                        contentPaddingHorizontal = 0.dp
+                    ) {
+                        EchoSwitch(
+                            checked = enableStyleDnaInjection,
+                            onCheckedChange = { enabled ->
+                                enableStyleDnaInjection = enabled
+                                persistSoulAndEngineSettings(newEnableStyleDnaInjection = enabled)
+                            }
+                        )
+                    }
+                }
+            }
 
             // 6. 世界书与设定库 (Lorebook)
             item {

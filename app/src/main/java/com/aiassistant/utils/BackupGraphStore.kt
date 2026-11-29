@@ -485,6 +485,7 @@ object BackupGraphStore {
         // Missing fields in pre-feature snapshots restore the old content-only state,
         // including when an existing portable identity is being overwritten.
         if (table == "conversations") {
+            if (!item.has("enablePersonalization")) item.addProperty("enablePersonalization", false)
             if (!item.has("enableInputInjection")) item.addProperty("enableInputInjection", false)
             if (!item.has("inputInjectionTrigger")) item.add("inputInjectionTrigger", com.google.gson.JsonNull.INSTANCE)
             if (!item.has("directorNote")) item.add("directorNote", com.google.gson.JsonNull.INSTANCE)

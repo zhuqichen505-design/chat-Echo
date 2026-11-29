@@ -474,6 +474,25 @@ fun StoryProseAndOocSection(
             modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.md)
         ) {
+            // 文风 DNA 与创作优先级注入开关（默认关闭）
+            EchoSettingRow(
+                title = "将文风 DNA 与创作优先级注入上下文（默认关闭）",
+                subtitle = "开启后将下方创作优先级模式与样章文风卡自动写入故事系统提示词；关闭后保留配置但不注入",
+                icon = Icons.Default.Brush,
+                contentPaddingHorizontal = 0.dp
+            ) {
+                EchoSwitch(
+                    checked = pSettings.enableStyleDnaInjection,
+                    onCheckedChange = { enabled ->
+                        val updated = pSettings.copy(enableStyleDnaInjection = enabled)
+                        personalizationManager.saveSettings(updated)
+                        pSettings = updated
+                    }
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("创作优先级模式", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 FlowRow(
@@ -588,6 +607,43 @@ fun StoryProseAndOocSection(
                         shape = EchoTokens.Radius.shapeSm
                     )
                 }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+            // 角色与世界书 Codex 演进注入开关（默认关闭）
+            EchoSettingRow(
+                title = "注入角色与世界书 Codex 演进档案（默认关闭）",
+                subtitle = "开启后按当前章节与时间线自动附加角色和世界书词条的阶段变化补丁",
+                icon = Icons.Default.Timeline,
+                contentPaddingHorizontal = 0.dp
+            ) {
+                EchoSwitch(
+                    checked = pSettings.enableCodexProgressionInjection,
+                    onCheckedChange = { enabled ->
+                        val updated = pSettings.copy(enableCodexProgressionInjection = enabled)
+                        personalizationManager.saveSettings(updated)
+                        pSettings = updated
+                    }
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+            // 创作顶部 HUD 状态条显示开关（默认关闭）
+            EchoSettingRow(
+                title = "显示创作对话顶部状态条 HUD（默认关闭）",
+                subtitle = "开启后在创作输入框上方显示章节、导演便签、伏笔与 OOC 快捷胶囊",
+                icon = Icons.Default.ViewCarousel,
+                contentPaddingHorizontal = 0.dp
+            ) {
+                EchoSwitch(
+                    checked = pSettings.showStoryStudioHud,
+                    onCheckedChange = { enabled ->
+                        val updated = pSettings.copy(showStoryStudioHud = enabled)
+                        personalizationManager.saveSettings(updated)
+                        pSettings = updated
+                    }
+                )
             }
         }
     }
@@ -784,6 +840,8 @@ fun StoryChaptersAndForeshadowingTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val personalizationManager = remember { AiAssistantApp.instance.personalizationManager }
+    var pSettings by remember { mutableStateOf(personalizationManager.getSettings()) }
     var editingChapter by remember { mutableStateOf<StoryChapter?>(null) }
     var isAddingChapter by remember { mutableStateOf(false) }
     var editingForeshadowing by remember { mutableStateOf<ForeshadowingItem?>(null) }
@@ -895,8 +953,27 @@ fun StoryChaptersAndForeshadowingTab(
     // 2. 章节与场景节拍列表
     EchoSectionHeader(
         title = "章节目录与场景节拍（Beat Sheet）",
-        subtitle = "选中当前写作章后，未完成节拍会自动作为本轮剧情引导注入上下文末尾"
+        subtitle = "可管理章节细纲与节拍；开启下方开关后才会将当前章细纲、未完成节拍与已完结章摘要注入上下文"
     )
+    EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Spacing.md, vertical = 6.dp)) {
+            EchoSettingRow(
+                title = "自动将章节细纲与节拍注入上下文（默认关闭）",
+                subtitle = "关闭时仅作大纲备忘，绝不向模型提示词注入章节细纲、场景节拍或完结章摘要",
+                icon = Icons.Default.FormatListNumbered,
+                contentPaddingHorizontal = 0.dp
+            ) {
+                EchoSwitch(
+                    checked = pSettings.enableChapterBeatInjection,
+                    onCheckedChange = { enabled ->
+                        val updated = pSettings.copy(enableChapterBeatInjection = enabled)
+                        personalizationManager.saveSettings(updated)
+                        pSettings = updated
+                    }
+                )
+            }
+        }
+    }
     if (studioState.chapters.isEmpty()) {
         EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
             Column(
@@ -1036,13 +1113,29 @@ fun StoryChaptersAndForeshadowingTab(
     // 3. 伏笔账本
     EchoSectionHeader(
         title = "伏笔追踪账本",
-        subtitle = "未回收伏笔会自动作为长期提醒注入故事系统提示，避免长篇忘坑"
+        subtitle = "记录已埋设与已回收伏笔；开启下方开关后才会将未回收伏笔注入故事系统提示"
     )
     EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoTokens.Radius.shapeMd) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
         ) {
+            EchoSettingRow(
+                title = "自动将未回收伏笔注入上下文（默认关闭）",
+                subtitle = "关闭时仅作本地伏笔备忘，绝不自动写入故事提示词",
+                icon = Icons.Default.BookmarkBorder,
+                contentPaddingHorizontal = 0.dp
+            ) {
+                EchoSwitch(
+                    checked = pSettings.enableForeshadowingInjection,
+                    onCheckedChange = { enabled ->
+                        val updated = pSettings.copy(enableForeshadowingInjection = enabled)
+                        personalizationManager.saveSettings(updated)
+                        pSettings = updated
+                    }
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

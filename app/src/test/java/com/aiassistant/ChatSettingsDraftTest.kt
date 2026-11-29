@@ -56,4 +56,18 @@ class ChatSettingsDraftTest {
         assertEquals("\n  ", merged.inputInjectionTrigger)
         assertEquals(0.7f, merged.topP)
     }
+
+    @Test
+    fun enablePersonalizationDefaultsOffAndRespectsLocalEditsDuringRefresh() {
+        val previous = TempChatSettings()
+        assertFalse("单会话「关于我」开关必须默认关闭", previous.enablePersonalization)
+
+        val mergedExternal = mergeChatSettingsDraft(previous, previous, previous.copy(enablePersonalization = true))
+        assertTrue(mergedExternal.enablePersonalization)
+
+        val local = previous.copy(enablePersonalization = true)
+        val mergedLocal = mergeChatSettingsDraft(local, previous, previous.copy(temperature = 0.6f))
+        assertTrue(mergedLocal.enablePersonalization)
+        assertEquals(0.6f, mergedLocal.temperature)
+    }
 }

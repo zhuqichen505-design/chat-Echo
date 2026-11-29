@@ -853,12 +853,19 @@ class RoleplayViewModel(application: Application) : AndroidViewModel(application
         maxHistoryMessages: Int = 50
     ): String {
         val sessionId = _currentSession.value?.id ?: return userMessage ?: ""
+        val pSettings = com.aiassistant.AiAssistantApp.instance.personalizationManager.getSettings()
         return repository.assembleRoleplayContext(
             sessionId = sessionId,
             globalSystemPrompt = globalSystemPrompt,
             userMessage = userMessage,
+            globalRoleplayPrompt = pSettings.globalRoleplayPrompt,
             includeHistory = includeHistory,
-            maxHistoryMessages = maxHistoryMessages
+            maxHistoryMessages = maxHistoryMessages,
+            includeGlobalRoleplayPrompt = pSettings.globalRoleplayPromptEnabled,
+            includeStyleDna = pSettings.enableStyleDnaInjection,
+            includeChapterSummaries = pSettings.enableChapterBeatInjection,
+            includeForeshadowings = pSettings.enableForeshadowingInjection,
+            includeCodexProgressions = pSettings.enableCodexProgressionInjection
         )
     }
 

@@ -239,10 +239,10 @@ class BackupGraphStoreTest {
             sql.version = 32
         }
         val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_32_33, AppDatabaseMigrations.MIGRATION_33_34, AppDatabaseMigrations.MIGRATION_34_35, AppDatabaseMigrations.MIGRATION_35_36, AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39).allowMainThreadQueries().build()
+            .addMigrations(AppDatabaseMigrations.MIGRATION_32_33, AppDatabaseMigrations.MIGRATION_33_34, AppDatabaseMigrations.MIGRATION_34_35, AppDatabaseMigrations.MIGRATION_35_36, AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40).allowMainThreadQueries().build()
         try {
             assertEquals("retained", upgraded.messageDao().getMessagesList(id).single().content)
-            assertEquals(39, upgraded.openHelper.readableDatabase.version)
+            assertEquals(40, upgraded.openHelper.readableDatabase.version)
             upgraded.openHelper.readableDatabase.query("SELECT COUNT(*) FROM backup_identities").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
         } finally { upgraded.close(); context.deleteDatabase(name) }
     }
@@ -281,11 +281,12 @@ class BackupGraphStoreTest {
             sql.version = 33
         }
         val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_33_34, AppDatabaseMigrations.MIGRATION_34_35, AppDatabaseMigrations.MIGRATION_35_36, AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39).allowMainThreadQueries().build()
+            .addMigrations(AppDatabaseMigrations.MIGRATION_33_34, AppDatabaseMigrations.MIGRATION_34_35, AppDatabaseMigrations.MIGRATION_35_36, AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40).allowMainThreadQueries().build()
         try {
             val conv = upgraded.conversationDao().getConversationById(1)!!
             assertEquals("retained", conv.title); assertFalse(conv.enableReplyDirections); assertEquals(2, conv.replyDirectionCount)
-            assertEquals(39, upgraded.openHelper.readableDatabase.version)
+            assertFalse(conv.enablePersonalization)
+            assertEquals(40, upgraded.openHelper.readableDatabase.version)
             assertEquals("old message", upgraded.messageDao().getMessagesList(1).single().content)
             assertNull(upgraded.messageDao().getMessagesList(1).single().replyDirection)
         } finally { upgraded.close(); context.deleteDatabase(name) }
@@ -307,7 +308,7 @@ class BackupGraphStoreTest {
             sql.version = 34
         }
         val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_34_35, AppDatabaseMigrations.MIGRATION_35_36, AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39).allowMainThreadQueries().build()
+            .addMigrations(AppDatabaseMigrations.MIGRATION_34_35, AppDatabaseMigrations.MIGRATION_35_36, AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40).allowMainThreadQueries().build()
         try {
             val stat = upgraded.usageStatDao().getStatsListByTimeRange(0, 200).single()
             assertEquals(125, stat.totalTokens)
@@ -316,7 +317,7 @@ class BackupGraphStoreTest {
             assertEquals("legacy", stat.requestKind)
             assertEquals("legacy", stat.completionStatus)
             assertEquals(0L, stat.firstTokenTimeMs)
-            assertEquals(39, upgraded.openHelper.readableDatabase.version)
+            assertEquals(40, upgraded.openHelper.readableDatabase.version)
         } finally { upgraded.close(); context.deleteDatabase(name) }
     }
 
@@ -370,10 +371,11 @@ class BackupGraphStoreTest {
             sql.version = 36
         }
         val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39).allowMainThreadQueries().build()
+            .addMigrations(AppDatabaseMigrations.MIGRATION_36_37, AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40).allowMainThreadQueries().build()
         try {
             val conv = upgraded.conversationDao().getConversationById(1)!!
             assertFalse(conv.enableInputInjection)
+            assertFalse(conv.enablePersonalization)
             assertNull(conv.inputInjectionTrigger)
             assertEquals("retained summary", conv.rollingSummary)
             assertEquals(1L, conv.summaryUpdatedMessageId)
@@ -382,7 +384,7 @@ class BackupGraphStoreTest {
             assertEquals("retained display", message.content)
             assertNull(message.modelContent)
             assertNull(message.injectionTargetMessageId)
-            assertEquals(39, upgraded.openHelper.readableDatabase.version)
+            assertEquals(40, upgraded.openHelper.readableDatabase.version)
         } finally { upgraded.close(); context.deleteDatabase(name) }
     }
 
@@ -405,9 +407,9 @@ class BackupGraphStoreTest {
             sql.version = 37
         }
         val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39).allowMainThreadQueries().build()
+            .addMigrations(AppDatabaseMigrations.MIGRATION_37_38, AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40).allowMainThreadQueries().build()
         try {
-            assertEquals(39, upgraded.openHelper.readableDatabase.version)
+            assertEquals(40, upgraded.openHelper.readableDatabase.version)
             val memories = upgraded.memoryDao().getAllActiveGlobalMemories()
             assertEquals(2, memories.size)
             val m1 = memories.first { it.id == 1L }
@@ -420,6 +422,57 @@ class BackupGraphStoreTest {
             assertTrue(upgraded.summaryChunkDao().getChunksList(1L).isEmpty())
             assertTrue(upgraded.vectorEmbeddingDao().getByTypeAndSpace("memory", "none").isEmpty())
         } finally { upgraded.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun personalizationMigrationFromV39ValidatesSchemaAndDefaultsOff() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "m39-${java.util.UUID.randomUUID()}.db"
+        val dbFile = context.getDatabasePath(name)
+        dbFile.parentFile?.mkdirs()
+        val schema = com.google.gson.JsonParser.parseString(java.io.File("schemas/com.aiassistant.data.local.AppDatabase/39.json").readText()).asJsonObject.getAsJsonObject("database")
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { sql ->
+            schema.getAsJsonArray("entities").forEach { entity ->
+                val obj = entity.asJsonObject
+                val table = obj.get("tableName").asString
+                sql.execSQL(obj.get("createSql").asString.replace("\${TABLE_NAME}", table))
+                obj.getAsJsonArray("indices")?.forEach { index -> sql.execSQL(index.asJsonObject.get("createSql").asString.replace("\${TABLE_NAME}", table)) }
+            }
+            schema.getAsJsonArray("setupQueries").forEach { sql.execSQL(it.asString) }
+            sql.execSQL("INSERT INTO conversations(id,title,apiConfigId,modelName,totalTokens,messageCount,isPinned,enableReplyDirections,replyDirectionCount,compressionTier,compressionRecentRounds,compressionCustomPercent,createdAt,updatedAt,enableInputInjection) VALUES(1,'v39会话',1,'synthetic-model',0,0,0,0,2,0,8,30,100,100,0)")
+            sql.version = 39
+        }
+        val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_39_40).allowMainThreadQueries().build()
+        try {
+            assertEquals(40, upgraded.openHelper.readableDatabase.version)
+            val conv = upgraded.conversationDao().getConversationById(1L)!!
+            assertEquals("v39会话", conv.title)
+            assertFalse("从 v39 升级后的旧会话 enablePersonalization 必须默认关闭", conv.enablePersonalization)
+            upgraded.conversationDao().updateConversation(conv.copy(enablePersonalization = true))
+            assertTrue(upgraded.conversationDao().getConversationById(1L)!!.enablePersonalization)
+        } finally { upgraded.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun portableBackupPreservesEnablePersonalizationAndDefaultsLegacySnapshotsOff() = runBlocking {
+        database().use { source -> database().use { target ->
+            val id = seed(source, "personalization-portable")
+            val conv = source.conversationDao().getConversationById(id)!!
+            assertFalse(conv.enablePersonalization)
+            source.conversationDao().updateConversation(conv.copy(enablePersonalization = true))
+            val exported = BackupGraphStore.export(source, id, { it })
+            BackupGraphStore.restore(target, exported, { it }, {})
+            val restored = target.conversationDao().getAllConversationsList().single { it.title == "personalization-portable" }
+            assertTrue("开启的 enablePersonalization 应通过便携备份保留", restored.enablePersonalization)
+
+            // 移除字段模拟旧版备份，恢复后必须回退为 false（关闭）
+            val legacySnapshot = exported.deepCopy()
+            legacySnapshot.getAsJsonObject("tables").getAsJsonArray("conversations").forEach {
+                it.asJsonObject.remove("enablePersonalization")
+            }
+            BackupGraphStore.restore(target, legacySnapshot, { it }, {})
+            val legacyRestored = target.conversationDao().getConversationById(restored.id)!!
+            assertFalse("旧版备份缺失 enablePersonalization 字段时必须恢复为 false", legacyRestored.enablePersonalization)
+        } }
     }
 
     @Test fun portableBackupPreservesV38MemoryFieldsSummaryChunksAndRestoresLegacyV37Snapshots() = runBlocking {

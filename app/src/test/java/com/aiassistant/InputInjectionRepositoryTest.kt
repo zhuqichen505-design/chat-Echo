@@ -1078,7 +1078,11 @@ class InputInjectionRepositoryTest {
                 val payload = endpoint.payloads.single()
                 val system = if (protocol == "anthropic") {
                     val sys = payload.get("system")
-                    if (sys.isJsonPrimitive) sys.asString else sys.asJsonArray.joinToString("\n") { it.asJsonObject.get("text")?.asString.orEmpty() }
+                    when {
+                        sys == null || sys.isJsonNull -> ""
+                        sys.isJsonPrimitive -> sys.asString
+                        else -> sys.asJsonArray.joinToString("\n") { it.asJsonObject.get("text")?.asString.orEmpty() }
+                    }
                 } else payload.messageTexts("system").joinToString("\n")
                 val lastUser = payload.messageTexts("user").last()
                 assertTrue("原始输入应触发世界书，而非只用触发语检索", lastUser.contains(lore))

@@ -1,5 +1,20 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-11-30 · 2.9.9 「关于我」单会话开关与全仓细节优化开关化（全部默认关闭）
+
+版本 2.9.9/244；Room 由 v39（25 个实体）显式升级至 **v40（25 个实体，`MIGRATION_39_40`，导出 `40.json`）**。本次发布围绕“任何细节优化功能均须提供独立开关、绝不强制开启”原则完成全仓开关补齐与默认关闭治理，并同步更新「设置 → 关于 → 本次更新 / 功能特性」：
+- **「关于我」与自定义偏好双层开关**：为 `Conversation` 新增 `enablePersonalization`（默认 `0`/`false`，迁移与旧便携备份均默认关闭，分支与复制对话继承），在普通对话「对话设置 → 提示与记忆」提供单会话开关（角色扮演始终隔离）；在「设置 → 提示词与记忆」正式暴露全局总开关（`PersonalizationSettings.enabled`），停用后全部对话立即失效并无损保留已填内容。
+- **全局提示词 / 内置基础规范 / 创作教学指引独立开关（默认关闭）**：新增 `globalSystemPromptEnabled`、`defaultAssistantBasePromptEnabled`、`globalRoleplayPromptEnabled`，关闭时绝不向普通对话或创作会话强制拼接任何内置或自定义兜底指令。
+- **全仓细节优化开关补齐与默认关闭治理**：新增创作顶部状态条（`showStoryStudioHud`）及四类创作增强上下文注入开关（`enableChapterBeatInjection`、`enableForeshadowingInjection`、`enableCodexProgressionInjection`、`enableStyleDnaInjection`），在设置页（提示词与记忆 / 外观与界面）与创作面板对应分区联动露出；将 `macroEngineEnabled`、`regexEngineEnabled`、`enableSettingContinuityAnchor`、`enablePlotChunkRecall` 统一调整为默认关闭（`false`）；顺手修复 `ChatViewModel.applyCurrentModelOption` 切换模型时保留全部会话级高级字段。
+
+冻结验收 `20261130-013929-892`：脚本 / Gradle 退出 0，302.36 秒；100 套件 / 1,210 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 41 秒（341.644 秒）。`Echo-v2.9.9.apk` 45,999,327 字节，SHA-256 `4c86e83f4fbe71477c39030ac89a1676ca4d829873de34a8012a24220dd47528`；`com.aiassistant`、2.9.9/244、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.8 一致；DEX 8,362,084 字节（+32,908 字节），字符串 35,281 条（唯一 35,275 条，较 2.9.8 +158 / -85），72 条新增可读中文经人工逐条核验均为本版开关文案、关于页更新说明与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（253 → 254 文件，252 → 253 APK），全部历史包保留。
+
+设备边界：未连接真机；真机 v39→v40 覆盖升级安装、普通对话「对话设置 → 提示与记忆」单会话「关于我」开关交互、设置页与创作面板全量默认关闭开关及实际请求验证待人工实机复验。
+
 ## 2026-11-29 · 2.9.8 P0/P1/P2 对话与创作体系全面升级、双端可控 Diff 改写与创作 UI 排版重设计
 
 版本 2.9.8/243；Room 由 v38（22 个实体）显式升级至 **v39（25 个实体，`MIGRATION_38_39`，导出 `39.json`）**。本次发布同步落地四大块核心升级并更新「设置 → 关于 → 本次更新 / 功能特性」：

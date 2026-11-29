@@ -1,5 +1,28 @@
 # 维护记录
 
+## 2026-11-30 · 发布 Echo 2.9.9（「关于我」单会话开关与全仓细节优化开关化、默认关闭治理）
+
+版本由 2.9.8/243 递增至 2.9.9/244（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 由 v39（25 个实体）显式升级至 **v40（25 个实体）**，经 `MIGRATION_39_40` 保留全部既有数据并导出 `app/schemas/com.aiassistant.data.local.AppDatabase/40.json`。
+
+改动：
+1. **「关于我」与自定义偏好单会话开关（默认关闭）及全局总开关**：
+   - `Models.kt` 为 `Conversation` 新增 `@ColumnInfo(defaultValue = "0") val enablePersonalization: Boolean = false`、为 `ChatRequestOptions` 新增 `enablePersonalization: Boolean? = null`；`AppDatabase.kt` 与 `AppDatabaseMigrations.kt` 落地 `MIGRATION_39_40` 并纳入 `LEGACY_REPAIR_MIGRATIONS`；`BackupGraphStore.kt` 支持导出/恢复并在旧快照缺失该字段时默认恢复为 `false`。
+   - `AiRepository.buildEffectiveSystemPrompt` 改为仅在 `!isRoleplay && options?.enablePersonalization == true` 时调用 `personalizationManager.buildPrompt()`，分支克隆（`createBranchConversation`）与复制对话完整继承 `enablePersonalization`；`ChatViewModel.kt` 同步读写并在 `applyCurrentModelOption` 中修复切模型时保留全部会话级高级参数。
+   - `ChatSettingsDialogs.kt` 在普通对话「对话设置 → 提示与记忆」新增「“关于我”与自定义偏好」单会话开关（默认关闭）并展示全局总开关/空值状态提示；`SettingsPromptsMemoryTab.kt` 正式暴露 `PersonalizationSettings.enabled` 全局总开关（开关时 100% 保留已填文本）。
+2. **全局提示词、内置基础规范与创作教学指引开关补齐（默认关闭）**：
+   - `PersonalizationManager.kt` 新增 `globalSystemPromptEnabled`、`defaultAssistantBasePromptEnabled`、`globalRoleplayPromptEnabled`（均默认 `false`）。
+   - `AiRepository.kt` 分别门控全局系统提示词兜底与内置基础助手规范（`basePrompt`）；`RoleplayRepository.kt`、`ChatViewModel.kt` 与 `RoleplayViewModel.kt` 门控创作全局教学指引，关闭后绝不强行拼接内置 `DEFAULT_FICTION_TEACHING_GUIDELINES`。
+3. **全仓细节优化开关化与默认关闭治理**：
+   - `PersonalizationManager.kt` 新增 `showStoryStudioHud`、`enableChapterBeatInjection`、`enableForeshadowingInjection`、`enableCodexProgressionInjection`、`enableStyleDnaInjection`（均默认 `false`），并将原有默认开启的 `macroEngineEnabled`、`regexEngineEnabled`、`enableSettingContinuityAnchor`、`enablePlotChunkRecall` 统一改为默认关闭（`false`）。
+   - `ChatScreen.kt` 按 `showStoryStudioHud` 门控创作顶部状态条（HUD）；`AiRepository.kt` 与 `RoleplayRepository.kt` 分别门控章节细纲/Scene Beats、已完结章摘要、待回收伏笔账本、角色/世界书 Codex 演进补丁及文风 DNA/优先级权重注入。
+   - `SettingsPromptsMemoryTab.kt`、`SettingsAppearanceTab.kt` 与 `StoryWorkbenchComponents.kt` 在设置页及创作面板对应分区联动提供上述全部开关；同步更新 `SettingsScreen.kt` 关于页「本次更新 / 功能特性」。
+4. **回归测试**：
+   - `ApiChatExperienceUpgradesTest.kt`、`BackupGraphStoreTest.kt`、`ChatSettingsDraftTest.kt` 新增 6 项测试覆盖 Room v39→v40 迁移、便携备份兼容、全量细节优化开关默认关闭校验、单会话与全局「关于我」及全局提示词/内置规范门控、创作工作台增强注入门控与 v2.9.9 关于页校验；`InputInjectionRepositoryTest.kt` 补充无系统提示词时 Anthropic `system` 字段为空的安全判空（总测试 100 套件、1,204 → 1,210 项）。
+
+验证：冻结验收 `20261130-013929-892` 脚本 / Gradle 退出 0，302.36 秒；100 套件 / 1,210 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 41 秒（341.644 秒）；排他复制为本机发布目录 `Echo-v2.9.9.apk`（253 → 254 文件、252 → 253 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.9.apk` 45,999,327 字节，SHA-256 `4c86e83f4fbe71477c39030ac89a1676ca4d829873de34a8012a24220dd47528`；`com.aiassistant`、2.9.9/244、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.8 一致；DEX 8,362,084 字节（+32,908 字节），字符串 35,281 条（唯一 35,275 条，较 2.9.8 +158 / -85），72 条新增可读中文经人工逐条核验均为本版开关文案、关于页更新说明与版本号，隐私扫描新增命中 0。未连接真机，真机 v39→v40 覆盖升级、单会话「关于我」开关及全仓默认关闭细节开关待人工验收。
+
 ## 2026-11-29 · 发布 Echo 2.9.8（P0/P1/P2 对话与创作体系全面升级、双端可控 Diff 改写、创作 UI 重设计与关于页更新）
 
 版本由 2.9.7/242 递增至 2.9.8/243（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 由 v38（22 个实体）显式升级至 **v39（25 个实体）**，经 `MIGRATION_38_39` 保留全部既有数据并导出 `app/schemas/com.aiassistant.data.local.AppDatabase/39.json`。

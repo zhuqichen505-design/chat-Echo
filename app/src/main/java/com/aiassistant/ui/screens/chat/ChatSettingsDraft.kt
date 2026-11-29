@@ -16,6 +16,7 @@ internal fun mergeChatSettingsDraft(
     enableTimeline = if (local.enableTimeline == previous.enableTimeline) incoming.enableTimeline else local.enableTimeline,
     enableExternalMemory = if (local.enableExternalMemory == previous.enableExternalMemory) incoming.enableExternalMemory else local.enableExternalMemory,
     enableWorldBook = if (local.enableWorldBook == previous.enableWorldBook) incoming.enableWorldBook else local.enableWorldBook,
+    enablePersonalization = if (local.enablePersonalization == previous.enablePersonalization) incoming.enablePersonalization else local.enablePersonalization,
     enableReplyDirections = if (local.enableReplyDirections == previous.enableReplyDirections) incoming.enableReplyDirections else local.enableReplyDirections,
     replyDirectionCount = if (local.replyDirectionCount == previous.replyDirectionCount) incoming.replyDirectionCount else local.replyDirectionCount,
     enableInputInjection = if (local.enableInputInjection == previous.enableInputInjection) incoming.enableInputInjection else local.enableInputInjection,

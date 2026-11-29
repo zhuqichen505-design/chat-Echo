@@ -1385,27 +1385,38 @@ class AiRepository(
         }
         if (rawEntries.isEmpty()) return WorldBookActivation.Result(emptyList(), emptyList(), 0)
 
-        // 若为创作对话，结合文风权重模式（P2-4）调节世界书预算，并按当前章节/时间线附加 Codex 演进补丁（P2-3）
+        // 若为创作对话且对应开关已开启，结合文风权重模式（P2-4）调节世界书预算，并按当前章节/时间线附加 Codex 演进补丁（P2-3）
+        val appSettings = personalizationManager.getSettings()
         val convId = conversation?.id
-        val rpSession = convId?.let {
-            runCatching { com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(it) }.getOrNull()
+        val rpSession = if (appSettings.enableStyleDnaInjection || appSettings.enableCodexProgressionInjection) {
+            convId?.let {
+                runCatching { com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(it) }.getOrNull()
+            }
+        } else null
+        val proseMode = if (appSettings.enableStyleDnaInjection) {
+            ProsePriorityMode.fromCode(rpSession?.prosePriorityMode)
+        } else {
+            ProsePriorityMode.BALANCED
         }
-        val proseMode = ProsePriorityMode.fromCode(rpSession?.prosePriorityMode)
         val effectiveBudget = com.aiassistant.utils.ProseStyleEngine.adjustWorldBookBudget(baseTokenBudget, proseMode)
-        val chapters = convId?.let {
-            runCatching { effectiveStoryChapterDao()?.getChaptersList(it).orEmpty() }.getOrDefault(emptyList())
-        }.orEmpty()
-        val currentChapterIdx = rpSession?.activeChapterId?.let { cid -> chapters.firstOrNull { it.id == cid }?.chapterIndex }
-            ?: chapters.lastOrNull { it.status == ChapterStatus.WRITING.code }?.chapterIndex
-            ?: chapters.lastOrNull()?.chapterIndex
-        val timelineIds = convId?.let {
-            runCatching { timelineNodeDao?.getTimelineNodes(it)?.map { n -> n.id }?.toSet().orEmpty() }.getOrDefault(emptySet())
-        }.orEmpty()
+        val patchedEntries = if (appSettings.enableCodexProgressionInjection) {
+            val chapters = convId?.let {
+                runCatching { effectiveStoryChapterDao()?.getChaptersList(it).orEmpty() }.getOrDefault(emptyList())
+            }.orEmpty()
+            val currentChapterIdx = rpSession?.activeChapterId?.let { cid -> chapters.firstOrNull { it.id == cid }?.chapterIndex }
+                ?: chapters.lastOrNull { it.status == ChapterStatus.WRITING.code }?.chapterIndex
+                ?: chapters.lastOrNull()?.chapterIndex
+            val timelineIds = convId?.let {
+                runCatching { timelineNodeDao?.getTimelineNodes(it)?.map { n -> n.id }?.toSet().orEmpty() }.getOrDefault(emptySet())
+            }.orEmpty()
 
-        val patchedEntries = rawEntries.map { entry ->
-            val progs = com.aiassistant.utils.CodexProgressionHelper.parse(entry.progressionsJson)
-            val patch = com.aiassistant.utils.CodexProgressionHelper.formatPromptPatch(progs, currentChapterIdx, timelineIds)
-            if (patch != null) entry.copy(content = "${entry.content.trim()}\n$patch") else entry
+            rawEntries.map { entry ->
+                val progs = com.aiassistant.utils.CodexProgressionHelper.parse(entry.progressionsJson)
+                val patch = com.aiassistant.utils.CodexProgressionHelper.formatPromptPatch(progs, currentChapterIdx, timelineIds)
+                if (patch != null) entry.copy(content = "${entry.content.trim()}\n$patch") else entry
+            }
+        } else {
+            rawEntries
         }
 
         val result = WorldBookActivation.selectAdvanced(
@@ -1869,10 +1880,11 @@ class AiRepository(
         } else null
         val constantWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone1Entries) }
         val dynamicWbBlock = wbResult?.let { com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(it.zone3Entries) }
+        val appSettings = personalizationManager.getSettings()
         val (dirNote, modeChipsText) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.resolveDirectorAndModeTail(
-            conversation, effective, roleplay, personalizationManager.getSettings()
+            conversation, effective, roleplay, appSettings
         )
-        val chapterBeatNote = if (roleplay) runCatching {
+        val chapterBeatNote = if (roleplay && appSettings.enableChapterBeatInjection) runCatching {
             com.aiassistant.AiAssistantApp.instance.roleplayRepository.buildActiveChapterBeatPrompt(conversationId)
         }.getOrNull() else null
         val system = buildEffectiveSystemPrompt(prompt.first, bundle.summary, bundle.memoryBlock,
@@ -2384,7 +2396,7 @@ class AiRepository(
         val renderedDynWb = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
             dynamicWbBlock, macroContext, appSettings.macroEngineEnabled
         ) { macroMutated = true }
-        val chapterBeatNote = if (isRoleplayConv && effectiveOptions.preparedDirectionContext == null) runCatching {
+        val chapterBeatNote = if (isRoleplayConv && appSettings.enableChapterBeatInjection && effectiveOptions.preparedDirectionContext == null) runCatching {
             com.aiassistant.AiAssistantApp.instance.roleplayRepository.buildActiveChapterBeatPrompt(conversationId)
         }.getOrNull() else null
         val dynamicTurnBlock = effectiveOptions.preparedDirectionContext?.dynamicTurnContext
@@ -2977,7 +2989,7 @@ class AiRepository(
         val renderedDynWb = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
             dynamicWbBlock, macroContext, appSettings.macroEngineEnabled
         ) { macroMutated = true }
-        val chapterBeatNote = if (isRoleplayConv && effectiveOptions.preparedDirectionContext == null) runCatching {
+        val chapterBeatNote = if (isRoleplayConv && appSettings.enableChapterBeatInjection && effectiveOptions.preparedDirectionContext == null) runCatching {
             com.aiassistant.AiAssistantApp.instance.roleplayRepository.buildActiveChapterBeatPrompt(conversationId)
         }.getOrNull() else null
         val dynamicTurnBlock = effectiveOptions.preparedDirectionContext?.dynamicTurnContext
@@ -3382,6 +3394,7 @@ class AiRepository(
             enableTimeline = overrides?.enableTimeline,
             enableExternalMemory = overrides?.enableExternalMemory,
             enableWorldBook = overrides?.enableWorldBook,
+            enablePersonalization = overrides?.enablePersonalization,
             activeWorldBookIds = overrides?.activeWorldBookIds,
             overrideSystemPrompt = overrides?.overrideSystemPrompt == true,
             systemPromptOverride = overrides?.systemPromptOverride,
@@ -3422,8 +3435,9 @@ class AiRepository(
             // 对话本身有系统提示词 -> 全局提示词 100% 0作用
             return Pair(convPrompt, true)
         }
-        // 对话本身无系统提示词 -> 自动继承使用全局提示词作为兜底
-        val globalPrompt = personalizationManager.getSettings().globalSystemPrompt.trim()
+        // 对话本身无系统提示词 -> 仅在用户显式开启「全局系统提示词」开关时才兜底生效
+        val appSettings = personalizationManager.getSettings()
+        val globalPrompt = if (appSettings.globalSystemPromptEnabled) appSettings.globalSystemPrompt.trim() else ""
         return if (globalPrompt.isNotBlank()) {
             Pair(globalPrompt, false)
         } else {
@@ -3583,6 +3597,7 @@ class AiRepository(
         enableTimeline = conversation.enableTimeline,
         enableExternalMemory = conversation.enableExternalMemory,
         enableWorldBook = conversation.enableWorldBook,
+        enablePersonalization = conversation.enablePersonalization,
         activeWorldBookIds = conversation.activeWorldBookIds
     )
 
@@ -4721,18 +4736,23 @@ class AiRepository(
                 listOfNotNull(olderSummary?.let { "<conversation_summary>\n历史摘要（已发生的早期背景，当前状态以近期原文和已确认设定为准）：\n$it\n</conversation_summary>" }, memoryBlock).joinToString("\n\n").ifBlank { null }, worldBookBlock)
         }
 
-        val basePrompt = """
-            你是一个可靠、清晰的 AI 助手。
-            - 优先回答用户最新的问题，同时结合本轮对话上下文。
-            - 默认使用用户当前消息的语言回答。
-            - 引用文件、图片或 OCR 内容时，尽量说明来自哪个附件。
-            - 不确定的信息要直接说明不确定，不要编造。
-            - 用户明确指定格式、语气、称谓要求或步骤时，优先遵守用户要求。严禁违背任何已设定的称谓禁忌或负向约束。
-        """.trimIndent()
+        val appSettings = personalizationManager.getSettings()
+        val basePrompt = if (appSettings.defaultAssistantBasePromptEnabled) {
+            """
+                你是一个可靠、清晰的 AI 助手。
+                - 优先回答用户最新的问题，同时结合本轮对话上下文。
+                - 默认使用用户当前消息的语言回答。
+                - 引用文件、图片或 OCR 内容时，尽量说明来自哪个附件。
+                - 不确定的信息要直接说明不确定，不要编造。
+                - 用户明确指定格式、语气、称谓要求或步骤时，优先遵守用户要求。严禁违背任何已设定的称谓禁忌或负向约束。
+            """.trimIndent()
+        } else null
 
-        val personalizationPart = personalizationManager.buildPrompt()?.let {
-            "【用户个性化习惯偏好（通用背景引导）】\n$it\n（注：当个性化偏好与上方的系统提示词发生任何冲突时，严格以上方的系统提示词为最高准则。）"
-        }
+        val personalizationPart = if (options?.enablePersonalization == true) {
+            personalizationManager.buildPrompt()?.let {
+                "【用户个性化习惯偏好（通用背景引导）】\n$it\n（注：当个性化偏好与上方的系统提示词发生任何冲突时，严格以上方的系统提示词为最高准则。）"
+            }
+        } else null
 
         val promptPart = customPrompt?.takeIf { it.isNotBlank() }?.let {
             if (isConversationSpecific) {
@@ -8347,6 +8367,7 @@ class AiRepository(
                 enableWebSearch = originalConv.enableWebSearch,
                 enableSessionMemory = originalConv.enableSessionMemory,
                 enableTimeline = originalConv.enableTimeline,
+                enablePersonalization = originalConv.enablePersonalization,
                 enableInputInjection = originalConv.enableInputInjection,
                 inputInjectionTrigger = originalConv.inputInjectionTrigger,
                 enableReplyDirections = originalConv.enableReplyDirections,

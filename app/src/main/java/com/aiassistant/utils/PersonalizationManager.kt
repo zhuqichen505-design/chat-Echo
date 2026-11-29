@@ -139,7 +139,10 @@ object EchoModelMarkStyle {
 
 data class PersonalizationSettings(
     val globalSystemPrompt: String = "",
+    val globalSystemPromptEnabled: Boolean = false,
     val globalRoleplayPrompt: String = "",
+    val globalRoleplayPromptEnabled: Boolean = false,
+    val defaultAssistantBasePromptEnabled: Boolean = false,
     val enabled: Boolean = true,
     val aboutUser: String = "",
     val responseStyle: String = "",
@@ -187,8 +190,8 @@ data class PersonalizationSettings(
     val embeddingEnabled: Boolean = false,
     val embeddingApiConfigId: Long = 0L,
     val embeddingModel: String = "",
-    val enableSettingContinuityAnchor: Boolean = true,
-    val enablePlotChunkRecall: Boolean = true,
+    val enableSettingContinuityAnchor: Boolean = false,
+    val enablePlotChunkRecall: Boolean = false,
     val sensitiveCompressionMode: String = EchoSensitiveCompressionMode.ROLEPLAY_AUTO,
     val useAuxiliaryModelForCompression: Boolean = false,
     // P1-1 无损结构化语气分段与普通对话语气工具（默认均关闭，零学习与迁移成本）
@@ -197,11 +200,17 @@ data class PersonalizationSettings(
     val soulToneStyle: String = "",
     val soulBoundaries: String = "",
     val ordinaryChatToneToolsEnabled: Boolean = false,
-    // P1-4 & P2-4 宏引擎、双态正则与 AI 套话标黄配置
-    val macroEngineEnabled: Boolean = true,
-    val regexEngineEnabled: Boolean = true,
+    // P1-4 & P2-4 宏引擎、双态正则与 AI 套话标黄配置（全部默认关闭，按需开启）
+    val macroEngineEnabled: Boolean = false,
+    val regexEngineEnabled: Boolean = false,
     val aiClicheHighlightEnabled: Boolean = false,
-    val aiClicheBlacklist: String = ""
+    val aiClicheBlacklist: String = "",
+    // 创作工作台 HUD 与增强上下文注入开关（全部默认关闭，不允许强制启用）
+    val showStoryStudioHud: Boolean = false,
+    val enableChapterBeatInjection: Boolean = false,
+    val enableForeshadowingInjection: Boolean = false,
+    val enableCodexProgressionInjection: Boolean = false,
+    val enableStyleDnaInjection: Boolean = false
 )
 
 class PersonalizationManager(private val context: Context) {
@@ -292,7 +301,10 @@ class PersonalizationManager(private val context: Context) {
 
         return PersonalizationSettings(
             globalSystemPrompt = globalPrompt,
+            globalSystemPromptEnabled = prefs.getBoolean(KEY_GLOBAL_PROMPT_ENABLED, false),
             globalRoleplayPrompt = globalRpPrompt,
+            globalRoleplayPromptEnabled = prefs.getBoolean(KEY_GLOBAL_ROLEPLAY_PROMPT_ENABLED, false),
+            defaultAssistantBasePromptEnabled = prefs.getBoolean(KEY_DEFAULT_ASSISTANT_BASE_PROMPT_ENABLED, false),
             enabled = prefs.getBoolean(KEY_ENABLED, true),
             aboutUser = prefs.getString(KEY_ABOUT_USER, "").orEmpty(),
             responseStyle = prefs.getString(KEY_RESPONSE_STYLE, "").orEmpty(),
@@ -339,8 +351,8 @@ class PersonalizationManager(private val context: Context) {
             embeddingEnabled = prefs.getBoolean(KEY_EMBEDDING_ENABLED, false),
             embeddingApiConfigId = prefs.getLong(KEY_EMBEDDING_API_CONFIG_ID, 0L),
             embeddingModel = prefs.getString(KEY_EMBEDDING_MODEL, "").orEmpty(),
-            enableSettingContinuityAnchor = prefs.getBoolean(KEY_ENABLE_SETTING_CONTINUITY_ANCHOR, true),
-            enablePlotChunkRecall = prefs.getBoolean(KEY_ENABLE_PLOT_CHUNK_RECALL, true),
+            enableSettingContinuityAnchor = prefs.getBoolean(KEY_ENABLE_SETTING_CONTINUITY_ANCHOR, false),
+            enablePlotChunkRecall = prefs.getBoolean(KEY_ENABLE_PLOT_CHUNK_RECALL, false),
             sensitiveCompressionMode = EchoSensitiveCompressionMode.sanitize(
                 prefs.getString(KEY_SENSITIVE_COMPRESSION_MODE, EchoSensitiveCompressionMode.ROLEPLAY_AUTO)
             ),
@@ -350,10 +362,15 @@ class PersonalizationManager(private val context: Context) {
             soulToneStyle = prefs.getString(KEY_SOUL_TONE_STYLE, "").orEmpty(),
             soulBoundaries = prefs.getString(KEY_SOUL_BOUNDARIES, "").orEmpty(),
             ordinaryChatToneToolsEnabled = prefs.getBoolean(KEY_ORDINARY_CHAT_TONE_TOOLS_ENABLED, false),
-            macroEngineEnabled = prefs.getBoolean(KEY_MACRO_ENGINE_ENABLED, true),
-            regexEngineEnabled = prefs.getBoolean(KEY_REGEX_ENGINE_ENABLED, true),
+            macroEngineEnabled = prefs.getBoolean(KEY_MACRO_ENGINE_ENABLED, false),
+            regexEngineEnabled = prefs.getBoolean(KEY_REGEX_ENGINE_ENABLED, false),
             aiClicheHighlightEnabled = prefs.getBoolean(KEY_AI_CLICHE_HIGHLIGHT_ENABLED, false),
-            aiClicheBlacklist = prefs.getString(KEY_AI_CLICHE_BLACKLIST, "").orEmpty()
+            aiClicheBlacklist = prefs.getString(KEY_AI_CLICHE_BLACKLIST, "").orEmpty(),
+            showStoryStudioHud = prefs.getBoolean(KEY_SHOW_STORY_STUDIO_HUD, false),
+            enableChapterBeatInjection = prefs.getBoolean(KEY_ENABLE_CHAPTER_BEAT_INJECTION, false),
+            enableForeshadowingInjection = prefs.getBoolean(KEY_ENABLE_FORESHADOWING_INJECTION, false),
+            enableCodexProgressionInjection = prefs.getBoolean(KEY_ENABLE_CODEX_PROGRESSION_INJECTION, false),
+            enableStyleDnaInjection = prefs.getBoolean(KEY_ENABLE_STYLE_DNA_INJECTION, false)
         )
     }
 
@@ -361,7 +378,10 @@ class PersonalizationManager(private val context: Context) {
         legacyPrefs.edit().putString("global_system_prompt", settings.globalSystemPrompt).apply()
         return prefs.edit()
             .putString(KEY_GLOBAL_PROMPT, settings.globalSystemPrompt)
+            .putBoolean(KEY_GLOBAL_PROMPT_ENABLED, settings.globalSystemPromptEnabled)
             .putString(KEY_GLOBAL_ROLEPLAY_PROMPT, settings.globalRoleplayPrompt)
+            .putBoolean(KEY_GLOBAL_ROLEPLAY_PROMPT_ENABLED, settings.globalRoleplayPromptEnabled)
+            .putBoolean(KEY_DEFAULT_ASSISTANT_BASE_PROMPT_ENABLED, settings.defaultAssistantBasePromptEnabled)
             .putBoolean(KEY_ENABLED, settings.enabled)
             .putString(KEY_ABOUT_USER, settings.aboutUser)
             .putString(KEY_RESPONSE_STYLE, settings.responseStyle)
@@ -421,6 +441,11 @@ class PersonalizationManager(private val context: Context) {
             .putBoolean(KEY_REGEX_ENGINE_ENABLED, settings.regexEngineEnabled)
             .putBoolean(KEY_AI_CLICHE_HIGHLIGHT_ENABLED, settings.aiClicheHighlightEnabled)
             .putString(KEY_AI_CLICHE_BLACKLIST, settings.aiClicheBlacklist)
+            .putBoolean(KEY_SHOW_STORY_STUDIO_HUD, settings.showStoryStudioHud)
+            .putBoolean(KEY_ENABLE_CHAPTER_BEAT_INJECTION, settings.enableChapterBeatInjection)
+            .putBoolean(KEY_ENABLE_FORESHADOWING_INJECTION, settings.enableForeshadowingInjection)
+            .putBoolean(KEY_ENABLE_CODEX_PROGRESSION_INJECTION, settings.enableCodexProgressionInjection)
+            .putBoolean(KEY_ENABLE_STYLE_DNA_INJECTION, settings.enableStyleDnaInjection)
             .commit()
     }
 
@@ -485,7 +510,10 @@ class PersonalizationManager(private val context: Context) {
 
     companion object {
         private const val KEY_GLOBAL_PROMPT = "global_prompt"
+        private const val KEY_GLOBAL_PROMPT_ENABLED = "global_prompt_enabled"
         private const val KEY_GLOBAL_ROLEPLAY_PROMPT = "global_roleplay_prompt"
+        private const val KEY_GLOBAL_ROLEPLAY_PROMPT_ENABLED = "global_roleplay_prompt_enabled"
+        private const val KEY_DEFAULT_ASSISTANT_BASE_PROMPT_ENABLED = "default_assistant_base_prompt_enabled"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_ABOUT_USER = "about_user"
         private const val KEY_RESPONSE_STYLE = "response_style"
@@ -550,6 +578,11 @@ class PersonalizationManager(private val context: Context) {
         private const val KEY_REGEX_ENGINE_ENABLED = "regex_engine_enabled"
         private const val KEY_AI_CLICHE_HIGHLIGHT_ENABLED = "ai_cliche_highlight_enabled"
         private const val KEY_AI_CLICHE_BLACKLIST = "ai_cliche_blacklist"
+        private const val KEY_SHOW_STORY_STUDIO_HUD = "show_story_studio_hud"
+        private const val KEY_ENABLE_CHAPTER_BEAT_INJECTION = "enable_chapter_beat_injection"
+        private const val KEY_ENABLE_FORESHADOWING_INJECTION = "enable_foreshadowing_injection"
+        private const val KEY_ENABLE_CODEX_PROGRESSION_INJECTION = "enable_codex_progression_injection"
+        private const val KEY_ENABLE_STYLE_DNA_INJECTION = "enable_style_dna_injection"
 
         /**
          * 脚手架自动剥离：移除 HTML 注释、纯说明型 Markdown 标题和 `>` 引用引导行，

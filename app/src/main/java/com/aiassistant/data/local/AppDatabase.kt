@@ -36,7 +36,7 @@ import com.aiassistant.domain.model.*
         ForeshadowingItem::class,
         RegexRuleEntity::class
     ],
-    version = 39,
+    version = 40,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -84,6 +84,7 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_36_37: Migration get() = AppDatabaseMigrations.MIGRATION_36_37
         val MIGRATION_37_38: Migration get() = AppDatabaseMigrations.MIGRATION_37_38
         val MIGRATION_38_39: Migration get() = AppDatabaseMigrations.MIGRATION_38_39
+        val MIGRATION_39_40: Migration get() = AppDatabaseMigrations.MIGRATION_39_40
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
