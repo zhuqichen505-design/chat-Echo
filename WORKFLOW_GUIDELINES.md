@@ -33,6 +33,7 @@
 - Release 构建 `assembleRelease --no-daemon` 退出 0，6 分 33 秒；排他复制为本机发布目录 `Echo-v2.9.7.apk`（251 → 252 文件、250 → 251 APK，全部历史包保留）。
 - APK 审计：`Echo-v2.9.7.apk` 45,786,335 字节，SHA-256 `b7dd344075d187153570e087adee4db380b8bef920478b8d0fa70fe11f3d5313`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过），`resources.arsc` 与 186 张位图与 2.9.6 一致，DEX 7,816,528 字节、唯一字符串 33,683 条（+401 / -115），隐私扫描新增命中 0。
 - 隐私核查：暂存区全量文件（源码/测试/配置/文档）、文件名、作者身份（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 176 条中文 DEX 字符串逐条核验命中 0。
+- 发布核验：版本提交 `4c3c672` 与 annotated 标签 `v2.9.7`（对象 `44cec09`）已推送并核验；Release 为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（45,786,335 字节）一致，正文与 `release-notes/latest.md` 同步；远端旧 v2.9.6 Release / 标签已撤，本机 `v2.9.6` 标签（`91af084`）与全部历史 APK 保留。
 - 未连接真机；真机覆盖升级、真实模型/Embedding 网关与长对话设定/时间线全屏工作台手感待人工验收。
 
 ## 2026-11-27 · 发布 Echo 2.9.6（M1/M2/M3 长期记忆重构、设定近端防遗忘锚点与分批容错/超额压缩）

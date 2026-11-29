@@ -14,6 +14,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，6 分 33 秒。`Echo-v2.
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.6 一致；DEX 7,816,528 字节（+115,112 字节），字符串 33,689 条（唯一 33,683 条，较 2.9.6 +401 / -115），新增 176 条可读中文经人工逐条核验均为本版记忆/向量/分块/工作台文案与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（251 → 252 文件，250 → 251 APK），全部历史包保留。
 
+发布核验：版本提交 `4c3c672` 与 annotated 标签 `v2.9.7`（对象 `44cec09`）已推送，远端 main 与 peeled 标签一致；Release 为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（45,786,335 字节）均与本机一致；远端旧 v2.9.6 Release / 标签已撤，本机 `v2.9.6` 标签（`91af084`）与全部历史 APK 保留。
+
 设备边界：未连接真机；真机覆盖升级安装、真实模型与 Embedding 网关召回效果、旧累计分块重建及数百条设定/时间线全屏工作台滚动手感待人工实机复验。
 
 ## 2026-11-27 · 2.9.6 长期记忆（M1/M2/M3）重构、设定近端防遗忘锚点与分批容错/超额压缩

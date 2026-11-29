@@ -25,6 +25,8 @@
 
 APK 元数据与审计：`Echo-v2.9.7.apk` 45,786,335 字节，SHA-256 `b7dd344075d187153570e087adee4db380b8bef920478b8d0fa70fe11f3d5313`；`com.aiassistant`、2.9.7/242、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.6 一致；DEX 7,816,528 字节（+115,112 字节），字符串 33,689 条（唯一 33,683 条，较 2.9.6 +401 / -115），新增 176 条可读中文经人工逐条核验均为本版记忆/向量/分块/工作台文案与版本号，隐私扫描新增命中 0。未连接真机，真机覆盖升级、真实模型/Embedding 网关与长列表工作台手感待人工验收。
 
+发布核验：版本提交 `4c3c672a5b069f7f07f2699113bfe181306a2af9` 与 annotated 标签 `v2.9.7`（对象 `44cec094a37a653a298982fb757d2dfad012d5b1`）已推送，`git ls-remote` 核验远端 main 与 peeled 标签均指向该提交；Echo 2.9.7 Release 为 Latest，唯一附件 `Echo-v2.9.7.apk` 的平台 digest（`sha256:b7dd344075d187153570e087adee4db380b8bef920478b8d0fa70fe11f3d5313`）、独立下载 SHA-256 与大小（45,786,335 字节）均与本机一致。按仅保留最新版策略已删除远端旧 v2.9.6 Release 与远端标签；本机 `v2.9.6` 标签（`91af0842f36927edec71329d42c580e8fa3ab60c`，仅本机、未推送）与全部历史 APK 保留（252 文件 / 251 APK）。
+
 ## 2026-11-27 · 发布 Echo 2.9.6（M1/M2/M3 长期记忆重构、设定近端防遗忘锚点与分批容错/超额压缩）
 
 版本由 2.9.5/240 递增至 2.9.6/241（仅更新 `app/build.gradle.kts`）；Room 由 v37（20 实体）显式升级至 **v38（22 实体）**，经 `MIGRATION_37_38` 保留全部历史数据并导出 `app/schemas/com.aiassistant.data.local.AppDatabase/38.json`。
