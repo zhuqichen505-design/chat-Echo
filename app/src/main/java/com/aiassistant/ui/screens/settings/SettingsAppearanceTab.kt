@@ -50,8 +50,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -79,6 +83,9 @@ import com.aiassistant.domain.model.ModelCustomSettings
 import com.aiassistant.domain.model.PromptTemplate
 import com.aiassistant.ui.components.EchoGlassCard
 import com.aiassistant.ui.components.EchoGlassSubPanelShape
+import com.aiassistant.ui.theme.EchoFrameOrnament
+import com.aiassistant.ui.theme.EchoThemeStyle
+import com.aiassistant.ui.theme.echoColorScheme
 import com.aiassistant.ui.theme.echoThemeStyleFor
 import com.aiassistant.ui.components.EchoStreamingIndicator
 import com.aiassistant.ui.components.EchoModelMark
@@ -505,36 +512,31 @@ fun AppearanceTab(
                 Text("主题预设", style = MaterialTheme.typography.titleMedium)
                 Text("主题同步首页、对话页、设置、弹窗和编辑控件的颜色、材质、形状与排版。用过的图片保留在背景历史中，可随时恢复。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val isDarkPreview = MaterialTheme.colorScheme.background.luminance() < 0.5f
                 Column(Modifier.fillMaxWidth().selectableGroup()) {
                     val presets = listOf(
-                        AppearancePresetOption(EchoAppearancePreset.EXISTING, "经典", "液态玻璃折射、柔和圆角与经典 Echo 配色", listOf(0xFF3B82F6, 0xFF38BDF8, 0xFFFB7185)),
-                        AppearancePresetOption(EchoAppearancePreset.CLEAR_SKY, "晴空", "气流曲线、地平线露点、宽圆角与舒展排版", listOf(0xFF2C73B7, 0xFF83D3F0, 0xFFEDF4FC)),
-                        AppearancePresetOption(EchoAppearancePreset.NIGHT_VOYAGE, "夜航", "航海双环罗盘、羊皮纤维、衬线书题与日志标签", listOf(0xFF172B29, 0xFFD6BB83, 0xFFA5C9AD)),
-                        AppearancePresetOption(EchoAppearancePreset.INDEX, "索引", "目录卡纸横格、穿孔挂签气泡、衬线标题与等宽标签", listOf(0xFFAF4D34, 0xFFF0E7DF, 0xFF706354)),
-                        AppearancePresetOption(EchoAppearancePreset.MONO, "墨白", "瑞士四栏网格、黑白粗重版式线、直角秩序与等宽标注", listOf(0xFF242424, 0xFFE9E9E9, 0xFFFFFFFF)),
-                        AppearancePresetOption(EchoAppearancePreset.DECKLE, "毛边文库", "毛边页缘折影、针脚书脊、暖纸铅墨与首行缩进排版", listOf(0xFFF2E8D3, 0xFF8B3E2D, 0xFFEADAC0)),
-                        AppearancePresetOption(EchoAppearancePreset.COTTON, "棉纸诗笺", "棉纸直行诗栏、松绿蓝墨、三点诗节分隔与舒展留白", listOf(0xFFF4F5F1, 0xFF375D70, 0xFFDDE6E6)),
-                        AppearancePresetOption(EchoAppearancePreset.FOLIO, "拾页", "书行双栏红批注、章节节号、页边助记线与典籍排版", listOf(0xFFF3EDDF, 0xFF6F3345, 0xFFB9A78A)),
-                        AppearancePresetOption(EchoAppearancePreset.SONAR, "声呐", "雷达扫描网格、45°切角面板、脉冲分隔与遥测 HUD", listOf(0xFF071411, 0xFF63F5D2, 0xFF82D7E8)),
-                        AppearancePresetOption(EchoAppearancePreset.BAUHAUS, "构型", "红蓝黄三原色几何、粗描边、实体硬阴影与方正版式", listOf(0xFFF2EDDF, 0xFFC93F32, 0xFF1668B4)),
-                        AppearancePresetOption(EchoAppearancePreset.CELADON, "青瓷", "天青冰裂釉纹、双唇暖金高光、印章前缀与瓷环分隔", listOf(0xFFEDF3F0, 0xFF286860, 0xFF825F32)),
-                        AppearancePresetOption(EchoAppearancePreset.BLUEPRINT, "蓝图", "双轴工程标尺网格、注册角标与图签线框、等宽批注", listOf(0xFF0A1B2E, 0xFF7EC0FF, 0xFFA83D2A)),
-                        AppearancePresetOption(EchoAppearancePreset.LACQUER, "漆匣", "丝缎大漆回纹页框、描金双线菱结、典籍缩进排版", listOf(0xFF151110, 0xFFE4B96E, 0xFF9E2B22)),
-                        AppearancePresetOption(EchoAppearancePreset.EDITION, "晨刊", "新闻纸分栏线、宋体正文、裁切角标与三线刊头", listOf(0xFFF1ECE1, 0xFFA63A2B, 0xFF1B1A17)),
-                        AppearancePresetOption(EchoAppearancePreset.SCREENING, "放映室", "银盐/暗黑胶片齿孔、场记斜纹气泡、字幕条与时间码", listOf(0xFF0B0C0E, 0xFF9C2935, 0xFFC8B78D))
+                        AppearancePresetOption(EchoAppearancePreset.EXISTING, "经典", "液态光学玻璃、双缘微光折射、柔和圆角与经典 Echo 配色"),
+                        AppearancePresetOption(EchoAppearancePreset.CLEAR_SKY, "晴空", "双层气流与晨光晕弧、渐隐露点地平线、清晰细黑体与舒展排版"),
+                        AppearancePresetOption(EchoAppearancePreset.NIGHT_VOYAGE, "夜航", "航海图经纬与大圆航向弧、黄铜四芒星、铆钉日志与航程分隔"),
+                        AppearancePresetOption(EchoAppearancePreset.INDEX, "索引", "目录卡朱红双栏与中央归档孔、穿孔挂签气泡、衬线标题与等宽标签"),
+                        AppearancePresetOption(EchoAppearancePreset.MONO, "墨白", "瑞士四栏网格、纯粹黑白语法与反色表头、厚重版式线与直角秩序"),
+                        AppearancePresetOption(EchoAppearancePreset.DECKLE, "毛边文库", "双层毛边页缘与线装针脚孔眼、书叶菱饰章尾、暖纸铅墨与 2em 缩进"),
+                        AppearancePresetOption(EchoAppearancePreset.COTTON, "棉纸诗笺", "乌丝栏花笺与折角回钩、小薇清雅诗题、三点诗节分隔与留白呼吸"),
+                        AppearancePresetOption(EchoAppearancePreset.FOLIO, "拾页", "书行双栏朱墨批注与行首节刻、典籍双柱分隔、页边环结与校勘排版"),
+                        AppearancePresetOption(EchoAppearancePreset.SONAR, "声呐", "雷达扫描扇区与回波光点、45°切角高亮斜边、脉冲分隔与荧光遥测"),
+                        AppearancePresetOption(EchoAppearancePreset.BAUHAUS, "构型", "红蓝黄三原色几何轴与三色引文柱、粗描边、实体硬阴影与方正版式"),
+                        AppearancePresetOption(EchoAppearancePreset.CELADON, "青瓷", "天青金丝铁线冰裂釉、玉釉渐隐高光与暖金唇边、小薇宋题与涟漪玉环"),
+                        AppearancePresetOption(EchoAppearancePreset.BLUEPRINT, "蓝图", "双轴工程标尺与右下 CAD 图签格、红铅基准点、斜刻尺寸线与等宽标注"),
+                        AppearancePresetOption(EchoAppearancePreset.LACQUER, "漆匣", "丝缎大漆四角回纹页框、描金双框与菱扣匾额、朱金双线与典籍排版"),
+                        AppearancePresetOption(EchoAppearancePreset.EDITION, "晨刊", "新闻纸分栏与十字套准靶、双线刊头与引语双眉、宋体正文与书本表"),
+                        AppearancePresetOption(EchoAppearancePreset.SCREENING, "放映室", "银盐/暗房胶片齿孔与片门角标、斜纹场记板气泡、字幕条与时间码")
                     )
                     presets.forEach { preset ->
                         val selected = settings.appearancePreset == preset.id
                         val presetStyle = remember(preset.id) { echoThemeStyleFor(preset.id) }
-                        val swatchCorner = if (!presetStyle.flatSurfaces) 8.dp
-                            else (presetStyle.panelCornerRadius.value * 0.35f).coerceIn(1.5f, 8f).dp
-                        val swatchShape = if (presetStyle.cutCorners) CutCornerShape(swatchCorner)
-                            else RoundedCornerShape(swatchCorner)
-                        val swatchBorderWidth = if (presetStyle.strongOutline) 1.2.dp else 0.6.dp
-                        val swatchBorderColor = if (presetStyle.strongOutline) MaterialTheme.colorScheme.outline
-                            else MaterialTheme.colorScheme.outlineVariant
+                        val presetColors = remember(preset.id, isDarkPreview) { echoColorScheme(preset.id, isDarkPreview) }
                         Row(
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp)
+                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 68.dp)
                                 .clip(MaterialTheme.shapes.medium)
                                 .selectable(selected = selected, role = Role.RadioButton, onClick = {
                                     saveVisualPreference("已应用「${preset.label}」主题") { it.copy(appearancePreset = preset.id) }
@@ -543,48 +545,24 @@ fun AppearanceTab(
                         ) {
                             RadioButton(selected = selected, onClick = null)
                             Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(preset.label, modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        val shadowColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                                        preset.colors.forEach { color ->
-                                            if (presetStyle.hardShadow) {
-                                                Box(modifier = Modifier.size(18.dp)) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .align(Alignment.BottomEnd)
-                                                            .size(16.dp)
-                                                            .clip(swatchShape)
-                                                            .background(shadowColor)
-                                                    )
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .align(Alignment.TopStart)
-                                                            .size(16.dp)
-                                                            .clip(swatchShape)
-                                                            .background(Color(color))
-                                                            .border(swatchBorderWidth, swatchBorderColor, swatchShape)
-                                                    )
-                                                }
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(16.dp)
-                                                        .clip(swatchShape)
-                                                        .background(Color(color))
-                                                        .border(swatchBorderWidth, swatchBorderColor, swatchShape)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Text(preset.description, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    preset.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                Text(
+                                    preset.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
+                            Spacer(Modifier.width(10.dp))
+                            ThemePresetMiniPreview(
+                                colors = presetColors,
+                                style = presetStyle,
+                                selected = selected
+                            )
                         }
                     }
                 }
@@ -1455,9 +1433,211 @@ private fun StoryReadingPreviewCard(
 private data class AppearancePresetOption(
     val id: String,
     val label: String,
-    val description: String,
-    val colors: List<Long>
+    val description: String
 )
+
+/** 实时微缩材质卡预览：按当前浅/深模式实时呈现各主题真实色板、几何轮廓与招牌细节工艺。 */
+@Composable
+private fun ThemePresetMiniPreview(
+    colors: ColorScheme,
+    style: EchoThemeStyle,
+    selected: Boolean
+) {
+    val cornerDp = if (!style.flatSurfaces) 10.dp
+        else (style.panelCornerRadius.value * 0.42f).coerceIn(1.5f, 10f).dp
+    val shape = if (style.cutCorners) CutCornerShape(cornerDp) else RoundedCornerShape(cornerDp)
+    val borderWidth = when {
+        selected -> 1.8.dp
+        style.strongOutline -> 1.3.dp
+        else -> 0.85.dp
+    }
+    val borderColor = when {
+        selected -> colors.primary
+        style.strongOutline -> colors.outline
+        else -> colors.outlineVariant
+    }
+    Box(
+        modifier = Modifier
+            .size(width = 68.dp, height = 44.dp)
+            .clearAndSetSemantics { }
+    ) {
+        if (style.hardShadow) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(width = 65.dp, height = 41.dp)
+                    .clip(shape)
+                    .background(colors.onSurface.copy(alpha = 0.82f))
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .align(if (style.hardShadow) Alignment.TopStart else Alignment.Center)
+                .size(width = 65.dp, height = 41.dp)
+                .clip(shape)
+                .background(colors.background)
+                .border(borderWidth, borderColor, shape)
+        ) {
+            val w = size.width
+            val h = size.height
+            // 1. 主题微缩背景底纹与工艺特征
+            when (style.frameOrnament) {
+                EchoFrameOrnament.None -> {
+                    // 经典：液态玻璃斜向折射高光 + 三色微光点
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                            start = Offset(0f, 0f),
+                            end = Offset(w * .75f, h * .75f)
+                        )
+                    )
+                    drawCircle(colors.primary.copy(alpha = .75f), 2.2.dp.toPx(), Offset(8.dp.toPx(), 8.dp.toPx()))
+                    drawCircle(colors.secondary.copy(alpha = .65f), 1.8.dp.toPx(), Offset(13.5.dp.toPx(), 8.dp.toPx()))
+                    drawCircle(colors.tertiary.copy(alpha = .60f), 1.5.dp.toPx(), Offset(18.dp.toPx(), 8.dp.toPx()))
+                }
+                EchoFrameOrnament.SkyHorizon -> {
+                    val arc = Path().apply {
+                        moveTo(0f, h * .34f)
+                        cubicTo(w * .3f, h * .22f, w * .68f, h * .46f, w, h * .30f)
+                    }
+                    drawPath(arc, colors.primary.copy(alpha = .32f), style = Stroke(width = .8.dp.toPx()))
+                    drawLine(colors.primary.copy(alpha = .45f), Offset(8.dp.toPx(), 4.dp.toPx()), Offset(w - 8.dp.toPx(), 4.dp.toPx()), .7.dp.toPx())
+                    drawCircle(colors.secondary, 1.8.dp.toPx(), Offset(w * .74f, 4.dp.toPx()))
+                }
+                EchoFrameOrnament.VoyageCompass -> {
+                    drawLine(colors.primary.copy(alpha = .24f), Offset(w * .5f, 0f), Offset(w * .5f, h), .55.dp.toPx())
+                    drawLine(colors.primary.copy(alpha = .24f), Offset(0f, h * .5f), Offset(w, h * .5f), .55.dp.toPx())
+                    val cx = w - 10.dp.toPx()
+                    val cy = h - 9.dp.toPx()
+                    drawCircle(colors.secondary.copy(alpha = .65f), 4.5.dp.toPx(), Offset(cx, cy), style = Stroke(width = .7.dp.toPx()))
+                    drawCircle(colors.primary, 1.3.dp.toPx(), Offset(cx, cy))
+                }
+                EchoFrameOrnament.IndexTab -> {
+                    drawLine(colors.primary.copy(alpha = .62f), Offset(0f, 8.dp.toPx()), Offset(w, 8.dp.toPx()), .8.dp.toPx())
+                    drawLine(colors.onSurface.copy(alpha = .14f), Offset(0f, 16.dp.toPx()), Offset(w, 16.dp.toPx()), .5.dp.toPx())
+                    drawLine(colors.onSurface.copy(alpha = .14f), Offset(0f, 24.dp.toPx()), Offset(w, 24.dp.toPx()), .5.dp.toPx())
+                    drawRect(colors.primary.copy(alpha = .75f), Offset(w - 16.dp.toPx(), 2.dp.toPx()), Size(11.dp.toPx(), 3.5.dp.toPx()))
+                }
+                EchoFrameOrnament.SwissRule -> {
+                    drawLine(colors.onSurface.copy(alpha = .14f), Offset(w * .33f, 0f), Offset(w * .33f, h), .5.dp.toPx())
+                    drawLine(colors.onSurface.copy(alpha = .14f), Offset(w * .66f, 0f), Offset(w * .66f, h), .5.dp.toPx())
+                    drawRect(colors.primary, Offset(3.dp.toPx(), 2.dp.toPx()), Size(18.dp.toPx(), 2.6.dp.toPx()))
+                }
+                EchoFrameOrnament.DeckleSpine -> {
+                    drawLine(colors.primary.copy(alpha = .50f), Offset(5.dp.toPx(), 3.dp.toPx()), Offset(5.dp.toPx(), h - 3.dp.toPx()), .9.dp.toPx())
+                    listOf(.25f, .52f, .78f).forEach { f ->
+                        drawLine(colors.primary.copy(alpha = .65f), Offset(3.5.dp.toPx(), h * f), Offset(6.5.dp.toPx(), h * f), .8.dp.toPx())
+                    }
+                    drawLine(colors.outlineVariant, Offset(w - 2.5.dp.toPx(), 0f), Offset(w - 1.5.dp.toPx(), h), .8.dp.toPx())
+                }
+                EchoFrameOrnament.LetterSlip -> {
+                    val ins = 5.dp.toPx()
+                    drawLine(colors.primary.copy(alpha = .50f), Offset(ins, 4.dp.toPx()), Offset(ins, h - 4.dp.toPx()), .8.dp.toPx())
+                    drawLine(colors.primary.copy(alpha = .50f), Offset(w - ins, 4.dp.toPx()), Offset(w - ins, h - 4.dp.toPx()), .8.dp.toPx())
+                    drawCircle(colors.primary.copy(alpha = .65f), 1.dp.toPx(), Offset(w * .5f - 3.dp.toPx(), h - 5.dp.toPx()))
+                    drawCircle(colors.primary.copy(alpha = .80f), 1.dp.toPx(), Offset(w * .5f, h - 5.dp.toPx()))
+                    drawCircle(colors.primary.copy(alpha = .65f), 1.dp.toPx(), Offset(w * .5f + 3.dp.toPx(), h - 5.dp.toPx()))
+                }
+                EchoFrameOrnament.FolioMargin -> {
+                    drawLine(colors.primary.copy(alpha = .65f), Offset(7.dp.toPx(), 2.dp.toPx()), Offset(7.dp.toPx(), h - 2.dp.toPx()), 1.dp.toPx())
+                    drawLine(colors.secondary.copy(alpha = .45f), Offset(9.2.dp.toPx(), 2.dp.toPx()), Offset(9.2.dp.toPx(), h - 2.dp.toPx()), .55.dp.toPx())
+                    drawCircle(colors.primary, 1.4.dp.toPx(), Offset(7.dp.toPx(), 7.dp.toPx()))
+                }
+                EchoFrameOrnament.SonarReticle -> {
+                    var gx = 10.dp.toPx()
+                    while (gx < w) { drawLine(colors.primary.copy(alpha = .16f), Offset(gx, 0f), Offset(gx, h), .5.dp.toPx()); gx += 10.dp.toPx() }
+                    var gy = 10.dp.toPx()
+                    while (gy < h) { drawLine(colors.primary.copy(alpha = .16f), Offset(0f, gy), Offset(w, gy), .5.dp.toPx()); gy += 10.dp.toPx() }
+                    drawCircle(colors.primary.copy(alpha = .48f), 7.dp.toPx(), Offset(w - 10.dp.toPx(), 10.dp.toPx()), style = Stroke(width = .7.dp.toPx()))
+                    drawCircle(colors.secondary, 1.6.dp.toPx(), Offset(w - 10.dp.toPx(), 10.dp.toPx()))
+                }
+                EchoFrameOrnament.BauhausBlock -> {
+                    drawRect(colors.primary, Offset(0f, 0f), Size(18.dp.toPx(), 3.2.dp.toPx()))
+                    drawRect(colors.secondary, Offset(18.dp.toPx(), 0f), Size(9.dp.toPx(), 3.2.dp.toPx()))
+                    drawRect(colors.tertiary, Offset(27.dp.toPx(), 0f), Size(6.dp.toPx(), 3.2.dp.toPx()))
+                }
+                EchoFrameOrnament.CeramicRim -> {
+                    drawLine(colors.primary.copy(alpha = .24f), Offset(8.dp.toPx(), 6.dp.toPx()), Offset(24.dp.toPx(), 18.dp.toPx()), .6.dp.toPx())
+                    drawLine(colors.secondary.copy(alpha = .35f), Offset(24.dp.toPx(), 18.dp.toPx()), Offset(38.dp.toPx(), 10.dp.toPx()), .6.dp.toPx())
+                    drawLine(Color.White.copy(alpha = .48f), Offset(10.dp.toPx(), 2.dp.toPx()), Offset(w - 10.dp.toPx(), 2.dp.toPx()), 1.dp.toPx())
+                    drawLine(colors.secondary.copy(alpha = .58f), Offset(12.dp.toPx(), h - 2.dp.toPx()), Offset(w - 12.dp.toPx(), h - 2.dp.toPx()), .9.dp.toPx())
+                }
+                EchoFrameOrnament.BlueprintBrackets -> {
+                    var gx = 9.dp.toPx()
+                    while (gx < w) { drawLine(colors.primary.copy(alpha = .18f), Offset(gx, 0f), Offset(gx, h), .45.dp.toPx()); gx += 9.dp.toPx() }
+                    var gy = 9.dp.toPx()
+                    while (gy < h) { drawLine(colors.primary.copy(alpha = .18f), Offset(0f, gy), Offset(w, gy), .45.dp.toPx()); gy += 9.dp.toPx() }
+                    val arm = 5.dp.toPx()
+                    val p = 2.dp.toPx()
+                    val c = colors.primary
+                    drawLine(c, Offset(p, p), Offset(p + arm, p), 1.1.dp.toPx())
+                    drawLine(c, Offset(p, p), Offset(p, p + arm), 1.1.dp.toPx())
+                    drawLine(c, Offset(w - p - arm, h - p), Offset(w - p, h - p), 1.1.dp.toPx())
+                    drawLine(c, Offset(w - p, h - p - arm), Offset(w - p, h - p), 1.1.dp.toPx())
+                    drawCircle(colors.secondary, 1.4.dp.toPx(), Offset(w - 6.dp.toPx(), 6.dp.toPx()))
+                }
+                EchoFrameOrnament.LacquerDoubleFrame -> {
+                    val ins = 3.dp.toPx()
+                    drawRoundRect(
+                        color = colors.secondary.copy(alpha = .72f),
+                        topLeft = Offset(ins, ins),
+                        size = Size(w - ins * 2f, h - ins * 2f),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                        style = Stroke(width = .8.dp.toPx())
+                    )
+                    drawCircle(colors.primary, 1.2.dp.toPx(), Offset(ins + 2.dp.toPx(), ins + 2.dp.toPx()))
+                    drawCircle(colors.primary, 1.2.dp.toPx(), Offset(w - ins - 2.dp.toPx(), ins + 2.dp.toPx()))
+                }
+                EchoFrameOrnament.CropMarks -> {
+                    val p = 2.5.dp.toPx()
+                    val arm = 4.5.dp.toPx()
+                    drawLine(colors.primary, Offset(p, p), Offset(p + arm, p), .9.dp.toPx())
+                    drawLine(colors.primary, Offset(p, p), Offset(p, p + arm), .9.dp.toPx())
+                    drawLine(colors.primary, Offset(w - p - arm, p), Offset(w - p, p), .9.dp.toPx())
+                    drawLine(colors.primary, Offset(w - p, p), Offset(w - p, p + arm), .9.dp.toPx())
+                    drawLine(colors.onBackground.copy(alpha = .55f), Offset(6.dp.toPx(), 6.5.dp.toPx()), Offset(w - 6.dp.toPx(), 6.5.dp.toPx()), 1.dp.toPx())
+                    drawLine(colors.primary.copy(alpha = .60f), Offset(6.dp.toPx(), 8.5.dp.toPx()), Offset(w - 6.dp.toPx(), 8.5.dp.toPx()), .55.dp.toPx())
+                }
+                EchoFrameOrnament.ReelPerforation -> {
+                    var hx = 4.dp.toPx()
+                    while (hx + 4.dp.toPx() <= w - 3.dp.toPx()) {
+                        drawRoundRect(colors.secondary.copy(alpha = .55f), Offset(hx, 2.5.dp.toPx()), Size(4.dp.toPx(), 1.8.dp.toPx()), CornerRadius(1.dp.toPx()), style = Stroke(width = .6.dp.toPx()))
+                        drawRoundRect(colors.secondary.copy(alpha = .55f), Offset(hx, h - 4.3.dp.toPx()), Size(4.dp.toPx(), 1.8.dp.toPx()), CornerRadius(1.dp.toPx()), style = Stroke(width = .6.dp.toPx()))
+                        hx += 8.dp.toPx()
+                    }
+                }
+            }
+            // 2. 微缩对话内容块（右对齐用户气泡 + 左侧两行回复墨线）
+            val bubbleBg = if (style.accentUserBubble || style.hardShadow) colors.primaryContainer else colors.surfaceContainerHigh
+            val bubbleFg = if (style.accentUserBubble || style.hardShadow) colors.onPrimaryContainer else colors.onSurface
+            val bubbleR = CornerRadius((cornerDp.value * 0.45f).coerceIn(1f, 5f).dp.toPx())
+            drawRoundRect(
+                color = bubbleBg,
+                topLeft = Offset(w * .44f, h * .28f),
+                size = Size(w * .44f, 8.dp.toPx()),
+                cornerRadius = bubbleR
+            )
+            drawRoundRect(
+                color = bubbleFg.copy(alpha = .72f),
+                topLeft = Offset(w * .50f, h * .28f + 3.dp.toPx()),
+                size = Size(w * .30f, 2.dp.toPx()),
+                cornerRadius = CornerRadius(1.dp.toPx())
+            )
+            drawRoundRect(
+                color = colors.onSurface.copy(alpha = .78f),
+                topLeft = Offset(w * .16f, h * .60f),
+                size = Size(w * .56f, 2.2.dp.toPx()),
+                cornerRadius = CornerRadius(1.dp.toPx())
+            )
+            drawRoundRect(
+                color = colors.primary.copy(alpha = .85f),
+                topLeft = Offset(w * .16f, h * .73f),
+                size = Size(w * .34f, 2.dp.toPx()),
+                cornerRadius = CornerRadius(1.dp.toPx())
+            )
+        }
+    }
+}
 
 @Composable
 private fun HomeLayoutChoice(

@@ -47,6 +47,7 @@ import com.aiassistant.ui.theme.EchoPaperMaterial
 import com.aiassistant.ui.theme.EchoFrameOrnament
 import com.aiassistant.ui.theme.EchoMessageMetaStyle
 import com.aiassistant.ui.theme.EchoThemedDivider
+import com.aiassistant.ui.theme.echoPaperTexture
 import com.aiassistant.ui.theme.echoThemeFrameOrnament
 import com.aiassistant.ui.theme.formatThemedDuration
 import com.aiassistant.ui.theme.formatThemedMessageClock
@@ -194,6 +195,28 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import com.aiassistant.ui.theme.EchoThinkingColors
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.ripple.rememberRipple
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.aiassistant.ui.components.computePopupWindowPositionDrift
+import kotlinx.coroutines.delay
 
 
 internal data class CapsuleTextViewport(val height: Int, val textTop: Int)
@@ -785,7 +808,8 @@ internal fun MessageBubble(
                     )
                 } else {
                     val marginalia = themeStyle.messageMetaStyle == EchoMessageMetaStyle.Marginalia
-                    val marginColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
+                    val marginColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+                    val marginSecondary = MaterialTheme.colorScheme.secondary.copy(alpha = 0.26f)
                     val extraHPad = readingMetrics.horizontalExtraPaddingDp.dp
                     Modifier
                         .fillMaxWidth()
@@ -797,15 +821,22 @@ internal fun MessageBubble(
                                     end = Offset(2.dp.toPx(), size.height - 4.dp.toPx()),
                                     strokeWidth = 1.dp.toPx()
                                 )
+                                drawLine(
+                                    color = marginSecondary,
+                                    start = Offset(4.4.dp.toPx(), 4.dp.toPx()),
+                                    end = Offset(4.4.dp.toPx(), size.height - 4.dp.toPx()),
+                                    strokeWidth = 0.55.dp.toPx()
+                                )
                                 drawCircle(
-                                    color = marginColor.copy(alpha = 0.72f),
-                                    radius = 1.4.dp.toPx(),
-                                    center = Offset(2.dp.toPx(), 5.5.dp.toPx())
+                                    color = marginColor.copy(alpha = 0.78f),
+                                    radius = 1.6.dp.toPx(),
+                                    center = Offset(2.dp.toPx(), 5.5.dp.toPx()),
+                                    style = Stroke(width = 0.75.dp.toPx())
                                 )
                             } else Modifier
                         )
                         .padding(
-                            start = (if (marginalia) 10.dp else 4.dp) + extraHPad,
+                            start = (if (marginalia) 11.dp else 4.dp) + extraHPad,
                             top = 4.dp,
                             end = 4.dp + extraHPad,
                             bottom = 4.dp
@@ -1125,15 +1156,35 @@ internal fun MessageBubble(
                                     isUserBubble = true
                                 )
                                 .then(
-                                    if (!themeStyle.flatSurfaces) Modifier.drawWithContent {
-                                        drawContent()
-                                        if (size.width > 42.dp.toPx()) {
-                                            drawLine(
-                                                color = Color.White.copy(alpha = 0.24f),
-                                                start = Offset(18.dp.toPx(), 1.dp.toPx()),
-                                                end = Offset(size.width * 0.55f, 1.dp.toPx()),
-                                                strokeWidth = 1.dp.toPx()
-                                            )
+                                    if (!themeStyle.flatSurfaces) {
+                                        val counterGlow = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        Modifier.drawWithContent {
+                                            drawContent()
+                                            if (size.width > 42.dp.toPx()) {
+                                                drawLine(
+                                                    brush = Brush.horizontalGradient(
+                                                        listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                                                        startX = 16.dp.toPx(),
+                                                        endX = size.width * 0.62f
+                                                    ),
+                                                    start = Offset(16.dp.toPx(), 1.dp.toPx()),
+                                                    end = Offset(size.width * 0.62f, 1.dp.toPx()),
+                                                    strokeWidth = 1.1.dp.toPx(),
+                                                    cap = StrokeCap.Round
+                                                )
+                                                if (size.height > 28.dp.toPx()) {
+                                                    drawLine(
+                                                        brush = Brush.horizontalGradient(
+                                                            listOf(Color.Transparent, counterGlow, Color.Transparent),
+                                                            startX = size.width * 0.28f,
+                                                            endX = size.width - 14.dp.toPx()
+                                                        ),
+                                                        start = Offset(size.width * 0.28f, size.height - 1.2.dp.toPx()),
+                                                        end = Offset(size.width - 14.dp.toPx(), size.height - 1.2.dp.toPx()),
+                                                        strokeWidth = 0.9.dp.toPx()
+                                                    )
+                                                }
+                                            }
                                         }
                                     } else Modifier
                                 ),
@@ -1722,24 +1773,26 @@ internal fun MessageBubble(
 
                 if (showThinkingBubbles && hasThinking) {
                     AnimatedVisibility(visible = showThinking && hasThinkingContent) {
+                        val thinkingPanelShape = com.aiassistant.ui.components.EchoGlassCompactPanelShape
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 2.dp, vertical = 4.dp)
+                                .echoThemeHardShadow(offset = 2.dp, shape = thinkingPanelShape)
                                 .pointerInput(Unit) {
                                     detectTapGestures(
                                         onDoubleTap = { showThinking = !showThinking }
                                     )
                                 },
-                            color = glass.controlSelected.copy(alpha = 0.6f),
+                            color = glass.controlSelected.copy(alpha = if (themeStyle.flatSurfaces) 0.78f else 0.6f),
                             contentColor = thinkingContentColor,
-                            shape = com.aiassistant.ui.components.EchoGlassCompactPanelShape,
+                            shape = thinkingPanelShape,
                             border = BorderStroke(
                                 if (themeStyle.strongOutline) 1.5.dp else 1.dp,
                                 glass.outlineSelected.copy(alpha = 0.5f)
                             )
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
+                            Column(modifier = Modifier.echoPaperTexture().padding(10.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2040,20 +2093,28 @@ internal fun MessageFooter(
     val metaStyle = themeStyle.messageMetaStyle
     val isCinemaSubtitle = metaStyle == EchoMessageMetaStyle.TimecodeSubtitle
     val isTelemetryChip = metaStyle == EchoMessageMetaStyle.Telemetry
+    val isDraftStamp = metaStyle == EchoMessageMetaStyle.DraftStamp
+    val isBoxedStamp = metaStyle in listOf(
+        EchoMessageMetaStyle.CatalogueStamp,
+        EchoMessageMetaStyle.SwissStamp,
+        EchoMessageMetaStyle.GeometricTag,
+        EchoMessageMetaStyle.PlaqueStamp
+    )
 
     Row(
         // v2.7.7 需求 3：顶部间距 5dp→3dp，收窄回复内容/动画与底部时间戳之间的距离
         modifier = modifier.padding(top = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 左侧元数据：时间戳、Token 等支持水平横向滚动；放映室套用字幕条，声呐/蓝图套用遥测微框
+        // 左侧元数据：时间戳、Token 等支持水平横向滚动；按主题适配字幕条/遥测框/蓝图图签/印章微框
         val metaRowContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .then(
                     when {
                         isCinemaSubtitle -> Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        isTelemetryChip -> Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        isTelemetryChip || isDraftStamp -> Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        isBoxedStamp -> Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                         else -> Modifier
                     }
                 )
@@ -2123,28 +2184,87 @@ internal fun MessageFooter(
                 .padding(end = 6.dp),
             contentAlignment = if (endAlignMetadata) Alignment.CenterEnd else Alignment.CenterStart
         ) {
-            if (isCinemaSubtitle) {
-                Surface(
-                    shape = EchoGlassControlShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.38f))
-                ) {
-                    metaRowContent()
+            when {
+                isCinemaSubtitle -> {
+                    Surface(
+                        shape = EchoGlassControlShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f))
+                    ) {
+                        metaRowContent()
+                    }
                 }
-            } else if (isTelemetryChip) {
-                Surface(
-                    shape = if (themeStyle.cutCorners) CutCornerShape(4.dp) else RoundedCornerShape(3.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f),
-                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
-                ) {
-                    metaRowContent()
+                isTelemetryChip -> {
+                    Surface(
+                        shape = CutCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.50f),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
+                    ) {
+                        metaRowContent()
+                    }
                 }
-            } else {
-                metaRowContent()
+                isDraftStamp -> {
+                    val accent = MaterialTheme.colorScheme.secondary
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(2.dp).height(14.dp).background(accent.copy(alpha = 0.80f)))
+                            metaRowContent()
+                        }
+                    }
+                }
+                isBoxedStamp -> {
+                    val stampBorderColor = when (metaStyle) {
+                        EchoMessageMetaStyle.PlaqueStamp -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f)
+                        EchoMessageMetaStyle.GeometricTag -> MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)
+                        EchoMessageMetaStyle.SwissStamp -> MaterialTheme.colorScheme.outline.copy(alpha = 0.48f)
+                        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(
+                            when (metaStyle) {
+                                EchoMessageMetaStyle.PlaqueStamp -> 4.dp
+                                EchoMessageMetaStyle.CatalogueStamp -> 3.dp
+                                else -> 2.dp
+                            }
+                        ),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            if (metaStyle == EchoMessageMetaStyle.GeometricTag) 1.1.dp else 0.7.dp,
+                            stampBorderColor
+                        )
+                    ) {
+                        metaRowContent()
+                    }
+                }
+                else -> metaRowContent()
             }
         }
 
         // 右侧操作栏：版本切换器与操作按钮同一行排布
+        val overflowActions = resolveFooterOverflowActions(
+            isUser = isUser,
+            hasEdit = onEdit != null,
+            hasToggleFavorite = onToggleFavorite != null,
+            hasTogglePin = onTogglePin != null,
+            hasToggleExclude = onToggleExclude != null,
+            hasInPlaceRefine = onInPlaceRefine != null,
+            hasDelete = onDelete != null
+        )
+        val inlineActions = resolveFooterInlineActions(
+            isUser = isUser,
+            hasEdit = onEdit != null,
+            hasEditInPlace = onEditInPlace != null,
+            hasBranch = onBranch != null,
+            hasQuote = onQuote != null,
+            hasRegenerate = onRegenerate != null,
+            hasSecondaryActions = overflowActions.isNotEmpty()
+        )
+        var showMoreMenu by remember { mutableStateOf(false) }
+
         Row(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
@@ -2158,194 +2278,490 @@ internal fun MessageFooter(
                 Spacer(modifier = Modifier.width(2.dp))
             }
 
-            FooterIconButton(
-                icon = Icons.Default.ContentCopy,
-                contentDescription = "复制",
-                tint = backdropContentColor,
-                onClick = onCopy
-            )
+            inlineActions.forEach { action ->
+                when (action) {
+                    FooterInlineAction.COPY -> {
+                        FooterIconButton(
+                            icon = Icons.Default.ContentCopy,
+                            contentDescription = "复制",
+                            tint = backdropContentColor,
+                            onClick = onCopy
+                        )
+                    }
+                    FooterInlineAction.EDIT_IN_PLACE -> {
+                        val editInPlace = onEditInPlace ?: return@forEach
+                        FooterIconButton(
+                            icon = Icons.Default.Edit,
+                            contentDescription = "仅修改内容",
+                            tint = backdropContentColor,
+                            onClick = editInPlace
+                        )
+                    }
+                    FooterInlineAction.EDIT_REPLY -> {
+                        val editReply = onEdit ?: return@forEach
+                        FooterIconButton(
+                            icon = Icons.Default.Edit,
+                            contentDescription = "编辑回复",
+                            tint = backdropContentColor,
+                            onClick = editReply
+                        )
+                    }
+                    FooterInlineAction.BRANCH -> {
+                        val branchAction = onBranch ?: return@forEach
+                        FooterTooltipActionButton(
+                            tooltipText = if (isCreatingBranch) "正在创建分支" else "分支对话",
+                            enabled = branchEnabled && !isCreatingBranch,
+                            onClick = branchAction,
+                            buttonSize = 48.dp
+                        ) {
+                            if (isCreatingBranch) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.AltRoute,
+                                    contentDescription = null,
+                                    tint = backdropContentColor.copy(alpha = if (branchEnabled) 1f else 0.38f),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
+                    FooterInlineAction.QUOTE -> {
+                        val quoteAction = onQuote ?: return@forEach
+                        FooterIconButton(
+                            icon = Icons.Default.FormatQuote,
+                            contentDescription = "引用",
+                            tint = backdropContentColor,
+                            onClick = quoteAction
+                        )
+                    }
+                    FooterInlineAction.REGENERATE -> {
+                        val regenerateAction = onRegenerate ?: return@forEach
+                        FooterIconButton(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = "重新生成",
+                            tint = backdropContentColor,
+                            onClick = regenerateAction
+                        )
+                    }
+                    FooterInlineAction.MORE -> {
+                        Box {
+                            FooterIconButton(
+                                icon = Icons.Default.MoreVert,
+                                contentDescription = "更多操作",
+                                tint = backdropContentColor,
+                                onClick = { showMoreMenu = true }
+                            )
 
-            // 收藏：输入与回复都可收藏，设置页与对话设置页可统一查看并跳回位置
-            if (onToggleFavorite != null) {
-                FooterIconButton(
-                    icon = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = if (isFavorite) "取消收藏" else "收藏",
-                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else backdropContentColor,
-                    onClick = onToggleFavorite
-                )
-            }
-
-            if (!isUser && onBranch != null) {
-                IconButton(onClick = onBranch, enabled = branchEnabled && !isCreatingBranch,
-                    modifier = Modifier.size(48.dp).semantics {
-                        contentDescription = if (isCreatingBranch) "正在创建分支" else "分支对话"
-                    }) {
-                    if (isCreatingBranch) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary)
-                    } else {
-                        Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null,
-                            tint = backdropContentColor.copy(alpha = if (branchEnabled) 1f else 0.38f),
-                            modifier = Modifier.size(17.dp))
+                            EchoGlassDropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false }
+                            ) {
+                                overflowActions.forEach { overflowAction ->
+                                    when (overflowAction) {
+                                        FooterOverflowAction.RE_EDIT -> {
+                                            val editAction = onEdit ?: return@forEach
+                                            DropdownMenuItem(
+                                                text = { Text("重新编辑", style = MaterialTheme.typography.bodyMedium) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = EchoEditRegenerateIcon,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    editAction()
+                                                }
+                                            )
+                                        }
+                                        FooterOverflowAction.FAVORITE -> {
+                                            val toggleFavorite = onToggleFavorite ?: return@forEach
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        if (isFavorite) "取消收藏" else "收藏",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                                        contentDescription = null,
+                                                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    toggleFavorite()
+                                                }
+                                            )
+                                        }
+                                        FooterOverflowAction.PIN -> {
+                                            val togglePin = onTogglePin ?: return@forEach
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        if (message.isPinned) "取消固定" else "固定到上下文",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = if (message.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.PushPin,
+                                                        contentDescription = null,
+                                                        tint = if (message.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    togglePin()
+                                                }
+                                            )
+                                        }
+                                        FooterOverflowAction.EXCLUDE -> {
+                                            val toggleExclude = onToggleExclude ?: return@forEach
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        if (message.isExcluded) "恢复参与上下文" else "从上下文中排除",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = if (message.isExcluded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        if (message.isExcluded) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                        contentDescription = null,
+                                                        tint = if (message.isExcluded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    toggleExclude()
+                                                }
+                                            )
+                                        }
+                                        FooterOverflowAction.IN_PLACE_REFINE -> {
+                                            val refineAction = onInPlaceRefine ?: return@forEach
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "原地精修 (Diff)",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.Medium
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.AutoFixHigh,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    refineAction()
+                                                }
+                                            )
+                                        }
+                                        FooterOverflowAction.DELETE -> {
+                                            val deleteAction = onDelete ?: return@forEach
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(vertical = 4.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("删除本条", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        Icons.Default.DeleteOutline,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    deleteAction()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            } else if (onQuote != null) {
-                FooterIconButton(
-                    icon = Icons.Default.FormatQuote,
-                    contentDescription = "引用",
-                    tint = backdropContentColor,
-                    onClick = onQuote
-                )
             }
+        }
+    }
+}
 
-            if (!isUser && onRegenerate != null) {
-                FooterIconButton(
-                    icon = Icons.Default.Refresh,
-                    contentDescription = "重新生成",
-                    tint = backdropContentColor,
-                    onClick = onRegenerate
-                )
-            }
+internal enum class FooterInlineAction(val label: String) {
+    COPY("复制"),
+    EDIT_IN_PLACE("仅修改内容"),
+    EDIT_REPLY("编辑回复"),
+    BRANCH("分支对话"),
+    QUOTE("引用"),
+    REGENERATE("重新生成"),
+    MORE("更多操作")
+}
 
-            // 需求 3：将编辑、固定、排除功能收纳进二级菜单（同时整合删除操作，使工具栏紧凑优雅）
-            var showMoreMenu by remember { mutableStateOf(false) }
-            val hasSecondaryActions = onInPlaceRefine != null || onEdit != null || onEditInPlace != null || onTogglePin != null || onToggleExclude != null || onDelete != null
+internal enum class FooterOverflowAction(val label: String) {
+    RE_EDIT("重新编辑"),
+    FAVORITE("收藏"),
+    PIN("固定到上下文"),
+    EXCLUDE("从上下文中排除"),
+    IN_PLACE_REFINE("原地精修 (Diff)"),
+    DELETE("删除本条")
+}
 
-            if (hasSecondaryActions) {
-                Box {
-                    FooterIconButton(
-                        icon = Icons.Default.MoreVert,
-                        contentDescription = "更多操作",
-                        tint = backdropContentColor,
-                        onClick = { showMoreMenu = true }
+internal fun resolveFooterOverflowActions(
+    isUser: Boolean,
+    hasEdit: Boolean,
+    hasToggleFavorite: Boolean,
+    hasTogglePin: Boolean,
+    hasToggleExclude: Boolean,
+    hasInPlaceRefine: Boolean,
+    hasDelete: Boolean
+): List<FooterOverflowAction> = buildList {
+    if (isUser && hasEdit) add(FooterOverflowAction.RE_EDIT)
+    if (hasToggleFavorite) add(FooterOverflowAction.FAVORITE)
+    if (hasTogglePin) add(FooterOverflowAction.PIN)
+    if (hasToggleExclude) add(FooterOverflowAction.EXCLUDE)
+    if (!isUser && hasInPlaceRefine) add(FooterOverflowAction.IN_PLACE_REFINE)
+    if (hasDelete) add(FooterOverflowAction.DELETE)
+}
+
+internal fun resolveFooterInlineActions(
+    isUser: Boolean,
+    hasEdit: Boolean,
+    hasEditInPlace: Boolean,
+    hasBranch: Boolean,
+    hasQuote: Boolean,
+    hasRegenerate: Boolean,
+    hasSecondaryActions: Boolean
+): List<FooterInlineAction> = buildList {
+    add(FooterInlineAction.COPY)
+    if (isUser && hasEditInPlace) {
+        add(FooterInlineAction.EDIT_IN_PLACE)
+    } else if (!isUser && hasEdit) {
+        add(FooterInlineAction.EDIT_REPLY)
+    }
+    if (!isUser && hasBranch) {
+        add(FooterInlineAction.BRANCH)
+    } else if (hasQuote) {
+        add(FooterInlineAction.QUOTE)
+    }
+    if (!isUser && hasRegenerate) {
+        add(FooterInlineAction.REGENERATE)
+    }
+    if (hasSecondaryActions) {
+        add(FooterInlineAction.MORE)
+    }
+}
+
+/**
+ * 用户消息“重新编辑”专用矢量图标：前方为斜向编辑铅笔，后方叠映顺时针重新生成箭头圆环。
+ * 与 Material 24dp 填充图标视觉权重保持一致，笔身与后方圆环留出清晰镂空边界，18dp 尺寸下仍清晰可辨。
+ */
+internal val EchoEditRegenerateIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "EchoEditRegenerate",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // 前景铅笔主体（左下笔尖至中上笔杆）
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(2.0f, 18.9f)
+            lineTo(2.0f, 21.6f)
+            lineTo(4.7f, 21.6f)
+            lineTo(11.5f, 14.8f)
+            lineTo(8.8f, 12.1f)
+            close()
+        }
+        // 前景铅笔顶帽（与笔杆保持清晰斜向分隔缝）
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(9.6f, 11.3f)
+            lineTo(12.3f, 14.0f)
+            lineTo(13.7f, 12.6f)
+            lineTo(11.0f, 9.9f)
+            close()
+        }
+        // 后方重新生成圆环上半段及右上顺时针箭头（圆心 15.0,10.6，外径 6.6 / 内径 4.8）
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(9.02f, 7.81f)
+            arcTo(6.6f, 6.6f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19.91f, 6.18f)
+            lineTo(21.8f, 4.3f)
+            lineTo(21.8f, 9.9f)
+            lineTo(16.2f, 9.9f)
+            lineTo(18.57f, 7.39f)
+            arcTo(4.8f, 4.8f, 0f, isMoreThanHalf = false, isPositiveArc = false, 10.65f, 8.57f)
+            close()
+        }
+        // 后方重新生成圆环右下弧尾（在铅笔右下边缘后方收尾，避免视觉粘连）
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(21.20f, 12.86f)
+            arcTo(6.6f, 6.6f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12.74f, 16.80f)
+            lineTo(13.36f, 15.11f)
+            arcTo(4.8f, 4.8f, 0f, isMoreThanHalf = false, isPositiveArc = false, 19.51f, 12.24f)
+            close()
+        }
+    }.build()
+}
+
+internal fun computeFooterTooltipOffset(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    popupContentSize: IntSize,
+    spacingPx: Int,
+    marginPx: Int
+): IntOffset {
+    val centeredX = anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
+    val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+    val x = centeredX.coerceIn(marginPx, maxX)
+    val aboveY = anchorBounds.top - popupContentSize.height - spacingPx
+    val belowY = anchorBounds.bottom + spacingPx
+    val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+    val y = if (aboveY >= marginPx) {
+        aboveY
+    } else {
+        belowY.coerceIn(marginPx, maxY)
+    }
+    return IntOffset(x, y)
+}
+
+@Composable
+internal fun FooterTooltipActionButton(
+    tooltipText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    buttonSize: Dp = 36.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    var showTooltip by remember { mutableStateOf(false) }
+    var tooltipTriggerToken by remember { mutableIntStateOf(0) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val hostView = LocalView.current
+    val themeStyle = LocalEchoThemeStyle.current
+    var anchorCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    // 长按按住期间持续展示悬浮提示，松手后保留 1.6 秒自动淡出；短按或组件卸载立即关闭
+    LaunchedEffect(showTooltip, tooltipTriggerToken, isPressed) {
+        if (showTooltip && !isPressed) {
+            delay(1600L)
+            showTooltip = false
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { showTooltip = false }
+    }
+
+    val tooltipPositionProvider = remember(density, hostView) {
+        val spacingPx = with(density) { 6.dp.roundToPx() }
+        val marginPx = with(density) { 8.dp.roundToPx() }
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val drift = computePopupWindowPositionDrift(anchorCoordinates, hostView)
+                val effectiveAnchor = if (drift == IntOffset.Zero) {
+                    anchorBounds
+                } else {
+                    IntRect(
+                        left = anchorBounds.left - drift.x,
+                        top = anchorBounds.top - drift.y,
+                        right = anchorBounds.right - drift.x,
+                        bottom = anchorBounds.bottom - drift.y
                     )
+                }
+                return computeFooterTooltipOffset(
+                    anchorBounds = effectiveAnchor,
+                    windowSize = windowSize,
+                    popupContentSize = popupContentSize,
+                    spacingPx = spacingPx,
+                    marginPx = marginPx
+                )
+            }
+        }
+    }
 
-                    EchoGlassDropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false }
-                    ) {
-                        if (onEdit != null) {
-                            DropdownMenuItem(
-                                text = { Text(if (isUser) "重新编辑" else "编辑回复", style = MaterialTheme.typography.bodyMedium) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onEdit()
-                                }
-                            )
-                        }
+    Box(
+        modifier = modifier
+            .size(buttonSize)
+            .onGloballyPositioned { anchorCoordinates = it }
+            .semantics(mergeDescendants = true) {
+                contentDescription = tooltipText
+                if (!enabled) disabled()
+            }
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = if (enabled) rememberRipple(bounded = false, radius = buttonSize / 2) else null,
+                role = Role.Button,
+                onClickLabel = tooltipText,
+                onLongClickLabel = tooltipText,
+                onClick = {
+                    showTooltip = false
+                    if (enabled) onClick()
+                },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tooltipTriggerToken += 1
+                    showTooltip = true
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
 
-                        // 用户消息“仅编辑”：只改显示内容，不重新发送、不触发重新生成
-                        if (isUser && onEditInPlace != null) {
-                            DropdownMenuItem(
-                                text = { Text("仅修改内容", style = MaterialTheme.typography.bodyMedium) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onEditInPlace()
-                                }
-                            )
-                        }
-
-                        if (onTogglePin != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (message.isPinned) "取消固定" else "固定到上下文",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (message.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.PushPin,
-                                        contentDescription = null,
-                                        tint = if (message.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onTogglePin()
-                                }
-                            )
-                        }
-
-                        if (onToggleExclude != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (message.isExcluded) "恢复参与上下文" else "从上下文中排除",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (message.isExcluded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        if (message.isExcluded) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = null,
-                                        tint = if (message.isExcluded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onToggleExclude()
-                                }
-                            )
-                        }
-
-                        if (!isUser && onInPlaceRefine != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "原地精修 (Diff)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.AutoFixHigh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onInPlaceRefine()
-                                }
-                            )
-                        }
-
-                        if (onDelete != null) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 4.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                            )
-                            DropdownMenuItem(
-                                text = { Text("删除本条", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.DeleteOutline,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onDelete()
-                                }
-                            )
-                        }
-                    }
+        if (showTooltip) {
+            Popup(
+                popupPositionProvider = tooltipPositionProvider,
+                onDismissRequest = { showTooltip = false },
+                properties = PopupProperties(
+                    focusable = false,
+                    dismissOnBackPress = true,
+                    dismissOnClickOutside = true
+                )
+            ) {
+                Surface(
+                    shape = EchoGlassControlShape,
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(
+                        if (themeStyle.strongOutline) 1.dp else 0.5.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                    )
+                ) {
+                    Text(
+                        text = tooltipText,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
                 }
             }
         }
@@ -2367,19 +2783,24 @@ internal fun MessageMetaText(
 
 @Composable
 internal fun FooterIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     tint: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    buttonSize: Dp = 36.dp,
+    iconSize: Dp = 15.dp
 ) {
-    IconButton(
+    FooterTooltipActionButton(
+        tooltipText = contentDescription,
         onClick = onClick,
-        modifier = Modifier.size(36.dp)
+        enabled = enabled,
+        buttonSize = buttonSize
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(15.dp),
+            contentDescription = null,
+            modifier = Modifier.size(iconSize),
             tint = tint
         )
     }
@@ -2401,39 +2822,33 @@ internal fun VariantSwitcher(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        IconButton(
+        FooterIconButton(
+            icon = Icons.Default.ChevronLeft,
+            contentDescription = "上一版",
+            tint = if (canGoPrevious) contentColor else contentColor.copy(alpha = 0.38f),
             onClick = {
                 if (canGoPrevious) onSelect(info.availableIndices[currentPosition - 1])
             },
             enabled = canGoPrevious,
-            modifier = Modifier.size(36.dp)
-        ) {
-            Icon(
-                Icons.Default.ChevronLeft,
-                contentDescription = "上一版",
-                modifier = Modifier.size(20.dp),
-                tint = if (canGoPrevious) contentColor else contentColor.copy(alpha = 0.38f)
-            )
-        }
+            buttonSize = 36.dp,
+            iconSize = 20.dp
+        )
         Text(
             text = "${currentPosition + 1}/${info.total}",
             style = MaterialTheme.typography.labelLarge,
             color = contentColor
         )
-        IconButton(
+        FooterIconButton(
+            icon = Icons.Default.ChevronRight,
+            contentDescription = "下一版",
+            tint = if (canGoNext) contentColor else contentColor.copy(alpha = 0.38f),
             onClick = {
                 if (canGoNext) onSelect(info.availableIndices[currentPosition + 1])
             },
             enabled = canGoNext,
-            modifier = Modifier.size(36.dp)
-        ) {
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = "下一版",
-                modifier = Modifier.size(20.dp),
-                tint = if (canGoNext) contentColor else contentColor.copy(alpha = 0.38f)
-            )
-        }
+            buttonSize = 36.dp,
+            iconSize = 20.dp
+        )
     }
 }
 

@@ -1,5 +1,29 @@
 # 维护记录
 
+## 2026-12-02 · 发布 Echo 2.9.12（全量 15 套主题细节深化、消息底栏按键位置交换、图标焕新与长按悬浮提示）
+
+版本由 2.9.11/246 递增至 2.9.12/247（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+改动：
+1. **全量 15 套外观主题 7 维互异与微工艺精修**：
+   - `EchoThemeStyle.kt` 新增 `EchoSurfacePattern.FolioMarginalia`、`EchoDividerStyle.NauticalRhumb / FolioSectionRule / BauhausTriad`、`EchoMarkdownHeadingStyle.SwissHeading`、`EchoMessageMetaStyle.AiryNote / DraftStamp` 与 15 套 `EchoCodeSyntaxStyle`，实现全部 15 套主题在底纹、框饰、版头、分隔线、Markdown 标题、元数据格式与代码语法 7 个维度上 100% 互异。
+   - `Type.kt` 接入内置 `ClassicalSlenderFontFamily`（站酷小薇体：棉纸诗笺/青瓷标题）与 `CrispSansFontFamily`（霞鹜新晰黑：晴空/墨白/构型/放映室标题与晴空正文），并统一显式声明 `FontSynthesis.All`。
+   - `EchoPaperTexture.kt`、`EchoThemeChrome.kt`、`EchoSectionHeader.kt` 逐套深化全部 14 套风格底纹与边框工艺、15 套独立分隔线、首页字标与 15 套互异分区前导标。
+   - `SyntaxHighlighter.kt`、`MarkdownTableBlock.kt`、`MarkdownText.kt`、`EchoGlassCard.kt`、`ChatMessageComponents.kt`、`HomeScreen.kt` 落地 15 套主题代码高亮（浅/深双模式核心语义色对比度均 ≥ 4.5:1，墨白纯黑白灰 + 斜体字符串）、主题自适应表格、修复多行引用块左竖线固定 `24dp` 高度缺陷并适配全 15 套引用与 H1/H2 标题下饰线、修正经典玻璃高光裁切并统一首页会话卡片模型徽章形状。
+   - `SettingsAppearanceTab.kt` 将主题列表升级为响应当前浅/深模式的实时微缩材质预览卡 `ThemePresetMiniPreview` 并同步 15 套主题说明文案；同步更新 `UI_THEME_DESIGN_SPEC.md`。
+2. **对话页消息底栏位置交换、图标统一焕新与长按悬浮提示**：
+   - `ChatMessageComponents.kt` 引入 `resolveFooterInlineActions` / `resolveFooterOverflowActions` 统一驱动底栏排布：用户消息下方交换「收藏」与「仅修改内容」位置（直接操作栏展示「仅修改内容」，更多菜单在「重新编辑」下方展示「收藏 / 取消收藏」）；模型回复下方交换「收藏」与「编辑回复」位置（直接操作栏展示「编辑回复」，更多菜单顶部展示「收藏 / 取消收藏」），并同步修正 `hasSecondaryActions` 判定。
+   - 「仅修改内容」与「编辑回复」统一采用 `Icons.Default.Edit` 标准铅笔符号。
+   - 新增专属矢量图标 `EchoEditRegenerateIcon`（24dp 视口 4 段矢量路径：前景斜向编辑铅笔 + 后方镂空分隔的顺时针重新生成圆弧箭头），用于用户消息更多菜单中的「重新编辑」。
+   - 新增 `FooterTooltipActionButton` 与 `computeFooterTooltipOffset`，并改造 `FooterIconButton`、`VariantSwitcher` 与分支按键：用户消息与模型回复下方全部仅显示符号的功能键（上一版、下一版、复制、仅修改内容/编辑回复、分支对话、引用、重新生成、更多操作）均支持长按触觉反馈并弹出主题协调悬浮提示（优先按键上方居中、边缘防裁剪、贴顶自动翻折下方，按住持续显示、松手 1.6 秒自动淡出，`focusable = false` 不抢占输入法焦点，且复用 `computePopupWindowPositionDrift` 兼容自由小窗）。
+3. **关于页同步与回归测试**：
+   - 同步更新 `SettingsScreen.kt`（`CurrentVersionUserUpdates` 与 `CurrentFeatureHighlights`）及 `ApiChatExperienceUpgradesTest.kt`。
+   - `UiPolishRegressionTest.kt` 新增 5 项测试：`allFifteenPresetsHaveUniqueStructuralChromeAndReadableSyntaxPalettes`、`messageFooterSwapsFavoriteAndEditPositionsForUserAndAssistant`、`editRegenerateIconCombinesPenAndRefreshVectorPaths`、`footerTooltipOffsetCentersAboveAnchorAndClampsEdges`、`messageFooterRendersSwappedButtonsAndSupportsLongPressTooltips`（总测试 101 套件、1,222 → 1,227 项）。
+
+验证：冻结验收 `20261202-031726-018` 脚本 / Gradle 退出 0，343.616 秒；101 套件 / 1,227 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 42 秒；排他复制为本机发布目录 `Echo-v2.9.12.apk`（256 → 257 文件、255 → 256 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.12.apk` 46,048,483 字节，SHA-256 `b638c1200af3149008e6468d900685e189b8df35b8f55071d6df15bf885aa075`；`com.aiassistant`、2.9.12/247、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；446 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 181 张位图均与 2.9.11 逐字节一致；DEX 8,451,144 字节（+61,916 字节），唯一字符串 35,413 条（较 2.9.11 +128 / -59），24 条新增可读中文经人工逐条核验均为本版主题文案、晨刊前导标、关于页更新说明与版本号，隐私扫描新增命中 0。未连接真机，15 套主题真机浅/深双模式观感与消息底栏长按悬浮提示交互待人工实机复验。
+
 ## 2026-12-01 · 发布 Echo 2.9.11（悬浮窗输入框水滴光标样式统一与消息文本选区光标错位修复）
 
 版本由 2.9.10/245 递增至 2.9.11/246（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。

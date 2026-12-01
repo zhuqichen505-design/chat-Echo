@@ -6,6 +6,7 @@ import com.aiassistant.ui.components.markdown.MarkdownTableBlock
 import com.aiassistant.ui.components.markdown.parseMarkdownTable
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -24,8 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -603,71 +606,187 @@ private fun MarkdownContent(
                         index++
                     }
 
-                    // 引用
+                    // 引用（15 套主题独立引用工艺 + 修复多行引用竖线自适应全高）
                     line.startsWith("> ") -> {
                         val themeStyle = LocalEchoThemeStyle.current
-                        val isScreeningQuote = themeStyle.paperMaterial == EchoPaperMaterial.ProjectorGrain
-                        val isDoubleQuote = themeStyle.dividerStyle == EchoDividerStyle.DoubleRule ||
-                            themeStyle.dividerStyle == EchoDividerStyle.GiltDoubleRule
-                        val isTechQuote = themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.TechnicalPrefix ||
-                            themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.TelemetryHud
-                        val isSharpQuote = themeStyle.dividerStyle == EchoDividerStyle.HeavyEditorial ||
-                            themeStyle.cutCorners ||
-                            themeStyle.panelCornerRadius <= 4.dp
-                        val isSoftQuote = themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.VerseHeading ||
-                            themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.CeladonSeal ||
-                            themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.AiryHorizon
-                        val barCorner = if (isSharpQuote || isDoubleQuote) 0.dp else 2.dp
-                        Row(
+                        val hStyle = themeStyle.markdownHeadingStyle
+                        val primary = MaterialTheme.colorScheme.primary
+                        val secondary = MaterialTheme.colorScheme.secondary
+                        val tertiary = MaterialTheme.colorScheme.tertiary
+                        val isScreeningQuote = hStyle == EchoMarkdownHeadingStyle.CinemaCue
+                        val isDoubleQuote = hStyle == EchoMarkdownHeadingStyle.EditorialRule ||
+                            hStyle == EchoMarkdownHeadingStyle.LacquerPlaque ||
+                            hStyle == EchoMarkdownHeadingStyle.FolioChapter
+                        val isTechQuote = hStyle == EchoMarkdownHeadingStyle.TechnicalPrefix ||
+                            hStyle == EchoMarkdownHeadingStyle.TelemetryHud
+                        val isBauhausQuote = hStyle == EchoMarkdownHeadingStyle.GeometricBlock
+                        val isSwissQuote = hStyle == EchoMarkdownHeadingStyle.SwissHeading
+                        val isSoftQuote = hStyle == EchoMarkdownHeadingStyle.VerseHeading ||
+                            hStyle == EchoMarkdownHeadingStyle.CeladonSeal ||
+                            hStyle == EchoMarkdownHeadingStyle.AiryHorizon
+                        val isBookQuote = hStyle == EchoMarkdownHeadingStyle.LiteraryChapter ||
+                            hStyle == EchoMarkdownHeadingStyle.NauticalHeading ||
+                            hStyle == EchoMarkdownHeadingStyle.CatalogHeading
+                        val isSharpQuote = isBauhausQuote || isSwissQuote || themeStyle.cutCorners || themeStyle.panelCornerRadius <= 4.dp
+                        val hasCardContainer = isScreeningQuote || isTechQuote || isSwissQuote || isBauhausQuote ||
+                            hStyle == EchoMarkdownHeadingStyle.Default || hStyle == EchoMarkdownHeadingStyle.CatalogHeading
+                        val containerShape = EchoGlassSubPanelShape
+                        val barCorner = if (isSharpQuote || isDoubleQuote) 0.dp else 999.dp
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = if (isSoftQuote) 6.dp else 4.dp)
-                                .then(
-                                    when {
-                                        isScreeningQuote || isTechQuote || (themeStyle.isMonochrome && themeStyle.dividerStyle == EchoDividerStyle.HeavyEditorial) -> Modifier
-                                            .clip(EchoGlassSubPanelShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isScreeningQuote) 0.5f else 0.35f))
-                                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                                        else -> Modifier
-                                    }
-                                )
                         ) {
-                            if (isDoubleQuote) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(1.5.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.dp)
-                                            .height(24.dp)
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+                            if (hStyle == EchoMarkdownHeadingStyle.EditorialRule) {
+                                Box(Modifier.fillMaxWidth().height(0.6.dp).background(primary.copy(alpha = 0.35f)))
+                                Spacer(Modifier.height(4.dp))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                                    .then(
+                                        when {
+                                            isBauhausQuote -> Modifier
+                                                .echoThemeHardShadow(offset = 2.dp, shape = containerShape)
+                                                .clip(containerShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                .border(1.4.dp, MaterialTheme.colorScheme.outline, containerShape)
+                                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                            hasCardContainer -> Modifier
+                                                .clip(containerShape)
+                                                .background(
+                                                    when {
+                                                        isScreeningQuote -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.54f)
+                                                        hStyle == EchoMarkdownHeadingStyle.Default -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.16f)
+                                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.36f)
+                                                    }
+                                                )
+                                                .then(
+                                                    if (isTechQuote || isScreeningQuote) Modifier.border(
+                                                        0.8.dp,
+                                                        (if (isScreeningQuote) secondary else primary).copy(alpha = 0.28f),
+                                                        containerShape
+                                                    ) else Modifier
+                                                )
+                                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                            else -> Modifier.padding(vertical = 1.dp)
+                                        }
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .width(0.8.dp)
-                                            .height(24.dp)
-                                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f))
+                            ) {
+                                when {
+                                    isBauhausQuote -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .width(4.dp)
+                                                .fillMaxHeight()
+                                        ) {
+                                            Box(Modifier.weight(1.2f).fillMaxWidth().background(primary))
+                                            Box(Modifier.weight(1f).fillMaxWidth().background(secondary))
+                                            Box(Modifier.weight(0.7f).fillMaxWidth().background(tertiary))
+                                        }
+                                    }
+                                    isDoubleQuote -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxHeight(),
+                                            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(2.dp)
+                                                    .fillMaxHeight()
+                                                    .background(primary.copy(alpha = 0.76f))
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(0.8.dp)
+                                                    .fillMaxHeight()
+                                                    .background(secondary.copy(alpha = 0.58f))
+                                            )
+                                        }
+                                    }
+                                    hStyle == EchoMarkdownHeadingStyle.Default || hStyle == EchoMarkdownHeadingStyle.AiryHorizon -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(if (hStyle == EchoMarkdownHeadingStyle.AiryHorizon) 2.2.dp else 3.dp)
+                                                .fillMaxHeight()
+                                                .background(
+                                                    brush = Brush.verticalGradient(listOf(primary.copy(alpha = 0.80f), secondary.copy(alpha = 0.45f))),
+                                                    shape = RoundedCornerShape(999.dp)
+                                                )
+                                        )
+                                    }
+                                    hStyle == EchoMarkdownHeadingStyle.CeladonSeal -> {
+                                        Column(
+                                            modifier = Modifier.fillMaxHeight(),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Box(Modifier.size(3.dp).clip(CircleShape).background(secondary.copy(alpha = 0.78f)))
+                                            Spacer(Modifier.height(2.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(2.dp)
+                                                    .weight(1f)
+                                                    .background(primary.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                            )
+                                        }
+                                    }
+                                    hStyle == EchoMarkdownHeadingStyle.TechnicalPrefix -> {
+                                        Column(
+                                            modifier = Modifier.fillMaxHeight(),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Box(Modifier.size(3.5.dp).background(secondary.copy(alpha = 0.82f)))
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(2.dp)
+                                                    .weight(1f)
+                                                    .background(primary.copy(alpha = 0.72f))
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(if (isSharpQuote) 3.5.dp else if (isScreeningQuote) 2.6.dp else if (isSoftQuote) 2.dp else 2.8.dp)
+                                                .fillMaxHeight()
+                                                .background(
+                                                    (if (isScreeningQuote || hStyle == EchoMarkdownHeadingStyle.NauticalHeading) secondary else primary).copy(alpha = 0.72f),
+                                                    RoundedCornerShape(barCorner)
+                                                )
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                if (hStyle == EchoMarkdownHeadingStyle.LiteraryChapter) {
+                                    Text(
+                                        text = "“",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = primary.copy(alpha = 0.62f),
+                                        modifier = Modifier.padding(end = 3.dp)
+                                    )
+                                } else if (hStyle == EchoMarkdownHeadingStyle.FolioChapter) {
+                                    Text(
+                                        text = "¶",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = primary.copy(alpha = 0.68f),
+                                        modifier = Modifier.padding(end = 4.dp, top = 2.dp)
                                     )
                                 }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .width(if (isSharpQuote) 3.5.dp else if (isScreeningQuote) 2.5.dp else if (isSoftQuote) 2.dp else 3.5.dp)
-                                        .height(24.dp)
-                                        .background(
-                                            (if (isScreeningQuote) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary).copy(alpha = 0.65f),
-                                            RoundedCornerShape(barCorner)
-                                        )
+                                InlineMarkdownText(
+                                    text = parseInlineMarkdown(line.removePrefix("> ")),
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontStyle = if (isSharpQuote || isScreeningQuote || isTechQuote || isBookQuote && hStyle == EchoMarkdownHeadingStyle.CatalogHeading) FontStyle.Normal else FontStyle.Italic
+                                    ),
+                                    color = color.copy(alpha = 0.86f),
+                                    endCursorColor = if (isLastLine) endCursorColor else null,
+                                    endCursorFading = endCursorFading
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            InlineMarkdownText(
-                                text = parseInlineMarkdown(line.removePrefix("> ")),
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontStyle = if (isSharpQuote || isScreeningQuote || isTechQuote) FontStyle.Normal else FontStyle.Italic
-                                ),
-                                color = color.copy(alpha = 0.84f),
-                                endCursorColor = if (isLastLine) endCursorColor else null,
-                                endCursorFading = endCursorFading
-                            )
+                            if (hStyle == EchoMarkdownHeadingStyle.EditorialRule) {
+                                Spacer(Modifier.height(4.dp))
+                                Box(Modifier.fillMaxWidth().height(0.6.dp).background(primary.copy(alpha = 0.35f)))
+                            }
                         }
                         index++
                     }
@@ -866,7 +985,17 @@ private fun renderHeadingText(
     val finalColor = if (isSpecial) MaterialTheme.colorScheme.primary else color
 
     val extraPad = if (themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.VerseHeading) 2.dp else 0.dp
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
     Column(modifier = Modifier.padding(top = topPad + extraPad, bottom = bottomPad + extraPad)) {
+        if (themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.SwissHeading && headingLevel == 1) {
+            Box(Modifier.width(28.dp).height(2.5.dp).background(primary))
+            Spacer(Modifier.height(3.dp))
+        } else if (themeStyle.markdownHeadingStyle == EchoMarkdownHeadingStyle.EditorialRule && headingLevel == 1) {
+            Box(Modifier.fillMaxWidth(0.75f).height(0.8.dp).background(primary.copy(alpha = 0.55f)))
+            Spacer(Modifier.height(3.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             when (themeStyle.markdownHeadingStyle) {
                 EchoMarkdownHeadingStyle.TechnicalPrefix -> {
@@ -875,10 +1004,13 @@ private fun renderHeadingText(
                         2 -> "// "
                         else -> "› "
                     }
+                    if (headingLevel == 1) {
+                        Box(Modifier.padding(end = 5.dp).size(4.5.dp).clip(CircleShape).background(secondary))
+                    }
                     Text(
                         text = prefix,
                         style = finalStyle.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.primary
+                        color = primary
                     )
                 }
                 EchoMarkdownHeadingStyle.TelemetryHud -> {
@@ -887,50 +1019,69 @@ private fun renderHeadingText(
                             .padding(end = 6.dp)
                             .size(if (headingLevel <= 2) 7.dp else 5.dp)
                             .clip(CutCornerShape(2.5.dp))
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(primary)
                     )
                     Text(
                         text = if (headingLevel == 1) ":: " else "> ",
                         style = finalStyle.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.secondary
+                        color = secondary
                     )
                 }
                 EchoMarkdownHeadingStyle.CatalogHeading -> {
-                    Text(
-                        text = if (headingLevel == 1) "▪ " else "· ",
-                        style = finalStyle,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    if (headingLevel == 1) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(width = 10.dp, height = 7.dp)
+                                .border(0.9.dp, primary.copy(alpha = 0.72f), RoundedCornerShape(1.5.dp)),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(2.dp).background(primary))
+                        }
+                    } else {
+                        Text(text = "· ", style = finalStyle, color = primary)
+                    }
                 }
                 EchoMarkdownHeadingStyle.NauticalHeading -> {
                     Text(
                         text = "◇ ",
                         style = finalStyle,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = secondary
                     )
                 }
                 EchoMarkdownHeadingStyle.AiryHorizon -> {
                     Box(
                         modifier = Modifier
                             .padding(end = 7.dp)
-                            .size(if (headingLevel <= 2) 6.dp else 4.dp)
+                            .size(if (headingLevel <= 2) 9.dp else 6.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondary)
-                    )
+                            .background(secondary.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (headingLevel <= 2) 4.5.dp else 3.dp)
+                                .clip(CircleShape)
+                                .background(secondary)
+                        )
+                    }
                 }
                 EchoMarkdownHeadingStyle.VerseHeading -> {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .size(width = 1.8.dp, height = if (headingLevel <= 2) 15.dp else 12.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
-                    )
+                    Row(
+                        modifier = Modifier.padding(end = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                    ) {
+                        Box(Modifier.size(width = 1.8.dp, height = if (headingLevel <= 2) 15.dp else 12.dp).background(primary.copy(alpha = 0.76f)))
+                        if (headingLevel <= 2) {
+                            Box(Modifier.size(width = 0.8.dp, height = 15.dp).background(secondary.copy(alpha = 0.45f)))
+                        }
+                    }
                 }
                 EchoMarkdownHeadingStyle.FolioChapter -> {
                     Text(
                         text = if (headingLevel <= 2) "§ " else "¶ ",
                         style = finalStyle,
-                        color = MaterialTheme.colorScheme.primary
+                        color = primary
                     )
                 }
                 EchoMarkdownHeadingStyle.CeladonSeal -> {
@@ -938,40 +1089,75 @@ private fun renderHeadingText(
                         modifier = Modifier
                             .padding(end = 7.dp)
                             .size(if (headingLevel <= 2) 12.dp else 9.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), RoundedCornerShape(3.dp)),
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(primary.copy(alpha = 0.10f))
+                            .border(1.dp, primary.copy(alpha = 0.68f), RoundedCornerShape(3.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.size(3.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary))
+                        Box(Modifier.size(3.dp).clip(CircleShape).background(secondary))
                     }
                 }
                 EchoMarkdownHeadingStyle.LacquerPlaque -> {
                     Row(modifier = Modifier.padding(end = 7.dp), horizontalArrangement = Arrangement.spacedBy(1.5.dp)) {
-                        Box(Modifier.size(width = 2.dp, height = if (headingLevel <= 2) 16.dp else 12.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)))
-                        Box(Modifier.size(width = 1.dp, height = if (headingLevel <= 2) 16.dp else 12.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f)))
+                        Box(Modifier.size(width = 2.dp, height = if (headingLevel <= 2) 16.dp else 12.dp).background(primary.copy(alpha = 0.88f)))
+                        Box(Modifier.size(width = 1.dp, height = if (headingLevel <= 2) 16.dp else 12.dp).background(secondary.copy(alpha = 0.78f)))
                     }
                 }
                 EchoMarkdownHeadingStyle.EditorialRule -> {
-                    if (!themeStyle.isMonochrome && headingLevel == 1) {
+                    if (headingLevel == 1) {
                         Box(
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .size(6.dp)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(primary)
+                        )
+                    } else if (headingLevel == 2) {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(width = 6.dp, height = 2.dp)
+                                .background(primary.copy(alpha = 0.82f))
+                        )
+                    }
+                }
+                EchoMarkdownHeadingStyle.SwissHeading -> {
+                    // 墨白专属：瑞士严格黑白横标/方块
+                    when (headingLevel) {
+                        1 -> Unit
+                        2 -> Box(
+                            modifier = Modifier
+                                .padding(end = 7.dp)
+                                .size(width = 9.dp, height = 2.2.dp)
+                                .background(primary)
+                        )
+                        else -> Box(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(4.5.dp)
+                                .background(primary.copy(alpha = 0.85f))
                         )
                     }
                 }
                 EchoMarkdownHeadingStyle.GeometricBlock -> {
+                    // 构型专属：补齐红 + 蓝 + 黄包豪斯三原色几何前缀
                     Row(modifier = Modifier.padding(end = 7.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
                                 .size(width = if (headingLevel <= 2) 5.dp else 4.dp, height = if (headingLevel == 1) 18.dp else 14.dp)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(primary)
                         )
                         if (headingLevel <= 2) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 2.5.dp, height = if (headingLevel == 1) 18.dp else 14.dp)
-                                    .background(MaterialTheme.colorScheme.secondary)
+                                    .size(width = 2.8.dp, height = if (headingLevel == 1) 18.dp else 14.dp)
+                                    .background(secondary)
+                            )
+                        }
+                        if (headingLevel == 1) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 2.5.dp, height = 10.dp)
+                                    .background(tertiary)
                             )
                         }
                     }
@@ -980,9 +1166,14 @@ private fun renderHeadingText(
                     if (headingLevel <= 2) {
                         Box(
                             modifier = Modifier
-                                .padding(end = 7.dp)
+                                .padding(end = 5.dp)
                                 .size(width = 3.dp, height = 15.dp)
-                                .background(MaterialTheme.colorScheme.secondary)
+                                .background(secondary)
+                        )
+                        Text(
+                            text = "▸ ",
+                            style = finalStyle.copy(fontFamily = FontFamily.Monospace),
+                            color = primary
                         )
                     }
                 }
@@ -992,7 +1183,7 @@ private fun renderHeadingText(
                             modifier = Modifier
                                 .padding(end = 7.dp)
                                 .size(width = 2.5.dp, height = 15.dp)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+                                .background(primary.copy(alpha = 0.76f))
                         )
                     }
                 }
@@ -1008,55 +1199,110 @@ private fun renderHeadingText(
         }
         if (headingLevel <= 2) {
             when (themeStyle.markdownHeadingStyle) {
-                EchoMarkdownHeadingStyle.EditorialRule, EchoMarkdownHeadingStyle.CatalogHeading -> {
+                EchoMarkdownHeadingStyle.EditorialRule, EchoMarkdownHeadingStyle.CatalogHeading,
+                EchoMarkdownHeadingStyle.SwissHeading, EchoMarkdownHeadingStyle.GeometricBlock -> {
                     Spacer(Modifier.height(3.dp))
-                    EchoThemedDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = if (headingLevel == 1) 0.55f else 0.35f))
+                    EchoThemedDivider(color = primary.copy(alpha = if (headingLevel == 1) 0.58f else 0.36f))
                 }
-                EchoMarkdownHeadingStyle.TechnicalPrefix, EchoMarkdownHeadingStyle.TelemetryHud, EchoMarkdownHeadingStyle.CinemaCue -> {
+                EchoMarkdownHeadingStyle.LiteraryChapter -> {
                     Spacer(Modifier.height(3.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth(if (headingLevel == 1) 0.72f else 0.45f)
-                            .height(0.8.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
-                    )
+                    EchoThemedDivider(color = primary.copy(alpha = if (headingLevel == 1) 0.44f else 0.28f))
+                }
+                EchoMarkdownHeadingStyle.TechnicalPrefix -> {
+                    Spacer(Modifier.height(3.dp))
+                    Canvas(Modifier.fillMaxWidth(if (headingLevel == 1) 0.76f else 0.48f).height(5.dp)) {
+                        val cy = size.height * .5f
+                        drawLine(primary.copy(alpha = 0.42f), Offset(0f, cy), Offset(size.width, cy), 0.8.dp.toPx())
+                        drawLine(primary.copy(alpha = 0.65f), Offset(0f, 0f), Offset(0f, size.height), 0.9.dp.toPx())
+                        drawLine(primary.copy(alpha = 0.65f), Offset(size.width, 0f), Offset(size.width, size.height), 0.9.dp.toPx())
+                    }
+                }
+                EchoMarkdownHeadingStyle.TelemetryHud -> {
+                    Spacer(Modifier.height(3.dp))
+                    Canvas(Modifier.fillMaxWidth(if (headingLevel == 1) 0.72f else 0.45f).height(2.dp)) {
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 3.dp.toPx()), 0f)
+                        drawLine(primary.copy(alpha = 0.48f), Offset(0f, 1.dp.toPx()), Offset(size.width, 1.dp.toPx()), 1.dp.toPx(), pathEffect = dash)
+                    }
+                }
+                EchoMarkdownHeadingStyle.CinemaCue -> {
+                    Spacer(Modifier.height(3.dp))
+                    if (headingLevel == 1) {
+                        EchoThemedDivider(color = secondary.copy(alpha = 0.48f))
+                    } else {
+                        Box(Modifier.fillMaxWidth(0.45f).height(0.8.dp).background(secondary.copy(alpha = 0.36f)))
+                    }
                 }
                 EchoMarkdownHeadingStyle.AiryHorizon -> {
                     Spacer(Modifier.height(3.dp))
                     Box(
                         Modifier
                             .fillMaxWidth(if (headingLevel == 1) 0.65f else 0.42f)
-                            .height(0.8.dp)
+                            .height(0.85.dp)
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), Color.Transparent)
+                                    listOf(primary.copy(alpha = 0.38f), Color.Transparent)
                                 )
                             )
                     )
                 }
+                EchoMarkdownHeadingStyle.VerseHeading -> {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (headingLevel == 1) 0.42f else 0.28f)
+                                .height(0.7.dp)
+                                .background(Brush.horizontalGradient(listOf(primary.copy(alpha = 0.32f), Color.Transparent)))
+                        )
+                        Box(Modifier.size(2.5.dp).clip(CircleShape).background(secondary.copy(alpha = 0.55f)))
+                    }
+                }
                 EchoMarkdownHeadingStyle.NauticalHeading -> {
                     Spacer(Modifier.height(3.dp))
-                    EchoThemedDivider(color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f))
+                    EchoThemedDivider(color = secondary.copy(alpha = 0.46f))
                 }
-                EchoMarkdownHeadingStyle.FolioChapter, EchoMarkdownHeadingStyle.CeladonSeal -> {
+                EchoMarkdownHeadingStyle.FolioChapter -> {
+                    Spacer(Modifier.height(3.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+                        Box(Modifier.fillMaxWidth(if (headingLevel == 1) 0.54f else 0.36f).height(0.8.dp).background(primary.copy(alpha = 0.36f)))
+                        if (headingLevel == 1) {
+                            Box(Modifier.fillMaxWidth(0.32f).height(0.55.dp).background(secondary.copy(alpha = 0.32f)))
+                        }
+                    }
+                }
+                EchoMarkdownHeadingStyle.CeladonSeal -> {
                     Spacer(Modifier.height(3.dp))
                     Box(
                         Modifier
-                            .fillMaxWidth(if (headingLevel == 1) 0.52f else 0.34f)
-                            .height(0.7.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                            .fillMaxWidth(if (headingLevel == 1) 0.56f else 0.36f)
+                            .height(0.8.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(primary.copy(alpha = 0.36f), secondary.copy(alpha = 0.30f), Color.Transparent)
+                                )
+                            )
                     )
                 }
                 EchoMarkdownHeadingStyle.LacquerPlaque -> {
                     Spacer(Modifier.height(3.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth(if (headingLevel == 1) 0.60f else 0.38f)
-                            .height(0.8.dp)
-                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+                        Box(Modifier.fillMaxWidth(if (headingLevel == 1) 0.62f else 0.40f).height(0.9.dp).background(secondary.copy(alpha = 0.52f)))
+                        if (headingLevel == 1) {
+                            Box(Modifier.fillMaxWidth(0.42f).height(0.6.dp).background(primary.copy(alpha = 0.40f)))
+                        }
+                    }
                 }
-                else -> Unit
+                EchoMarkdownHeadingStyle.Default -> {
+                    if (headingLevel == 1) {
+                        Spacer(Modifier.height(3.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.48f)
+                                .height(0.9.dp)
+                                .background(Brush.horizontalGradient(listOf(primary.copy(alpha = 0.30f), Color.Transparent)))
+                        )
+                    }
+                }
             }
         }
     }

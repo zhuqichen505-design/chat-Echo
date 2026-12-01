@@ -1,5 +1,19 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-02 · 2.9.12 全量 15 套主题细节深化、消息底栏按键交换、图标焕新与长按悬浮提示
+
+版本 2.9.12/247；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布整合全量 15 套外观主题微工艺深化与对话消息底栏 5 项交互/图标优化，并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：
+- **全量 15 套外观主题 7 维互异与微工艺精修**：在 `EchoThemeStyle.kt`、`Type.kt`、`EchoPaperTexture.kt`、`EchoThemeChrome.kt`、`EchoSectionHeader.kt`、`SyntaxHighlighter.kt`、`MarkdownTableBlock.kt`、`MarkdownText.kt`、`EchoGlassCard.kt`、`ChatMessageComponents.kt`、`HomeScreen.kt`、`SettingsAppearanceTab.kt` 完成 7 维结构 100% 互异、内置纤雅小薇/清晰黑体排版、15 套代码语法高亮（浅/深双模式 180 组核心语义色全达 WCAG AA 对比度）、主题自适应表格与多行引用块全高修复、以及设置页实时响应浅深色模式的微缩材质预览卡。
+- **对话消息底栏按键位置交换、统一铅笔符号、全新「重新编辑」图标与长按悬浮提示**：在 `ChatMessageComponents.kt` 交换用户消息「收藏」与「仅修改内容」位置、交换模型回复「收藏」与「编辑回复」位置；统一将「仅修改内容」与「编辑回复」使用 `Icons.Default.Edit` 铅笔符号；新增「前景铅笔 + 后方顺时针重新生成圆弧箭头」4 路径复合矢量图标 `EchoEditRegenerateIcon` 用于「重新编辑」；新增 `FooterTooltipActionButton` 覆盖用户与模型消息下方全部仅显示符号的功能键（含版本切换上一版/下一版、复制、编辑、分支、引用、重新生成与更多操作），长按带触觉反馈弹出悬浮提示、不抢占输入法焦点且兼容自由小窗坐标自适应。
+
+冻结验收 `20261202-031726-018`：脚本 / Gradle 退出 0，343.616 秒；101 套件 / 1,227 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 42 秒。`Echo-v2.9.12.apk` 46,048,483 字节，SHA-256 `b638c1200af3149008e6468d900685e189b8df35b8f55071d6df15bf885aa075`；`com.aiassistant`、2.9.12/247、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：446 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 181 张位图均与 2.9.11 逐字节一致；DEX 8,451,144 字节（+61,916 字节），唯一字符串 35,413 条（较 2.9.11 +128 / -59），24 条新增可读中文经人工逐条核验均为本版主题文案、晨刊前导标、关于页更新说明与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（256 → 257 文件，255 → 256 APK），全部历史包保留。
+
+设备边界：本次未连接真机；覆盖安装启动、15 套主题浅/深双模式切换与微缩材质预览观感、消息底栏按键交换、「重新编辑」新符号辨识度及各纯符号按键长按悬浮提示（含自由小窗模式）待人工实机复验。
+
 ## 2026-12-01 · 2.9.11 悬浮窗输入框水滴光标样式统一与消息文本选区光标错位修复
 
 版本 2.9.11/246；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布聚焦悬浮窗（自由小窗）模式下的两项选区光标体验问题并同步更新「设置 → 关于 → 本次更新」：

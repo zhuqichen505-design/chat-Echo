@@ -12,7 +12,7 @@ import com.aiassistant.utils.EchoAppearancePreset
  */
 enum class EchoSurfacePattern {
     None, SkyCurrents, SonarGrid, CeladonCrackle, BlueprintDraft, LacquerFrame, IndexCatalogue, NewsRegister, FilmScanline,
-    NauticalChart, SwissGrid, LetterColumns, BauhausGeometry, DeckleEdge
+    NauticalChart, SwissGrid, LetterColumns, BauhausGeometry, DeckleEdge, FolioMarginalia
 }
 
 /** 卡片、弹窗与气泡共享的细部边框工艺，避免主题停留在单一换色。 */
@@ -28,17 +28,24 @@ enum class EchoHeaderStyle {
 
 enum class EchoDividerStyle {
     Default, DoubleRule, DashedTick, HeavyEditorial, LiteraryOrnament, CatalogRule, FilmTrack,
-    HorizonFade, VersePause, RadarPulse, CeramicWave, GiltDoubleRule
+    HorizonFade, VersePause, RadarPulse, CeramicWave, GiltDoubleRule, NauticalRhumb, FolioSectionRule, BauhausTriad
 }
 
 enum class EchoMarkdownHeadingStyle {
     Default, EditorialRule, TechnicalPrefix, LiteraryChapter, GeometricBlock, CinemaCue,
-    AiryHorizon, NauticalHeading, CatalogHeading, VerseHeading, FolioChapter, TelemetryHud, CeladonSeal, LacquerPlaque
+    AiryHorizon, NauticalHeading, CatalogHeading, VerseHeading, FolioChapter, TelemetryHud, CeladonSeal, LacquerPlaque,
+    SwissHeading
 }
 
 enum class EchoMessageMetaStyle {
     Default, TimecodeSubtitle, Marginalia, Telemetry, CatalogueStamp, Logbook,
-    SwissStamp, Colophon, VerseNote, GeometricTag, SealMark, PlaqueStamp, PressDateline
+    SwissStamp, Colophon, VerseNote, GeometricTag, SealMark, PlaqueStamp, PressDateline,
+    AiryNote, DraftStamp
+}
+
+/** 各主题专属代码块语法高亮与标头色系，消除跨主题违和感并保障墨白单色纯净。 */
+enum class EchoCodeSyntaxStyle {
+    Glass, Sky, Nautical, Archival, Mono, Literary, Botanical, Folio, Sonar, Bauhaus, Celadon, Blueprint, Lacquer, Editorial, Cinema
 }
 
 data class EchoThemeStyle(
@@ -57,7 +64,8 @@ data class EchoThemeStyle(
     val headerStyle: EchoHeaderStyle = EchoHeaderStyle.Default,
     val dividerStyle: EchoDividerStyle = EchoDividerStyle.Default,
     val markdownHeadingStyle: EchoMarkdownHeadingStyle = EchoMarkdownHeadingStyle.Default,
-    val messageMetaStyle: EchoMessageMetaStyle = EchoMessageMetaStyle.Default
+    val messageMetaStyle: EchoMessageMetaStyle = EchoMessageMetaStyle.Default,
+    val codeSyntaxStyle: EchoCodeSyntaxStyle = EchoCodeSyntaxStyle.Glass
 )
 
 internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
@@ -74,7 +82,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.AiryHorizon,
             dividerStyle = EchoDividerStyle.HorizonFade,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.AiryHorizon,
-            messageMetaStyle = EchoMessageMetaStyle.Default
+            messageMetaStyle = EchoMessageMetaStyle.AiryNote,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Sky
         )
         EchoAppearancePreset.NIGHT_VOYAGE -> EchoThemeStyle(
             panelCornerRadius = 12.dp,
@@ -86,9 +95,10 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             frameOrnament = EchoFrameOrnament.VoyageCompass,
             accentUserBubble = true,
             headerStyle = EchoHeaderStyle.NauticalLog,
-            dividerStyle = EchoDividerStyle.DashedTick,
+            dividerStyle = EchoDividerStyle.NauticalRhumb,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.NauticalHeading,
-            messageMetaStyle = EchoMessageMetaStyle.Logbook
+            messageMetaStyle = EchoMessageMetaStyle.Logbook,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Nautical
         )
         EchoAppearancePreset.INDEX -> EchoThemeStyle(
             panelCornerRadius = 6.dp,
@@ -102,7 +112,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.CatalogueBar,
             dividerStyle = EchoDividerStyle.CatalogRule,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.CatalogHeading,
-            messageMetaStyle = EchoMessageMetaStyle.CatalogueStamp
+            messageMetaStyle = EchoMessageMetaStyle.CatalogueStamp,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Archival
         )
         EchoAppearancePreset.MONO -> EchoThemeStyle(
             isMonochrome = true,
@@ -115,8 +126,9 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             strongOutline = true,
             headerStyle = EchoHeaderStyle.SwissEditorial,
             dividerStyle = EchoDividerStyle.HeavyEditorial,
-            markdownHeadingStyle = EchoMarkdownHeadingStyle.EditorialRule,
-            messageMetaStyle = EchoMessageMetaStyle.SwissStamp
+            markdownHeadingStyle = EchoMarkdownHeadingStyle.SwissHeading,
+            messageMetaStyle = EchoMessageMetaStyle.SwissStamp,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Mono
         )
         EchoAppearancePreset.DECKLE -> EchoThemeStyle(
             panelCornerRadius = 6.dp,
@@ -129,7 +141,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.BookPlate,
             dividerStyle = EchoDividerStyle.LiteraryOrnament,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.LiteraryChapter,
-            messageMetaStyle = EchoMessageMetaStyle.Colophon
+            messageMetaStyle = EchoMessageMetaStyle.Colophon,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Literary
         )
         EchoAppearancePreset.COTTON -> EchoThemeStyle(
             panelCornerRadius = 8.dp,
@@ -142,7 +155,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.VerseSlip,
             dividerStyle = EchoDividerStyle.VersePause,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.VerseHeading,
-            messageMetaStyle = EchoMessageMetaStyle.VerseNote
+            messageMetaStyle = EchoMessageMetaStyle.VerseNote,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Botanical
         )
         EchoAppearancePreset.FOLIO -> EchoThemeStyle(
             panelCornerRadius = 4.dp,
@@ -150,11 +164,13 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             dialogCornerRadius = 8.dp,
             flatSurfaces = true,
             paperMaterial = EchoPaperMaterial.Folio,
+            surfacePattern = EchoSurfacePattern.FolioMarginalia,
             frameOrnament = EchoFrameOrnament.FolioMargin,
             headerStyle = EchoHeaderStyle.FolioChapter,
-            dividerStyle = EchoDividerStyle.LiteraryOrnament,
+            dividerStyle = EchoDividerStyle.FolioSectionRule,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.FolioChapter,
-            messageMetaStyle = EchoMessageMetaStyle.Marginalia
+            messageMetaStyle = EchoMessageMetaStyle.Marginalia,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Folio
         )
         EchoAppearancePreset.SONAR -> EchoThemeStyle(
             panelCornerRadius = 12.dp,
@@ -167,7 +183,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.TelemetryHud,
             dividerStyle = EchoDividerStyle.RadarPulse,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.TelemetryHud,
-            messageMetaStyle = EchoMessageMetaStyle.Telemetry
+            messageMetaStyle = EchoMessageMetaStyle.Telemetry,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Sonar
         )
         EchoAppearancePreset.BAUHAUS -> EchoThemeStyle(
             panelCornerRadius = 3.dp,
@@ -180,9 +197,10 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             hardShadow = true,
             strongOutline = true,
             headerStyle = EchoHeaderStyle.BauhausBar,
-            dividerStyle = EchoDividerStyle.HeavyEditorial,
+            dividerStyle = EchoDividerStyle.BauhausTriad,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.GeometricBlock,
-            messageMetaStyle = EchoMessageMetaStyle.GeometricTag
+            messageMetaStyle = EchoMessageMetaStyle.GeometricTag,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Bauhaus
         )
         EchoAppearancePreset.CELADON -> EchoThemeStyle(
             panelCornerRadius = 20.dp,
@@ -196,7 +214,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.CeladonSeal,
             dividerStyle = EchoDividerStyle.CeramicWave,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.CeladonSeal,
-            messageMetaStyle = EchoMessageMetaStyle.SealMark
+            messageMetaStyle = EchoMessageMetaStyle.SealMark,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Celadon
         )
         EchoAppearancePreset.BLUEPRINT -> EchoThemeStyle(
             panelCornerRadius = 2.dp,
@@ -208,7 +227,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.BlueprintSpec,
             dividerStyle = EchoDividerStyle.DashedTick,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.TechnicalPrefix,
-            messageMetaStyle = EchoMessageMetaStyle.Telemetry
+            messageMetaStyle = EchoMessageMetaStyle.DraftStamp,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Blueprint
         )
         EchoAppearancePreset.LACQUER -> EchoThemeStyle(
             panelCornerRadius = 10.dp,
@@ -222,7 +242,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.LacquerPlaque,
             dividerStyle = EchoDividerStyle.GiltDoubleRule,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.LacquerPlaque,
-            messageMetaStyle = EchoMessageMetaStyle.PlaqueStamp
+            messageMetaStyle = EchoMessageMetaStyle.PlaqueStamp,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Lacquer
         )
         EchoAppearancePreset.EDITION -> EchoThemeStyle(
             panelCornerRadius = 2.dp,
@@ -237,7 +258,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.NewspaperMasthead,
             dividerStyle = EchoDividerStyle.DoubleRule,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.EditorialRule,
-            messageMetaStyle = EchoMessageMetaStyle.PressDateline
+            messageMetaStyle = EchoMessageMetaStyle.PressDateline,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Editorial
         )
         EchoAppearancePreset.SCREENING -> EchoThemeStyle(
             panelCornerRadius = 8.dp,
@@ -252,7 +274,8 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             headerStyle = EchoHeaderStyle.CinemaSlate,
             dividerStyle = EchoDividerStyle.FilmTrack,
             markdownHeadingStyle = EchoMarkdownHeadingStyle.CinemaCue,
-            messageMetaStyle = EchoMessageMetaStyle.TimecodeSubtitle
+            messageMetaStyle = EchoMessageMetaStyle.TimecodeSubtitle,
+            codeSyntaxStyle = EchoCodeSyntaxStyle.Cinema
         )
         else -> EchoThemeStyle()
     }

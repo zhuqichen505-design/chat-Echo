@@ -1755,14 +1755,16 @@ fun ConversationCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 模型标签：增加弹性权重与不折行保护，超长截断，绝不挤压后续消息数量
+                    // 模型标签：跟随主题控件轮廓，保持弹性权重与单行防折行保护
+                    val tagStrong = LocalEchoThemeStyle.current.strongOutline
                     Surface(
                         modifier = Modifier
                             .height(24.dp)
                             .weight(1f, fill = false),
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.54f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        shape = EchoGlassControlShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f),
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = if (tagStrong) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)) else null
                     ) {
                         Text(
                             text = com.aiassistant.domain.model.ModelDisplayName.format(conversation.modelName),

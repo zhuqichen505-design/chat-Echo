@@ -107,27 +107,51 @@ fun EchoGlassCard(
         .background(defaultBg, shape)
         .then(
             if (emphasis == CardEmphasis.Subdued) Modifier else Modifier.drawBehind {
-            // 45° 柔和环境漫反射高光 (模拟真实液态玻璃光学折射)
-            val specularAlpha = if (isDark) 0.05f else 0.09f
-            drawRoundRect(
+            // 45° 柔和环境漫反射高光 (外层已按 shape 裁剪，使用 drawRect 避免与 12dp/24dp 卡片圆角错位)
+            val specularAlpha = if (isDark) 0.055f else 0.10f
+            drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
                         Color.White.copy(alpha = specularAlpha),
                         Color.Transparent
                     ),
                     start = Offset(0f, 0f),
-                    end = Offset(size.width * 0.7f, size.height * 0.7f)
+                    end = Offset(size.width * 0.72f, size.height * 0.72f)
                 ),
-                size = size,
-                cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx())
+                size = size
             )
             // 顶部微光边缘线
             drawRoundRect(
-                color = Color.White.copy(alpha = if (isDark) 0.06f else 0.10f),
-                topLeft = Offset(size.width * 0.08f, 1.dp.toPx()),
-                size = Size(size.width * 0.60f, 1.dp.toPx()),
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (isDark) 0.08f else 0.14f),
+                        Color.Transparent
+                    ),
+                    startX = size.width * 0.06f,
+                    endX = size.width * 0.72f
+                ),
+                topLeft = Offset(size.width * 0.06f, 1.dp.toPx()),
+                size = Size(size.width * 0.66f, 1.dp.toPx()),
                 cornerRadius = CornerRadius(999.dp.toPx(), 999.dp.toPx())
             )
+            // 底缘反向冷光折射微芒（仅在足够高的卡片上绘制）
+            if (size.height > 28.dp.toPx()) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            colorScheme.primary.copy(alpha = if (isDark) 0.11f else 0.09f),
+                            Color.Transparent
+                        ),
+                        startX = size.width * 0.24f,
+                        endX = size.width * 0.94f
+                    ),
+                    topLeft = Offset(size.width * 0.24f, size.height - 1.5.dp.toPx()),
+                    size = Size(size.width * 0.70f, 1.dp.toPx()),
+                    cornerRadius = CornerRadius(999.dp.toPx(), 999.dp.toPx())
+                )
+            }
             }
         )
 

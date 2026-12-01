@@ -1254,6 +1254,222 @@ class UiPolishRegressionTest {
             com.aiassistant.ui.theme.formatThemedMessageClock(ts, com.aiassistant.ui.theme.EchoMessageMetaStyle.PressDateline)
                 .startsWith("ED. ")
         )
+        assertTrue(
+            com.aiassistant.ui.theme.formatThemedMessageClock(ts, com.aiassistant.ui.theme.EchoMessageMetaStyle.AiryNote)
+                .startsWith("◦ ")
+        )
+        assertTrue(
+            com.aiassistant.ui.theme.formatThemedMessageClock(ts, com.aiassistant.ui.theme.EchoMessageMetaStyle.DraftStamp)
+                .startsWith("DWG ")
+        )
+    }
+
+    @Test fun allFifteenPresetsHaveUniqueStructuralChromeAndReadableSyntaxPalettes() {
+        val presets = com.aiassistant.utils.EchoAppearancePreset.values
+        assertEquals(15, presets.size)
+        val styles = presets.associateWith { com.aiassistant.ui.theme.echoThemeStyleFor(it) }
+
+        assertEquals("全部 15 套主题须具备互异的页面底纹", 15, styles.values.map { it.surfacePattern }.toSet().size)
+        assertEquals("全部 15 套主题须具备互异的框饰工艺", 15, styles.values.map { it.frameOrnament }.toSet().size)
+        assertEquals("全部 15 套主题须具备互异的版头风格", 15, styles.values.map { it.headerStyle }.toSet().size)
+        assertEquals("全部 15 套主题须具备互异的分隔线风格", 15, styles.values.map { it.dividerStyle }.toSet().size)
+        assertEquals("全部 15 套主题须具备互异的 Markdown 标题饰样", 15, styles.values.map { it.markdownHeadingStyle }.toSet().size)
+        assertEquals("全部 15 套主题须具备互异的消息元数据格式", 15, styles.values.map { it.messageMetaStyle }.toSet().size)
+        assertEquals("全部 15 套主题须具备互异的代码高亮体系", 15, styles.values.map { it.codeSyntaxStyle }.toSet().size)
+
+        // 核验内置中文字体在不同风格家族间的区隔
+        val cottonType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.COTTON)
+        val celadonType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.CELADON)
+        val deckleType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.DECKLE)
+        val clearSkyType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.CLEAR_SKY)
+        val monoType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.MONO)
+        assertTrue("棉纸诗笺标题应区分于毛边文库书宋", cottonType.titleLarge.fontFamily != deckleType.titleLarge.fontFamily)
+        assertEquals("青瓷与棉纸诗笺应共享纤雅小薇标题体", cottonType.titleLarge.fontFamily, celadonType.titleLarge.fontFamily)
+        assertTrue("晴空应使用内置清晰黑体而非默认系统体", clearSkyType.titleLarge.fontFamily != androidx.compose.ui.text.font.FontFamily.Default)
+        assertEquals("墨白与晴空应使用内置清晰黑体标题", clearSkyType.titleLarge.fontFamily, monoType.titleLarge.fontFamily)
+
+        // 核验 15 套主题代码块语法高亮在浅/深模式下的 WCAG AA 对比度与墨白纯黑白秩序
+        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float =
+            (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
+
+        for (preset in presets) {
+            val syntaxStyle = styles.getValue(preset).codeSyntaxStyle
+            val header = com.aiassistant.ui.components.markdown.formatCodeBlockHeaderLabel("kotlin", syntaxStyle)
+            assertTrue("$preset 代码块标头须包含语言名", header.contains("kotlin", ignoreCase = true))
+            for (dark in listOf(false, true)) {
+                val bg = com.aiassistant.ui.theme.echoColorScheme(preset, dark).surfaceContainerHigh
+                val palette = com.aiassistant.ui.components.markdown.codeSyntaxPaletteFor(syntaxStyle, dark)
+                listOf(
+                    "default" to palette.default,
+                    "keyword" to palette.keyword,
+                    "string" to palette.string,
+                    "number" to palette.number,
+                    "type" to palette.type
+                ).forEach { (role, fg) ->
+                    val ratio = contrast(fg, bg)
+                    assertTrue("$preset dark=$dark code.$role 对比度不足 ($ratio)", ratio >= 4.5f)
+                }
+                val commentRatio = contrast(palette.comment, bg)
+                assertTrue("$preset dark=$dark code.comment 对比度不足 ($commentRatio)", commentRatio >= 3.5f)
+                if (preset == com.aiassistant.utils.EchoAppearancePreset.MONO) {
+                    assertTrue("墨白代码字符串应以斜体区分层级", palette.italicStrings)
+                    listOf(palette.default, palette.keyword, palette.string, palette.number, palette.type, palette.comment)
+                        .forEach { c ->
+                            assertEquals("墨白语法色必须保持纯黑白灰 (R==G)", c.red, c.green, 0.001f)
+                            assertEquals("墨白语法色必须保持纯黑白灰 (G==B)", c.green, c.blue, 0.001f)
+                        }
+                }
+            }
+        }
+    }
+
+    @Test fun messageFooterSwapsFavoriteAndEditPositionsForUserAndAssistant() {
+        val userOverflow = com.aiassistant.ui.screens.chat.resolveFooterOverflowActions(
+            isUser = true,
+            hasEdit = true,
+            hasToggleFavorite = true,
+            hasTogglePin = true,
+            hasToggleExclude = true,
+            hasInPlaceRefine = false,
+            hasDelete = true
+        )
+        assertEquals(
+            listOf(
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.RE_EDIT,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.FAVORITE,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.PIN,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.EXCLUDE,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.DELETE
+            ),
+            userOverflow
+        )
+        val userInline = com.aiassistant.ui.screens.chat.resolveFooterInlineActions(
+            isUser = true,
+            hasEdit = true,
+            hasEditInPlace = true,
+            hasBranch = false,
+            hasQuote = true,
+            hasRegenerate = false,
+            hasSecondaryActions = userOverflow.isNotEmpty()
+        )
+        assertEquals(
+            listOf(
+                com.aiassistant.ui.screens.chat.FooterInlineAction.COPY,
+                com.aiassistant.ui.screens.chat.FooterInlineAction.EDIT_IN_PLACE,
+                com.aiassistant.ui.screens.chat.FooterInlineAction.QUOTE,
+                com.aiassistant.ui.screens.chat.FooterInlineAction.MORE
+            ),
+            userInline
+        )
+
+        val assistantOverflow = com.aiassistant.ui.screens.chat.resolveFooterOverflowActions(
+            isUser = false,
+            hasEdit = true,
+            hasToggleFavorite = true,
+            hasTogglePin = true,
+            hasToggleExclude = true,
+            hasInPlaceRefine = true,
+            hasDelete = true
+        )
+        assertEquals(
+            listOf(
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.FAVORITE,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.PIN,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.EXCLUDE,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.IN_PLACE_REFINE,
+                com.aiassistant.ui.screens.chat.FooterOverflowAction.DELETE
+            ),
+            assistantOverflow
+        )
+        val assistantInline = com.aiassistant.ui.screens.chat.resolveFooterInlineActions(
+            isUser = false,
+            hasEdit = true,
+            hasEditInPlace = false,
+            hasBranch = true,
+            hasQuote = false,
+            hasRegenerate = true,
+            hasSecondaryActions = assistantOverflow.isNotEmpty()
+        )
+        assertEquals(
+            listOf(
+                com.aiassistant.ui.screens.chat.FooterInlineAction.COPY,
+                com.aiassistant.ui.screens.chat.FooterInlineAction.EDIT_REPLY,
+                com.aiassistant.ui.screens.chat.FooterInlineAction.BRANCH,
+                com.aiassistant.ui.screens.chat.FooterInlineAction.REGENERATE,
+                com.aiassistant.ui.screens.chat.FooterInlineAction.MORE
+            ),
+            assistantInline
+        )
+
+        // 仅保留“收藏”二级动作时仍需显示更多菜单入口
+        val favoriteOnlyOverflow = com.aiassistant.ui.screens.chat.resolveFooterOverflowActions(
+            isUser = false,
+            hasEdit = true,
+            hasToggleFavorite = true,
+            hasTogglePin = false,
+            hasToggleExclude = false,
+            hasInPlaceRefine = false,
+            hasDelete = false
+        )
+        assertEquals(listOf(com.aiassistant.ui.screens.chat.FooterOverflowAction.FAVORITE), favoriteOnlyOverflow)
+        assertTrue(
+            com.aiassistant.ui.screens.chat.resolveFooterInlineActions(
+                isUser = false,
+                hasEdit = true,
+                hasEditInPlace = false,
+                hasBranch = false,
+                hasQuote = false,
+                hasRegenerate = false,
+                hasSecondaryActions = favoriteOnlyOverflow.isNotEmpty()
+            ).contains(com.aiassistant.ui.screens.chat.FooterInlineAction.MORE)
+        )
+    }
+
+    @Test fun editRegenerateIconCombinesPenAndRefreshVectorPaths() {
+        val icon = com.aiassistant.ui.screens.chat.EchoEditRegenerateIcon
+        assertEquals(24f, icon.viewportWidth, 0.01f)
+        assertEquals(24f, icon.viewportHeight, 0.01f)
+        assertEquals(24.dp, icon.defaultWidth)
+        assertEquals(24.dp, icon.defaultHeight)
+        assertEquals("复合矢量图标应包含铅笔主体、笔帽与后方双段重新生成圆弧箭头", 4, icon.root.size)
+    }
+
+    @Test fun footerTooltipOffsetCentersAboveAnchorAndClampsEdges() {
+        val window = androidx.compose.ui.unit.IntSize(400, 800)
+        val popup = androidx.compose.ui.unit.IntSize(96, 30)
+
+        // 常规中间按键：水平居中并优先位于按键上方
+        val center = com.aiassistant.ui.screens.chat.computeFooterTooltipOffset(
+            anchorBounds = androidx.compose.ui.unit.IntRect(182, 300, 218, 336),
+            windowSize = window,
+            popupContentSize = popup,
+            spacingPx = 6,
+            marginPx = 8
+        )
+        assertEquals(152, center.x)
+        assertEquals(264, center.y)
+
+        // 右缘按键（更多操作）：水平防裁剪夹紧在右边界内
+        val rightEdge = com.aiassistant.ui.screens.chat.computeFooterTooltipOffset(
+            anchorBounds = androidx.compose.ui.unit.IntRect(360, 300, 396, 336),
+            windowSize = window,
+            popupContentSize = popup,
+            spacingPx = 6,
+            marginPx = 8
+        )
+        assertEquals(296, rightEdge.x)
+        assertEquals(264, rightEdge.y)
+
+        // 贴近顶部边缘：自动翻折到按键下方
+        val nearTop = com.aiassistant.ui.screens.chat.computeFooterTooltipOffset(
+            anchorBounds = androidx.compose.ui.unit.IntRect(10, 12, 46, 48),
+            windowSize = window,
+            popupContentSize = popup,
+            spacingPx = 6,
+            marginPx = 8
+        )
+        assertEquals(8, nearTop.x)
+        assertEquals(54, nearTop.y)
     }
 
     @Test fun redesignedPendingTimelineReviewPreservesOuterBoundsAndStructuredContent() {
@@ -2461,6 +2677,165 @@ class UiPolishRegressionTest {
             assertFalse("API 卡片不再展示设默认星星按钮", descriptions.any { it.contains("默认") })
             assertTrue("API 卡片应保留编辑按钮", descriptions.contains("编辑"))
             assertTrue("API 卡片应保留删除按钮", descriptions.contains("删除"))
+        } finally {
+            runCatching { composeView.disposeComposition() }
+            runCatching { controller.pause().stop().destroy() }
+            android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, previousScale)
+            runCatching {
+                val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                mainLooper.idleFor(java.time.Duration.ofMillis(64))
+                mainLooper.idle()
+            }
+        }
+    }
+
+    @org.robolectric.annotation.Config(shadows = [MaterialStringFallbackResources::class])
+    @Test fun messageFooterRendersSwappedButtonsAndSupportsLongPressTooltips() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val composeView = ComposeView(activity)
+        val scaleKey = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
+        val previousScale = android.provider.Settings.Global.getFloat(activity.contentResolver, scaleKey, 1f)
+        android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, 0f)
+        var userEditInPlaceClicks = 0
+        var assistantEditReplyClicks = 0
+        var branchClicks = 0
+        var favoriteClicks = 0
+        try {
+            val userMsg = com.aiassistant.domain.model.Message(
+                id = 101L,
+                conversationId = 1L,
+                role = "user",
+                content = "合成用户输入",
+                createdAt = 1_700_000_000_000L
+            )
+            val assistantMsg = com.aiassistant.domain.model.Message(
+                id = 102L,
+                conversationId = 1L,
+                role = "assistant",
+                content = "合成模型回复",
+                createdAt = 1_700_000_005_000L
+            )
+            val variant = com.aiassistant.ui.screens.chat.VariantInfo(
+                groupId = "grp_1",
+                currentIndex = 0,
+                total = 2,
+                availableIndices = listOf(0, 1)
+            )
+            composeView.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                    androidx.compose.material3.MaterialTheme {
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+                            com.aiassistant.ui.screens.chat.MessageFooter(
+                                isUser = true,
+                                message = userMsg,
+                                variantInfo = variant,
+                                onVariantSelected = { _, _ -> },
+                                onCopy = {},
+                                onQuote = {},
+                                onBranch = null,
+                                onRegenerate = null,
+                                onEdit = {},
+                                onEditInPlace = { userEditInPlaceClicks++ },
+                                onDelete = {},
+                                onTogglePin = {},
+                                onToggleExclude = {},
+                                isFavorite = false,
+                                onToggleFavorite = { favoriteClicks++ },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            com.aiassistant.ui.screens.chat.MessageFooter(
+                                isUser = false,
+                                message = assistantMsg,
+                                variantInfo = variant,
+                                onVariantSelected = { _, _ -> },
+                                onCopy = {},
+                                onQuote = null,
+                                onBranch = { branchClicks++ },
+                                onRegenerate = {},
+                                onEdit = { assistantEditReplyClicks++ },
+                                onEditInPlace = null,
+                                onDelete = {},
+                                onTogglePin = {},
+                                onToggleExclude = {},
+                                isFavorite = false,
+                                onToggleFavorite = { favoriteClicks++ },
+                                onInPlaceRefine = {},
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+            activity.setContentView(composeView, android.widget.FrameLayout.LayoutParams(480, 400))
+            val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            mainLooper.idleFor(java.time.Duration.ofMillis(64))
+            val widthSpec = android.view.View.MeasureSpec.makeMeasureSpec(480, android.view.View.MeasureSpec.EXACTLY)
+            val heightSpec = android.view.View.MeasureSpec.makeMeasureSpec(400, android.view.View.MeasureSpec.EXACTLY)
+            repeat(2) {
+                composeView.measure(widthSpec, heightSpec)
+                composeView.layout(0, 0, 480, 400)
+                mainLooper.idleFor(java.time.Duration.ofMillis(32))
+            }
+
+            val nodes = mutableListOf<androidx.compose.ui.semantics.SemanticsNode>()
+            fun walk(node: androidx.compose.ui.semantics.SemanticsNode) {
+                nodes += node
+                node.children.forEach(::walk)
+            }
+            fun collectRoots(view: android.view.View) {
+                if (view is androidx.compose.ui.node.RootForTest) walk(view.semanticsOwner.rootSemanticsNode)
+                if (view is android.view.ViewGroup) {
+                    for (i in 0 until view.childCount) collectRoots(view.getChildAt(i))
+                }
+            }
+            collectRoots(composeView)
+
+            fun findByDesc(desc: String): List<androidx.compose.ui.semantics.SemanticsNode> =
+                nodes.filter { node ->
+                    node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { null }
+                        ?.contains(desc) == true
+                }
+
+            // 收藏不再出现在直接图标栏；仅修改内容与编辑回复已交换至直接图标栏
+            assertTrue("收藏不应继续出现在直接图标栏", findByDesc("收藏").isEmpty())
+            assertTrue("取消收藏不应继续出现在直接图标栏", findByDesc("取消收藏").isEmpty())
+
+            val expectedIconButtons = listOf(
+                "上一版", "下一版", "复制", "仅修改内容", "编辑回复", "分支对话", "引用", "重新生成", "更多操作"
+            )
+            expectedIconButtons.forEach { label ->
+                val matches = findByDesc(label)
+                assertTrue("底栏应渲染「$label」纯符号按键", matches.isNotEmpty())
+                assertTrue(
+                    "「$label」纯符号按键必须注册长按悬浮提示语义动作",
+                    matches.all { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) { null } != null }
+                )
+            }
+
+            // 长按仅弹出悬浮提示，不得误触发点击功能
+            val editInPlaceNode = findByDesc("仅修改内容").first()
+            val editReplyNode = findByDesc("编辑回复").first()
+            val branchNode = findByDesc("分支对话").first()
+            val prevVersionNode = findByDesc("上一版").first()
+
+            assertTrue(editInPlaceNode.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) { null }?.action?.invoke() == true)
+            assertTrue(editReplyNode.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) { null }?.action?.invoke() == true)
+            assertTrue(branchNode.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) { null }?.action?.invoke() == true)
+            assertTrue(prevVersionNode.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) { null }?.action?.invoke() == true)
+            mainLooper.idleFor(java.time.Duration.ofMillis(32))
+
+            assertEquals("长按仅修改内容不得触发点击回调", 0, userEditInPlaceClicks)
+            assertEquals("长按编辑回复不得触发点击回调", 0, assistantEditReplyClicks)
+            assertEquals("长按分支对话不得触发点击回调", 0, branchClicks)
+            assertEquals("长按不得触发收藏回调", 0, favoriteClicks)
+
+            // 短按仍正常触发对应编辑功能
+            assertTrue(editInPlaceNode.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.action?.invoke() == true)
+            assertTrue(editReplyNode.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.action?.invoke() == true)
+            mainLooper.idleFor(java.time.Duration.ofMillis(32))
+            assertEquals(1, userEditInPlaceClicks)
+            assertEquals(1, assistantEditReplyClicks)
         } finally {
             runCatching { composeView.disposeComposition() }
             runCatching { controller.pause().stop().destroy() }
