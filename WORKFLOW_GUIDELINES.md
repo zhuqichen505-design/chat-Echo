@@ -33,6 +33,7 @@
 - Release 构建 `assembleRelease --no-daemon` 退出 0，341.958 秒（5 分 42 秒）；排他复制为本机发布目录 `Echo-v2.9.10.apk`（254 → 255 文件、253 → 254 APK，全部历史包保留）。
 - APK 审计：`Echo-v2.9.10.apk` 46,015,715 字节，SHA-256 `9e5d662dbb1dccd2016b8fa2741a3a9a12ddddaa25c343ae0330b3be6193c14e`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过），`resources.arsc` 与 186 张位图与 2.9.9 一致，DEX 8,384,496 字节（+22,412 字节）、唯一字符串 35,334 条（+102 / -49），50 条新增可读中文人工逐条核验完毕，隐私扫描新增命中 0。
 - 隐私核查：暂存区全量文件（源码/测试/配置/文档）、文件名、作者身份（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 50 条中文 DEX 字符串逐条核验命中 0。
+- 发布核验：版本提交 `b883aa2` 与 annotated 标签 `v2.9.10`（对象 `e2f68ad`）已推送并核验；Release 为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（46,015,715 字节）一致，正文与 `release-notes/latest.md` 同步；远端旧 v2.9.9 Release / 标签已撤，本机 `v2.9.9` 标签（`5170dfb`）与全部历史 APK 保留。
 - 未连接真机；真机覆盖升级及 4 项修复实机表现待人工验收。
 
 ## 2026-11-30 · 发布 Echo 2.9.9（「关于我」单会话开关与全仓细节优化开关化、默认关闭治理）

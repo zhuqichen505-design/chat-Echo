@@ -14,6 +14,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，341.958 秒（5 分 42 �
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.9 一致；DEX 8,384,496 字节（+22,412 字节），唯一字符串 35,334 条（较 2.9.9 +102 / -49），50 条新增可读中文经人工逐条核验均为本版提示词、声明识别、原地精修提示、关于页文案与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（254 → 255 文件，253 → 254 APK），全部历史包保留。
 
+发布核验：版本提交 `b883aa2` 与 annotated 标签 `v2.9.10`（对象 `e2f68ad`）已推送，远端 main 与 peeled 标签一致；Release 为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（46,015,715 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 v2.9.9 Release / 标签已撤，本机 `v2.9.9` 标签（`5170dfb`）与全部历史 APK 保留。
+
 设备边界：未连接真机；真机覆盖升级安装、开启时间线禁用通道 B 静默写入、用户明确设定提取审阅及原地精修双预览表现待人工实机复验。
 
 ## 2026-11-30 · 2.9.9 「关于我」单会话开关与全仓细节优化开关化（全部默认关闭）
