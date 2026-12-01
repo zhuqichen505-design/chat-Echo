@@ -231,4 +231,31 @@ class TimelineMemoryTest {
         assertEquals("世界法则", result.atemporalSettings[1].category)
         assertEquals("session", result.atemporalSettings[1].targetScope)
     }
+
+    @Test
+    fun testExplicitUserSettingDeclarationsNotMisclassifiedAsDirectorInstructions() {
+        // 明确人物称呼/规则设定不得被误判为纯导演写法口令
+        assertFalse(TimelineMemoryHelper.isPureDirectorInstruction("【注意：A应该叫B哥哥】"))
+        assertFalse(TimelineMemoryHelper.isPureDirectorInstruction("注意：主角对海鲜严重过敏"))
+        assertFalse(TimelineMemoryHelper.isPureDirectorInstruction("设定为：两人是自幼相识的青梅竹马"))
+
+        // 含纯写法/剧情调度词的注意/要求仍判定为导演口令
+        assertTrue(TimelineMemoryHelper.isPureDirectorInstruction("【注意：不要立即解决冲突】"))
+        assertTrue(TimelineMemoryHelper.isPureDirectorInstruction("[要求：增加环境描写，放慢节奏]"))
+
+        // 显式设定提取与前缀清理
+        val extracted = TimelineMemoryHelper.extractExplicitUserSettingDeclarations("【注意：A应该叫B哥哥】\nA推门走了进来。")
+        assertEquals(1, extracted.size)
+        assertEquals("A应该叫B哥哥", extracted.single().content)
+        assertEquals("session", extracted.single().targetScope)
+        assertEquals("ADD", extracted.single().action)
+
+        // 不破坏【分类标签】开头，仅剥离整条外层提示框与“注意：”前缀
+        assertEquals("A应该叫B哥哥", TimelineMemoryHelper.compactSettingFact("【注意：A应该叫B哥哥】"))
+        assertEquals("【习惯偏好】合成角色只在夜晚练琴", TimelineMemoryHelper.compactSettingFact("【习惯偏好】合成角色只在夜晚练琴"))
+
+        // 归一化 evidence 匹配容忍括号与标点差异
+        assertTrue(TimelineMemoryHelper.evidenceMatchesSource("A应该叫B哥哥", "【注意：A应该叫B哥哥】"))
+        assertTrue(TimelineMemoryHelper.evidenceMatchesSource("注意: A应该叫B哥哥", "【注意：A应该叫B哥哥】"))
+    }
 }

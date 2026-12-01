@@ -2564,6 +2564,7 @@ fun ChatScreen(
                 onOpenInPlaceRefineLatest = { preset ->
                     val latest = displayMessages.lastOrNull { it.message.role == "assistant" && it.message.id > 0L }?.message
                     if (latest != null) {
+                        showStoryManagerDialog = false
                         refiningTargetMessage = latest to preset
                     } else {
                         Toast.makeText(context, "当前还没有可精修的回复", Toast.LENGTH_SHORT).show()
@@ -2807,10 +2808,11 @@ fun ChatScreen(
             initialPreset = initialPreset,
             isRoleplay = uiState.isRoleplay,
             onDismiss = { refiningTargetMessage = null },
-            onGenerate = { full, slice, whole, presets, instruction, prev, tweak, onRes ->
+            onGenerate = { full, slice, startOffset, whole, presets, instruction, prev, tweak, onRes ->
                 viewModel.generateInPlaceRefinement(
                     fullMessageContent = full,
                     targetSlice = slice,
+                    targetStartOffset = startOffset,
                     isWholeMessage = whole,
                     selectedPresets = presets,
                     customInstruction = instruction,

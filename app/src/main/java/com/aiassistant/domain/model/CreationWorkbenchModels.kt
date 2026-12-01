@@ -320,10 +320,10 @@ enum class InPlaceRefinePreset(
     val displayName: String,
     val guidance: String
 ) {
-    REWRITE("rewrite", "改写表达", "保留核心含义与事件走向，换一种更自然贴合语境的表达方式。"),
+    REWRITE("rewrite", "改写表达", "保留核心含义与事件走向，重构句式与措辞表达，使行文更自然贴合语境，禁止照抄原句。"),
     EXTEND("extend", "扩写细节", "在不改变既有走向的前提下，充实关键细节、动作或论据。"),
     SHORTEN("shorten", "精简压缩", "删去冗余铺垫与重复表述，让节奏更紧致利落。"),
-    CHANGE_TONE("tone", "调整语气", "按用户补充说明调整措辞温度、口吻与氛围。"),
+    CHANGE_TONE("tone", "调整语气", "优化措辞温度、口吻与氛围（若用户有补充说明则严格按说明调整；若无补充说明则使语气更自然鲜明、贴合语境，不能照抄原文）。"),
     SENSORY("sensory", "增强画面感", "增加具象动作、光影声音或细节质感，减少抽象概括。"),
-    DE_CLICHE("de_cliche", "去 AI 套话", "替换常见机械套话与模板化排比，让句式更像自然手写。")
+    DE_CLICHE("de_cliche", "去 AI 套话", "精准删改与替换机械套话、模板化排比及空洞修饰，让句式更像自然手写，禁止原样保留套话。")
 }

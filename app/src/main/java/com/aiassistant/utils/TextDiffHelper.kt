@@ -21,11 +21,37 @@ object TextDiffHelper {
         val endOffset: Int
     )
 
+    data class DiffStats(
+        val addedChars: Int,
+        val deletedChars: Int,
+        val hasChanges: Boolean
+    )
+
+    fun summarize(segments: List<DiffSegment>): DiffStats {
+        var added = 0
+        var deleted = 0
+        var changed = false
+        for (seg in segments) {
+            if (seg.text.isEmpty()) continue
+            when (seg.op) {
+                DiffOp.INSERT -> {
+                    added += seg.text.length
+                    changed = true
+                }
+                DiffOp.DELETE -> {
+                    deleted += seg.text.length
+                    changed = true
+                }
+                DiffOp.EQUAL -> Unit
+            }
+        }
+        return DiffStats(addedChars = added, deletedChars = deleted, hasChanges = changed)
+    }
+
     /** 将长消息拆分为自然段切片（保留原始精确起止偏移，替换后周围空行与排版零损）。 */
     fun splitParagraphs(content: String): List<ParagraphSlice> {
         if (content.isBlank()) return emptyList()
         val slices = mutableListOf<ParagraphSlice>()
-        var cursor = 0
         var paraIndex = 0
         val regex = Regex("""[^\n]+(?:\n(?!\s*\n)[^\n]*)*""")
         regex.findAll(content).forEach { match ->
@@ -38,9 +64,23 @@ object TextDiffHelper {
                     endOffset = match.range.last + 1
                 )
             }
-            cursor = match.range.last + 1
         }
-        if (slices.isEmpty() && cursor == 0) {
+        if (slices.size <= 1) {
+            val lineSlices = mutableListOf<ParagraphSlice>()
+            var lineIdx = 0
+            Regex("""[^\n]+""").findAll(content).forEach { match ->
+                if (match.value.isNotBlank()) {
+                    lineSlices += ParagraphSlice(
+                        index = lineIdx++,
+                        text = match.value,
+                        startOffset = match.range.first,
+                        endOffset = match.range.last + 1
+                    )
+                }
+            }
+            if (lineSlices.size > 1) return lineSlices
+        }
+        if (slices.isEmpty()) {
             slices += ParagraphSlice(0, content, 0, content.length)
         }
         return slices
@@ -53,20 +93,32 @@ object TextDiffHelper {
         return original.substring(0, safeStart) + replacement.trim() + original.substring(safeEnd)
     }
 
-    /** 计算两段文本的紧凑行内 Diff 片段（兼顾中文逐字/词感与英文整词，超长文本自动升级按句差分保证 < 5ms）。 */
+    /** 计算两段文本的紧凑行内 Diff 片段（兼顾中文逐字/词感与英文整词，中长文本先降级按句差分，仅极端超长按行兜底）。 */
     fun computeDiff(before: String, after: String): List<DiffSegment> {
-        if (before == after) return if (before.isEmpty()) emptyList() else listOf(DiffSegment(DiffOp.EQUAL, before))
-        if (before.isEmpty()) return listOf(DiffSegment(DiffOp.INSERT, after))
-        if (after.isEmpty()) return listOf(DiffSegment(DiffOp.DELETE, before))
-
-        val coarse = before.length + after.length > 2600
-        val a = tokenizeForDiff(before, coarse)
-        val b = tokenizeForDiff(after, coarse)
-        if (a.size * b.size > 400_000) {
-            // 极端超长文本直接按行差分兜底，避免大 DP 内存开销
-            return computeLcsDiff(before.lines().map { "$it\n" }, after.lines().map { "$it\n" })
+        val normBefore = before.replace("\r\n", "\n")
+        val normAfter = after.replace("\r\n", "\n")
+        if (normBefore == normAfter) {
+            return if (normBefore.isEmpty()) emptyList() else listOf(DiffSegment(DiffOp.EQUAL, normBefore))
         }
-        return computeLcsDiff(a, b)
+        if (normBefore.isEmpty()) return listOf(DiffSegment(DiffOp.INSERT, normAfter))
+        if (normAfter.isEmpty()) return listOf(DiffSegment(DiffOp.DELETE, normBefore))
+
+        if (normBefore.length + normAfter.length <= 2600) {
+            val a = tokenizeForDiff(normBefore, sentenceLevel = false)
+            val b = tokenizeForDiff(normAfter, sentenceLevel = false)
+            if (a.size.toLong() * b.size.toLong() <= 400_000L) {
+                return computeLcsDiff(a, b)
+            }
+        }
+        val sa = tokenizeForDiff(normBefore, sentenceLevel = true)
+        val sb = tokenizeForDiff(normAfter, sentenceLevel = true)
+        if (sa.size.toLong() * sb.size.toLong() <= 400_000L) {
+            return computeLcsDiff(sa, sb)
+        }
+        val lineRegex = Regex("""[^\n]*\n|[^\n]+""")
+        val la = lineRegex.findAll(normBefore).map { it.value }.toList()
+        val lb = lineRegex.findAll(normAfter).map { it.value }.toList()
+        return computeLcsDiff(la, lb)
     }
 
     private fun tokenizeForDiff(text: String, sentenceLevel: Boolean): List<String> {

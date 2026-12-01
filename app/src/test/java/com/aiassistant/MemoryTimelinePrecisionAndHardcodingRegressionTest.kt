@@ -211,7 +211,8 @@ class MemoryTimelinePrecisionAndHardcodingRegressionTest {
             model: String = "synthetic-model",
             tags: String? = null,
             systemPrompt: String? = null,
-            extMem: Boolean = false
+            extMem: Boolean = false,
+            enableTimeline: Boolean? = null
         ): Pair<ApiConfig, Long> {
             val cfgId = db.apiConfigDao().insertConfig(
                 ApiConfig(name = "reg", provider = "openai", apiType = "openai", baseUrl = url, apiKey = "sk-reg", modelName = model, isEnabled = true)
@@ -225,6 +226,7 @@ class MemoryTimelinePrecisionAndHardcodingRegressionTest {
                     tags = tags,
                     systemPrompt = systemPrompt,
                     enableSessionMemory = true,
+                    enableTimeline = enableTimeline,
                     enableExternalMemory = extMem,
                     contextWindowTokens = 32768
                 )
@@ -461,7 +463,11 @@ class MemoryTimelinePrecisionAndHardcodingRegressionTest {
                 """{"action":"REVISE","targetMemoryId":$oldId,"category":"角色设定","content":"称呼用户为阿航，不再叫合成船长","evidence":"别再叫合成船长了，以后改叫我阿航","changeReason":"用户明确要求变更称呼"}"""
             )
         }.use { ep -> RepoFixture().use { f ->
-            val (cfg, convId) = f.createConversation(ep.url, systemPrompt = "我们来玩角色扮演，你是我的同事林岚。")
+            val (cfg, convId) = f.createConversation(
+                ep.url,
+                systemPrompt = "我们来玩角色扮演，你是我的同事林岚。",
+                enableTimeline = false
+            )
             val oldId = f.repository.addConversationMemory(convId, "【角色设定】林岚称呼用户为合成船长")
             val msgId = f.repository.saveMessage(
                 Message(conversationId = convId, role = "user", content = "以后别再叫合成船长了，改叫我阿航吧")
@@ -651,5 +657,40 @@ class MemoryTimelinePrecisionAndHardcodingRegressionTest {
 
         val ranges = MemoryTimelineBrowseHelper.findHighlightRanges("在码头确认航标钥匙并约定次日出发", "航标 钥匙")
         assertEquals(listOf(5..8), ranges)
+    }
+
+    @Test
+    fun timelineEnabledOrdinaryChatSkipsChannelBSessionSettingAutoWrite() = runBlocking {
+        LocalEndpoint { _, socket, _ ->
+            chatReply(socket, """{"action":"ADD","category":"PROJECT","content":"不应由通道B自动写入"}""")
+        }.use { ep -> RepoFixture().use { f ->
+            // 默认 enableTimeline = null（开启状态）的普通角色扮演或带会话关键词对话：
+            // 通道 B 不得静默写入会话设定，也不得发出模型请求。
+            val (cfg, convId) = f.createConversation(
+                ep.url,
+                systemPrompt = "我们来玩角色扮演，你是我的同事林岚。",
+                enableTimeline = null
+            )
+            val msg1 = f.repository.saveMessage(
+                Message(conversationId = convId, role = "user", content = "【注意：A应该叫B哥哥】")
+            )
+            assertNull(f.repository.processSavedMessageMemory(msg1, cfg.id, cfg.modelName))
+
+            val (_, plainConvId) = f.createConversation(ep.url, enableTimeline = true)
+            val msg2 = f.repository.saveMessage(
+                Message(conversationId = plainConvId, role = "user", content = "请记住当前会话设定：A应该叫B哥哥")
+            )
+            assertNull(f.repository.processSavedMessageMemory(msg2, cfg.id, cfg.modelName))
+
+            // 刚新建且无角色扮演系统提示词、无时间线节点的普通对话：显式声明【注意：A应该叫B哥哥】同样跳过通道 B
+            val msg3 = f.repository.saveMessage(
+                Message(conversationId = plainConvId, role = "user", content = "【注意：A应该叫B哥哥】")
+            )
+            assertNull(f.repository.processSavedMessageMemory(msg3, cfg.id, cfg.modelName))
+
+            assertEquals("开启时间线时不应对通道B发起模型请求", 0, ep.payloads.size)
+            assertTrue(f.db.memoryDao().getAllActiveConversationMemories(convId).isEmpty())
+            assertTrue(f.db.memoryDao().getAllActiveConversationMemories(plainConvId).isEmpty())
+        } }
     }
 }

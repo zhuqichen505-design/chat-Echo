@@ -746,20 +746,54 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV299() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2910() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("关于我") && it.contains("单会话开关") && it.contains("默认关闭") })
-        assertTrue(updates.any { it.contains("全局提示词") && it.contains("默认关闭") })
-        assertTrue(updates.any { it.contains("创作工作台细节优化") && it.contains("HUD") })
-        assertTrue(updates.any { it.contains("宏变量替换") && it.contains("默认关闭") })
-        assertTrue(updates.any { it.contains("v40") && it.contains("enablePersonalization") })
+        assertTrue(updates.any { it.contains("时间线") && it.contains("静默写入会话设定") })
+        assertTrue(updates.any { it.contains("用户输入") && it.contains("称呼") })
+        assertTrue(updates.any { it.contains("原地精修") && it.contains("从上下文中排除") })
+        assertTrue(updates.any { it.contains("双预览") && it.contains("红绿改动") })
+        assertTrue(updates.any { it.contains("v40") })
 
         assertTrue(highlights.size >= 11)
         assertTrue(highlights.any { it.contains("全量可控开关体系") && it.contains("默认关闭") })
         assertTrue(highlights.any { it.contains("原地 Diff 改写") })
         assertTrue(highlights.any { it.contains("EPUB 3") })
         assertTrue(highlights.any { it.contains("前缀缓存") })
+    }
+
+    @Test
+    fun textDiffHelperHandlesSingleNewlineParagraphsSentenceStepDownAndStats() {
+        val singleLineBreaks = "第一段开篇说明。\n第二段核心论点。\n第三段总结收尾。"
+        val paras = TextDiffHelper.splitParagraphs(singleLineBreaks)
+        assertEquals(3, paras.size)
+        val replaced = TextDiffHelper.replaceSlice(singleLineBreaks, paras[1].startOffset, paras[1].endOffset, "第二段改写后的核心论点。")
+        assertEquals("第一段开篇说明。\n第二段改写后的核心论点。\n第三段总结收尾。", replaced)
+
+        val unchangedDiff = TextDiffHelper.computeDiff("原文保持不变。", "原文保持不变。")
+        assertFalse(TextDiffHelper.summarize(unchangedDiff).hasChanges)
+
+        // ~1500 字文本局部修改其中一句，应退化到按句 Diff 而非整段全红全绿
+        val repeatedPrefix = "这是前文铺垫的稳定描述，用于检验中长文本的按句差分粒度。".repeat(25)
+        val repeatedSuffix = "这是后文保持不变的收尾内容，同样应当保留为未改动片段。".repeat(25)
+        val longBefore = "${repeatedPrefix}旧句表达略显啰嗦。$repeatedSuffix"
+        val longAfter = "${repeatedPrefix}新句精简了表达。$repeatedSuffix"
+        val longDiff = TextDiffHelper.computeDiff(longBefore, longAfter)
+        val longStats = TextDiffHelper.summarize(longDiff)
+        assertTrue(longStats.hasChanges)
+        assertTrue(longDiff.any { it.op == TextDiffHelper.DiffOp.EQUAL && it.text.contains("前文铺垫的稳定描述") })
+        assertTrue(longDiff.any { it.op == TextDiffHelper.DiffOp.DELETE && it.text == "旧句表达略显啰嗦。" })
+        assertTrue(longDiff.any { it.op == TextDiffHelper.DiffOp.INSERT && it.text == "新句精简了表达。" })
+        assertTrue(longDiff.any { it.op == TextDiffHelper.DiffOp.EQUAL && it.text.contains("保持不变的收尾内容") })
+    }
+
+    @Test
+    fun aiWorkbenchRuntimeHelperSanitizesOutputAndDetectsNoOp() {
+        val raw = "<think>先分析修改思路</think>\n```markdown\n<target>\n精修后的正文内容。\n</target>\n```"
+        val sanitized = AiWorkbenchRuntimeHelper.sanitizeInPlaceRefineOutput(raw)
+        assertEquals("精修后的正文内容。", sanitized)
+        assertFalse(AiWorkbenchRuntimeHelper.hasSubstantiveTextChange("原文内容\r\n", "  原文内容\n"))
+        assertTrue(AiWorkbenchRuntimeHelper.hasSubstantiveTextChange("原文内容", sanitized))
     }
 }

@@ -1875,8 +1875,12 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 // supplies both automatic memory and the review candidate, including on
                 // ordinary chat errors; stopped/cancelled rounds do not launch new requests.
                 if (!isUserStopping && !session.directionPhase && coroutineContext[Job]?.isActive == true) {
-                    evaluateMemoryCandidate(currentUserMsgId, selectedOption,
-                        settingsForMemory?.enableSessionMemory ?: conversation?.enableSessionMemory)
+                    evaluateMemoryCandidate(
+                        currentUserMsgId,
+                        selectedOption,
+                        settingsForMemory?.enableSessionMemory ?: conversation?.enableSessionMemory,
+                        settingsForMemory?.enableTimeline ?: conversation?.enableTimeline
+                    )
                 }
             }
         }
@@ -2604,7 +2608,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
     private fun evaluateMemoryCandidate(
         messageId: Long?,
         selectedOption: ChatModelOption,
-        sessionMemoryEnabled: Boolean?
+        sessionMemoryEnabled: Boolean?,
+        timelineEnabled: Boolean? = null
     ) {
         if (_uiState.value.roleplaySession == null && messageId != null) {
             AiAssistantApp.instance.applicationScope.launch(Dispatchers.IO) {
@@ -2613,7 +2618,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                         messageId = messageId,
                         activeConfigId = selectedOption.apiConfigId,
                         activeModelName = selectedOption.modelName,
-                        sessionMemoryEnabled = sessionMemoryEnabled
+                        sessionMemoryEnabled = sessionMemoryEnabled,
+                        timelineEnabled = timelineEnabled
                     )
                     if (candidate != null) {
                         if (candidate.alreadySavedMemoryId != null) {
@@ -3892,6 +3898,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
     fun generateInPlaceRefinement(
         fullMessageContent: String,
         targetSlice: String,
+        targetStartOffset: Int? = null,
         isWholeMessage: Boolean,
         selectedPresets: List<InPlaceRefinePreset>,
         customInstruction: String,
@@ -3911,7 +3918,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 previousCandidate = previousCandidate,
                 followUpTweak = followUpTweak,
                 apiConfigIdOverride = opt?.apiConfigId,
-                modelNameOverride = opt?.modelName
+                modelNameOverride = opt?.modelName,
+                targetStartOffset = targetStartOffset
             )
             onResult(res)
         }

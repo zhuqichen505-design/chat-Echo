@@ -1,5 +1,26 @@
 # 维护记录
 
+## 2026-12-01 · 发布 Echo 2.9.10（开启时间线关闭通道 B 静默写入、捕捉用户明确设定、菜单调整与原地 Diff 精修修复）
+
+版本由 2.9.9/244 递增至 2.9.10/245（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+改动：
+1. **普通对话开启时间线时关闭通道 B 自动静默写入会话设定**：
+   - `AiRepository.kt` 与 `ChatViewModel.kt` 在普通对话开启时间线（`enableTimeline != false`）时跳过后台抽取通道 B 对 `conversation` 会话设定的自动提取与静默写入，统一收口至时间线待确认审阅流程；关闭时间线时保留原有行为。
+2. **时间线与设定提取捕捉用户输入明确声明**：
+   - `TimelineMemoryHelper.kt`、`SessionSettingReconciler.kt` 与 `AiRepository.kt` 强化增量/全量提取与仲裁提示词要求捕捉用户在发言与括号中声明的长期设定、称呼与规则（如【注意：A应该叫B哥哥】），并补充本地显式声明识别与去前缀兜底（排除纯剧情调度口令），纳入待确认审阅与冲突覆盖对照。
+3. **消息操作菜单位置调整**：
+   - `ChatMessageComponents.kt` 将下拉菜单中的「原地精修 (Diff)」项移动至「从上下文中排除」下方。
+4. **双端原地精修 (Diff) 全面修复**：
+   - `CreationWorkbenchModels.kt`、`AiWorkbenchRuntimeHelper.kt` 与 `AiRepository.kt` 完善精修系统提示规则、协议层无冗余干扰与零改动纠错重试机制。
+   - `TextDiffHelper.kt`、`ChatViewModel.kt`、`ChatScreen.kt` 与 `InPlaceDiffRefineDialog.kt` 优化中文单换行段落识别与长段按句差分，修正「对比原文 Diff」与「精修全文」双模式预览效果及零改动提示状态。
+5. **回归测试与关于页同步**：
+   - `MemoryExtractionRepositoryTest.kt`、`MemoryTimelinePrecisionAndHardcodingRegressionTest.kt`、`TimelineMemoryTest.kt` 与 `ApiChatExperienceUpgradesTest.kt` 新增/更新对应测试（总测试 100 套件、1,210 → 1,216 项），同步更新 `SettingsScreen.kt` 关于页文本与测试。
+
+验证：冻结验收 `20261201-165335-596` 脚本 / Gradle 退出 0，362.41 秒；100 套件 / 1,216 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 119 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，341.958 秒（5 分 42 秒）；排他复制为本机发布目录 `Echo-v2.9.10.apk`（254 → 255 文件、253 → 254 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.10.apk` 46,015,715 字节，SHA-256 `9e5d662dbb1dccd2016b8fa2741a3a9a12ddddaa25c343ae0330b3be6193c14e`；`com.aiassistant`、2.9.10/245、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.9 一致；DEX 8,384,496 字节（+22,412 字节），唯一字符串 35,334 条（较 2.9.9 +102 / -49），50 条新增可读中文经人工逐条核验均为本版提示词、声明识别、原地精修提示、关于页文案与版本号，隐私扫描新增命中 0。未连接真机，真机覆盖升级及 4 项修复实机表现待人工验收。
+
 ## 2026-11-30 · 发布 Echo 2.9.9（「关于我」单会话开关与全仓细节优化开关化、默认关闭治理）
 
 版本由 2.9.8/243 递增至 2.9.9/244（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 由 v39（25 个实体）显式升级至 **v40（25 个实体）**，经 `MIGRATION_39_40` 保留全部既有数据并导出 `app/schemas/com.aiassistant.data.local.AppDatabase/40.json`。

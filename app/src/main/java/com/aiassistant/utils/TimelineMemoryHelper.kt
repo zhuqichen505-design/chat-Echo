@@ -272,9 +272,22 @@ object TimelineMemoryHelper {
         return if (boundary >= 12) cleaned.take(boundary).trim() else cleaned.take(maxChars).trimEnd()
     }
 
+    private val SETTING_WRAPPER_PREFIX_REGEX = Regex(
+        """^(?:(?:请|务必|特别|另外|补充|新增|修改|修订)?(?:注意|提醒|提示|记住|牢记|设定为|设定|补充设定|修改设定))[：:，,\s]+"""
+    )
+
     fun compactEventFact(raw: String): String = compactExtractedFact(raw, MAX_EVENT_FACT_CHARS)
 
-    fun compactSettingFact(raw: String): String = compactExtractedFact(raw, MAX_SETTING_FACT_CHARS)
+    fun compactSettingFact(raw: String): String {
+        var cleaned = raw.trim()
+        if ((cleaned.startsWith("【") && cleaned.endsWith("】") && cleaned.indexOf('】') == cleaned.lastIndex) ||
+            (cleaned.startsWith("[") && cleaned.endsWith("]") && cleaned.indexOf(']') == cleaned.lastIndex)
+        ) {
+            cleaned = cleaned.substring(1, cleaned.length - 1).trim()
+        }
+        cleaned = cleaned.replace(SETTING_WRAPPER_PREFIX_REGEX, "").trim()
+        return compactExtractedFact(cleaned, MAX_SETTING_FACT_CHARS)
+    }
 
     /** Chinese bigrams and Latin words let an old named event compete with recent events. */
     fun contextTerms(text: String): Set<String> {
@@ -332,9 +345,26 @@ object TimelineMemoryHelper {
     private val DAY_NUMBER_PATTERN = Pattern.compile("""(?:第\s*(\d+)\s*天|DAY\s*(\d+))""", Pattern.CASE_INSENSITIVE)
     private val CATEGORY_TAG_PATTERN = Pattern.compile("""^\[(剧情推进|规则约束|角色设定|剧情设定|固有设定)\]\s*(.*)$""")
 
+    private val WRITING_CRAFT_CUE_KEYWORDS = listOf(
+        "继续写", "描写", "推进", "视角", "字数", "篇幅", "节奏", "文风",
+        "不要解决", "冲突升级", "重写", "改写", "写一段", "多写", "少写",
+        "展开写", "输出格式", "对白", "旁白", "剧情发展", "接下来的", "上下文"
+    )
+
+    private val EXPLICIT_BRACKET_SETTING_REGEX = Regex(
+        """^(?:(?:请|务必|特别|另外|补充|新增|修改|修订)?(?:注意|设定为|设定|补充设定|修改设定|记住|牢记|规则|约定|人设|世界观|提醒|备忘))[：:，,\s]+(.{2,120})$"""
+    )
+
+    private val EXPLICIT_LINE_SETTING_REGEX = Regex(
+        """^(?:(?:请|务必|特别|另外|补充|新增|修改|修订)?(?:注意|设定为|设定|补充设定|修改设定|记住|牢记|规则|约定|人设|世界观))[：:]\s*(.{3,120})$"""
+    )
+
+    private val EVIDENCE_NOISE_REGEX = Regex("""[\s\[\]【】()（）""“”''‘’《》「」『』,，.。!！?？:：;；、·—\-…~]""")
+
     /**
-     * 判断某文本是否为纯用户导演/作者剧情指导（而非故事发生的客观事实）
-     * 增强版：同时支持带括号包裹（如 [接下来...]）与不带括号的自由口令（如 接下来让他们...）
+     * 判断某文本是否为纯用户导演/作者剧情指导（而非故事发生的客观事实或明确常驻设定）。
+     * 增强版：同时支持带括号包裹（如 [接下来...]）与不带括号的自由口令（如 接下来让他们...），
+     * 并对「注意 / 设定为 / 要求 / 提示」区分纯写法口令与实质人物/世界设定。
      */
     fun isPureDirectorInstruction(text: String): Boolean {
         val trimmed = text.trim()
@@ -352,7 +382,7 @@ object TimelineMemoryHelper {
         val directorPrefixes = listOf(
             "让", "请继续", "继续写", "继续剧情", "继续", "重写", "改写", "描写", "从配角视角", "视角切换",
             "增加", "冲突升级", "不要解决", "不要立即", "接下来让", "接下来", "推进", "剧情推进", "展开", "写一段",
-            "安排", "设定为", "要求", "注意", "提示", "下文", "接上文", "剧情发展", "生成剧情", "只生成",
+            "安排", "下文", "接上文", "剧情发展", "生成剧情", "只生成",
             "请让", "请描写", "请写", "切换视角", "换个语气", "延长内容", "缩短内容", "剧情提示", "导演指令", "导演："
         )
         if (directorPrefixes.any { inside.startsWith(it) }) return true
@@ -362,7 +392,116 @@ object TimelineMemoryHelper {
             "只生成角色对白", "只生成旁白", "增加环境描写", "做出符合性格的选择",
             "切换为第一人称", "切换为第三人称", "不要立即解决", "剧情走向", "写一段对话"
         )
-        return directorKeywords.any { inside.contains(it) }
+        if (directorKeywords.any { inside.contains(it) }) return true
+
+        val ambiguousDirectivePrefixes = listOf("注意", "设定为", "要求", "提示")
+        val matchedAmbiguous = ambiguousDirectivePrefixes.firstOrNull { inside.startsWith(it) }
+        if (matchedAmbiguous != null) {
+            val body = inside.removePrefix(matchedAmbiguous).trimStart('：', ':', '，', ',', ' ')
+            if (WRITING_CRAFT_CUE_KEYWORDS.any { inside.contains(it) || body.contains(it) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /** 判断文本（整体、括号片段或独立行）是否包含用户明确声明的长期设定/称呼/规则。 */
+    fun isExplicitUserSettingDeclaration(text: String): Boolean =
+        extractExplicitUserSettingDeclarations(text).isNotEmpty()
+
+    /** 从用户输入中确定性提取明确声明的常驻设定（如【注意：A应该叫B哥哥】、设定：…、记住：…），供审阅面板展示确认。 */
+    fun extractExplicitUserSettingDeclarations(userMessage: String): List<AtemporalSettingItem> {
+        if (userMessage.isBlank()) return emptyList()
+        val results = mutableListOf<AtemporalSettingItem>()
+        val seenFacts = mutableSetOf<String>()
+        val consumedBracketRanges = mutableListOf<IntRange>()
+
+        fun tryAddDeclaration(rawClause: String, evidenceSnippet: String) {
+            val trimmedClause = rawClause.trim()
+            if (trimmedClause.length < 2) return
+            if (trimmedClause.endsWith("?") || trimmedClause.endsWith("？")) return
+            if (isPureDirectorInstruction(trimmedClause)) return
+            val compacted = compactSettingFact(trimmedClause)
+            if (compacted.length < 2 || isInvalidAtemporalSetting(compacted)) return
+            if (WRITING_CRAFT_CUE_KEYWORDS.any { compacted.contains(it) }) return
+            val normKey = normalizedFact(compacted)
+            if (normKey.isBlank() || !seenFacts.add(normKey)) return
+            val category = when {
+                listOf("叫", "称呼", "称谓", "关系", "哥哥", "姐姐", "弟弟", "妹妹", "师父", "老师").any { compacted.contains(it) } -> "人际羁绊"
+                listOf("规则", "禁止", "严禁", "必须", "不得", "不准", "禁忌", "约定").any { compacted.contains(it) } -> "世界规则"
+                else -> "角色设定"
+            }
+            results += AtemporalSettingItem(
+                category = category,
+                content = compacted,
+                isSelected = true,
+                targetScope = "session",
+                action = "ADD",
+                evidence = evidenceSnippet.trim().take(36),
+                changeReason = "用户输入明确声明"
+            )
+        }
+
+        val bracketRegex = Regex("""[\[【]([^\[\]【】]{2,120})[\]】]""")
+        for (match in bracketRegex.findAll(userMessage)) {
+            val endIdx = match.range.last + 1
+            val isMarkdownLink = endIdx < userMessage.length && userMessage[endIdx] == '('
+            if (isMarkdownLink) continue
+            val inner = match.groupValues[1].trim()
+            if (isPureDirectorInstruction(match.value)) continue
+            val settingMatch = EXPLICIT_BRACKET_SETTING_REGEX.find(inner) ?: continue
+            val body = settingMatch.groupValues[1].trim()
+            if (WRITING_CRAFT_CUE_KEYWORDS.any { body.contains(it) }) continue
+            consumedBracketRanges += match.range
+            tryAddDeclaration(body, inner)
+        }
+
+        var lineOffset = 0
+        for (rawLine in userMessage.split('\n')) {
+            val lineStart = lineOffset
+            val lineEnd = lineStart + rawLine.length
+            lineOffset = lineEnd + 1
+            val lineTrimmed = rawLine.trim()
+            if (lineTrimmed.length < 5) continue
+            val overlapsBracket = consumedBracketRanges.any { it.first >= lineStart && it.last < lineEnd }
+            if (overlapsBracket) continue
+            if (isPureDirectorInstruction(lineTrimmed)) continue
+            val lineMatch = EXPLICIT_LINE_SETTING_REGEX.find(lineTrimmed) ?: continue
+            val body = lineMatch.groupValues[1].trim()
+            if (WRITING_CRAFT_CUE_KEYWORDS.any { body.contains(it) }) continue
+            tryAddDeclaration(body, lineTrimmed)
+        }
+        return results
+    }
+
+    /** 校验提取出的常驻设定是否为空或纯剧情写作指令。 */
+    fun isInvalidAtemporalSetting(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return true
+        return isPureDirectorInstruction(trimmed)
+    }
+
+    /** 忽略空白与标点差异，校验设定/事件证据是否存在于本轮原文中。 */
+    fun evidenceMatchesSource(evidence: String, vararg sources: String): Boolean {
+        val normEvidence = evidence.replace(EVIDENCE_NOISE_REGEX, "").lowercase(java.util.Locale.ROOT)
+        if (normEvidence.isBlank()) return true
+        return sources.any { source ->
+            source.replace(EVIDENCE_NOISE_REGEX, "").lowercase(java.util.Locale.ROOT).contains(normEvidence)
+        }
+    }
+
+    /** 计算两条短设定文本在去标点后的 2-gram 最小交并重叠率（用于去重兜底，不参与删除用户已确认数据）。 */
+    fun settingTextOverlapRatio(first: String, second: String): Float {
+        val a = first.replace(EVIDENCE_NOISE_REGEX, "").lowercase(java.util.Locale.ROOT)
+        val b = second.replace(EVIDENCE_NOISE_REGEX, "").lowercase(java.util.Locale.ROOT)
+        if (a.isBlank() || b.isBlank()) return 0f
+        if (a == b) return 1f
+        if (a.length < 2 || b.length < 2) return 0f
+        val gramsA = a.windowed(2).toSet()
+        val gramsB = b.windowed(2).toSet()
+        val minSize = minOf(gramsA.size, gramsB.size)
+        if (minSize == 0) return 0f
+        return gramsA.count { it in gramsB }.toFloat() / minSize.toFloat()
     }
 
     /**
@@ -1567,7 +1706,7 @@ object TimelineMemoryHelper {
      * 消除分段提取导致的“几个极其相似的设定总结”现象
      */
     fun consolidateFinalAtemporalSettings(settings: List<AtemporalSettingItem>): List<AtemporalSettingItem> {
-        return settings.filter { it.content.isNotBlank() && !isPureDirectorInstruction(it.content) }
+        return settings.filter { it.content.isNotBlank() && !isInvalidAtemporalSetting(it.content) }
             .map { it.copy(content = compactSettingFact(it.content)) }
             .distinctBy { Triple(it.targetScope, it.targetMemoryId, normalizedFact(it.content)) }
     }

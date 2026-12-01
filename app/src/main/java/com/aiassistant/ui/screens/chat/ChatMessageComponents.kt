@@ -2224,30 +2224,6 @@ internal fun MessageFooter(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false }
                     ) {
-                        if (!isUser && onInPlaceRefine != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "原地精修 (Diff)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.AutoFixHigh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onInPlaceRefine()
-                                }
-                            )
-                        }
                         if (onEdit != null) {
                             DropdownMenuItem(
                                 text = { Text(if (isUser) "重新编辑" else "编辑回复", style = MaterialTheme.typography.bodyMedium) },
@@ -2319,6 +2295,31 @@ internal fun MessageFooter(
                                 onClick = {
                                     showMoreMenu = false
                                     onToggleExclude()
+                                }
+                            )
+                        }
+
+                        if (!isUser && onInPlaceRefine != null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "原地精修 (Diff)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.AutoFixHigh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onInPlaceRefine()
                                 }
                             )
                         }

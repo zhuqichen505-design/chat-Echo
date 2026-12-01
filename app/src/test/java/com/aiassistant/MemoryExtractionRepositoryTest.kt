@@ -176,10 +176,10 @@ class MemoryExtractionRepositoryTest {
                 crypto, settings, TavilySearchManager(context, crypto), worldBookDao = db.worldBookDao(),
                 timelineNodeDao = db.timelineNodeDao())
         }
-        suspend fun conversation(url: String, model: String = "vendor/gpt-5.2:Exact-ID", protocol: String = "openai", enabled: Boolean = true, tags: String? = null): Pair<ApiConfig, Long> {
+        suspend fun conversation(url: String, model: String = "vendor/gpt-5.2:Exact-ID", protocol: String = "openai", enabled: Boolean = true, tags: String? = null, enableTimeline: Boolean? = null): Pair<ApiConfig, Long> {
             val config = ApiConfig(name = "Synthetic", provider = "proxy", baseUrl = url, apiKey = "test-only", modelName = model, apiType = protocol, enableThinking = false)
             val configId = db.apiConfigDao().insertConfig(config)
-            val id = db.conversationDao().insertConversation(Conversation(title = "memory regression", apiConfigId = configId, modelName = model, enableSessionMemory = enabled, tags = tags))
+            val id = db.conversationDao().insertConversation(Conversation(title = "memory regression", apiConfigId = configId, modelName = model, enableSessionMemory = enabled, enableTimeline = enableTimeline, tags = tags))
             return config.copy(id = configId) to id
         }
         override fun close() {
@@ -478,7 +478,7 @@ class MemoryExtractionRepositoryTest {
 
     @Test fun semanticSettingNoopIsAuthoritativeAndExistingIdsAreSentToModel() = runBlocking {
         Endpoint { socket, _ -> memoryReply(socket, """{"action":"NOOP"}""") }.use { endpoint -> Fixture().use { f ->
-            val (config, id) = f.conversation(endpoint.url)
+            val (config, id) = f.conversation(endpoint.url, enableTimeline = false)
             val oldId = f.repository.addConversationMemory(id, "【习惯偏好】合成角色只在夜晚练琴")
             val messageId = f.repository.saveMessage(Message(conversationId = id, role = "user",
                 content = "请记住当前会话设定：合成角色习惯趁夜色弹琴"))
@@ -501,7 +501,7 @@ class MemoryExtractionRepositoryTest {
             else """{"action":"REVISE","targetMemoryId":${targetId.get()},"content":"合成角色因旧伤已不再练琴","evidence":"旧伤让她停止练琴","changeReason":"正文明确纠正当前习惯"}"""
             memoryReply(socket, response)
         }.use { endpoint -> Fixture().use { f ->
-            val (config, id) = f.conversation(endpoint.url)
+            val (config, id) = f.conversation(endpoint.url, enableTimeline = false)
             targetId.set(f.repository.addConversationMemory(id, "【习惯偏好】合成角色在夜间练琴；练琴时关闭窗户"))
             val firstMessage = f.repository.saveMessage(Message(conversationId = id, role = "user",
                 content = "请记住当前会话设定：她只弹自己写的曲子"))
@@ -1581,7 +1581,7 @@ class MemoryExtractionRepositoryTest {
     @Test fun independentSessionMemoryStillStoresScopedDistillation() = runBlocking {
         Endpoint { socket, _ -> memoryReply(socket, "会话规则：始终使用中文简短回答") }.use { endpoint -> Fixture().use { f ->
             f.settings.saveSettings(f.settings.getSettings().copy(autoMemoryEnabled = false))
-            val (config, id) = f.conversation(endpoint.url)
+            val (config, id) = f.conversation(endpoint.url, enableTimeline = false)
             val msg = f.repository.saveMessage(Message(conversationId = id, role = "user", content = "在这个会话中始终使用中文简短回答"))
             val candidate = f.repository.processSavedMessageMemory(msg, config.id, config.modelName)!!
             val memory = f.db.memoryDao().getBySourceMessage(msg)!!
@@ -1623,7 +1623,7 @@ class MemoryExtractionRepositoryTest {
     @Test fun temporarySessionMemoryOverrideStillWorksWithoutChangingSavedSettings() = runBlocking {
         Endpoint { socket, _ -> memoryReply(socket, "会话规则：始终使用中文简短回答") }.use { endpoint -> Fixture().use { f ->
             f.settings.saveSettings(f.settings.getSettings().copy(autoMemoryEnabled = false))
-            val (config, id) = f.conversation(endpoint.url, enabled = false)
+            val (config, id) = f.conversation(endpoint.url, enabled = false, enableTimeline = false)
             val msg = f.repository.saveMessage(Message(conversationId = id, role = "user", content = "在这个会话中始终使用中文简短回答"))
             assertNotNull(f.repository.processSavedMessageMemory(msg, config.id, config.modelName, true))
             assertEquals(id, f.db.memoryDao().getBySourceMessage(msg)!!.conversationId)
@@ -3863,6 +3863,78 @@ class MemoryExtractionRepositoryTest {
                 com.aiassistant.utils.TimelineDraftManager.clearDraft(f.context, id)
             }
         }
+    }
+
+    @Test fun explicitUserSettingDeclarationSurfacesInTimelineReviewWithAndWithoutModelOutput() = runBlocking {
+        var jsonPayload = ""
+        Endpoint { socket, _ -> memoryReply(socket, jsonPayload) }.use { endpoint -> Fixture().use { f ->
+            val (config, id) = f.conversation(endpoint.url, "synthetic-setting-capture")
+            val userMsg = "【注意：A应该叫B哥哥】"
+
+            // 1. 模型返回带“注意：”前缀的设定和不同标点的 evidence，应规范清理后进入待确认面板
+            jsonPayload = """{"newStoryTime":null,"action":"APPEND","newEvent":null,"atemporalSettings":[{"category":"人际羁绊","content":"注意：A应该叫B哥哥","evidence":"注意: A应该叫B哥哥"}]}"""
+            val modelProposal = f.repository.evaluateAndAutoUpdateTimeline(id, userMsg, "A轻声喊了B一声。", config.id, config.modelName)!!
+            assertEquals(listOf("A应该叫B哥哥"), modelProposal.atemporalSettings.map { it.content })
+            assertTrue("确认前绝不得静默写入数据库", f.db.memoryDao().getConversationMemories(id).isEmpty())
+
+            // 2. 即使模型误判为 NO_UPDATE，明确用户设定声明兜底仍应送入待确认面板
+            jsonPayload = "NO_UPDATE"
+            val backstopProposal = f.repository.evaluateAndAutoUpdateTimeline(id, userMsg, "A推门走了进来。", config.id, config.modelName)!!
+            assertEquals(listOf("A应该叫B哥哥"), backstopProposal.atemporalSettings.map { it.content })
+            assertTrue("确认前仍不得静默写入数据库", f.db.memoryDao().getConversationMemories(id).isEmpty())
+
+            // 3. 用户点击应用后落库，再次出现相同声明且模型返回 NO_UPDATE 时自动去重不重复弹窗
+            f.repository.applyAutoTimelineProposal(id, backstopProposal)
+            assertEquals(1, f.db.memoryDao().getConversationMemories(id).size)
+            assertEquals("【人际羁绊】A应该叫B哥哥", f.db.memoryDao().getConversationMemories(id).single().content)
+            assertNull(f.repository.evaluateAndAutoUpdateTimeline(id, userMsg, "A又笑了起来。", config.id, config.modelName))
+        } }
+    }
+
+    @Test fun inPlaceRefinementRetriesWhenModelEchoesOriginalAndFailsIfStillUnchanged() = runBlocking {
+        val original = "空气仿佛凝固了，他眼中闪过一丝复杂。"
+        val calls = AtomicInteger(0)
+        Endpoint { socket, _ ->
+            val replyText = if (calls.incrementAndGet() == 1) {
+                original
+            } else {
+                "<think>去掉套话并改为具体动作</think>\n```markdown\n杯沿的茶水微微晃动，他低头盯紧了桌面。\n```"
+            }
+            memoryReply(socket, replyText)
+        }.use { endpoint -> Fixture().use { f ->
+            val (config, id) = f.conversation(endpoint.url, "synthetic-refine-model")
+            val refined = f.repository.generateInPlaceRefinement(
+                conversationId = id,
+                fullMessageContent = original,
+                targetSlice = original,
+                isWholeMessage = true,
+                selectedPresets = listOf(InPlaceRefinePreset.DE_CLICHE),
+                customInstruction = "去掉套话，改为具体动作",
+                apiConfigIdOverride = config.id,
+                modelNameOverride = config.modelName
+            ).getOrThrow()
+            assertEquals("杯沿的茶水微微晃动，他低头盯紧了桌面。", refined)
+            assertEquals("首轮照抄原文时必须携带纠偏指令自动重试一次", 2, endpoint.payloads.size)
+            val retryPrompt = endpoint.payloads[1].getAsJsonArray("messages").last().asJsonObject.get("content").asString
+            assertTrue(retryPrompt.contains("重要纠偏"))
+        } }
+
+        Endpoint { socket, _ -> memoryReply(socket, original) }.use { endpoint -> Fixture().use { f ->
+            val (config, id) = f.conversation(endpoint.url, "synthetic-refine-noop")
+            val failed = f.repository.generateInPlaceRefinement(
+                conversationId = id,
+                fullMessageContent = original,
+                targetSlice = original,
+                isWholeMessage = true,
+                selectedPresets = listOf(InPlaceRefinePreset.REWRITE),
+                customInstruction = "精炼表达",
+                apiConfigIdOverride = config.id,
+                modelNameOverride = config.modelName
+            )
+            assertTrue("两次均照抄原文时必须返回失败而非伪造空改动预览", failed.isFailure)
+            assertTrue(failed.exceptionOrNull()?.message.orEmpty().contains("完全一致"))
+            assertEquals(2, endpoint.payloads.size)
+        } }
     }
 
 }

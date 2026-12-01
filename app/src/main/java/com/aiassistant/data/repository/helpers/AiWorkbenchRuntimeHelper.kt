@@ -72,20 +72,49 @@ object AiWorkbenchRuntimeHelper {
         previousCandidate: String? = null,
         followUpTweak: String? = null,
         styleSummary: String? = null,
-        isRoleplay: Boolean = false
+        isRoleplay: Boolean = false,
+        conversationContext: String? = null,
+        targetStartOffset: Int? = null,
+        forceDistinctRetry: Boolean = false
     ): Pair<String, String> {
         val system = buildString {
             append(if (isRoleplay) "你是一位专业中文小说润色与编辑专家。" else "你是一位专业中文内容精修与改写助手。")
             append("\n核心规则：")
-            append("\n1. 严格只输出修改后的最终替换正文，严禁输出任何解释、开场白、Markdown 代码围栏或“修改后如下”等套话。")
-            append("\n2. 保持与前后文人称、时态、称呼和上下文事实自然衔接。")
+            append("\n1. 必须严格按修改指令对 <target> 内容做出明确、实质性的改写与优化，严禁原样照抄或仅改动标点/空格后原封不动返回。")
+            append("\n2. 严格只输出修改后的最终替换正文，严禁输出任何解释、开场白、Markdown 代码围栏或“修改后如下”“<target>”等标签与套话。")
+            append("\n3. 保持与前后文及会话既定人称、时态、称呼、人物关系自然衔接。")
             if (!styleSummary.isNullOrBlank()) {
                 append("\n\n").append(styleSummary.trim())
             }
         }
         val user = buildString {
+            append("【修改指令】（请务必落实到正文改写中）：\n")
+            if (selectedPresets.isNotEmpty()) {
+                selectedPresets.forEach { preset ->
+                    append("- ${preset.displayName}：${preset.guidance}\n")
+                }
+            }
+            if (customInstruction.isNotBlank()) {
+                append("- 用户具体要求：${customInstruction.trim()}\n")
+            }
+            if (selectedPresets.isEmpty() && customInstruction.isBlank()) {
+                append("- 请在保持原意的基础上润色并重构措辞，使其更自然流畅、不照抄原句。\n")
+            }
+            if (!previousCandidate.isNullOrBlank() && !followUpTweak.isNullOrBlank()) {
+                append("\n【上一版候选稿】：\n${previousCandidate.trim()}\n")
+                append("\n【用户补充微调要求】：\n${followUpTweak.trim()}\n")
+            }
+            if (forceDistinctRetry) {
+                append("\n【重要纠偏】：上一轮返回结果与原文完全一致，未能落实修改。请务必对措辞、句式、细节或篇幅进行可感知的实质改写，严禁原样照抄。\n")
+            }
+            if (!conversationContext.isNullOrBlank()) {
+                append("\n<conversation_context>\n${conversationContext.trim()}\n</conversation_context>\n")
+            }
+            append("\n")
             if (!isWholeMessage) {
-                val startIdx = fullMessage.indexOf(targetSlice)
+                val startIdx = targetStartOffset
+                    ?.takeIf { it in 0..fullMessage.length && fullMessage.startsWith(targetSlice, it) }
+                    ?: fullMessage.indexOf(targetSlice)
                 if (startIdx > 0) {
                     val before = fullMessage.substring(0, startIdx).takeLast(500).trim()
                     if (before.isNotBlank()) append("<before_context>\n$before\n</before_context>\n\n")
@@ -98,25 +127,35 @@ object AiWorkbenchRuntimeHelper {
             } else {
                 append("<target>\n${targetSlice.trim()}\n</target>\n\n")
             }
-            append("【修改指令】：\n")
-            if (selectedPresets.isNotEmpty()) {
-                selectedPresets.forEach { preset ->
-                    append("- ${preset.displayName}：${preset.guidance}\n")
-                }
-            }
-            if (customInstruction.isNotBlank()) {
-                append("- 用户具体要求：${customInstruction.trim()}\n")
-            }
-            if (selectedPresets.isEmpty() && customInstruction.isBlank()) {
-                append("- 请在保持原意的基础上润色措辞，使其更自然流畅。\n")
-            }
-            if (!previousCandidate.isNullOrBlank() && !followUpTweak.isNullOrBlank()) {
-                append("\n【上一版候选稿】：\n${previousCandidate.trim()}\n")
-                append("\n【用户补充微调要求】：\n${followUpTweak.trim()}\n")
-            }
-            append("\n请直接输出替换 <target> 的最终正文：")
+            append("请直接输出替换 <target> 的改写后最终正文（不要输出思考过程、解释或标签，不要照抄原文）：")
         }
         return system to user
+    }
+
+    /** 清洗原地精修模型输出：剥离思考标签、Markdown 代码围栏与误带出的 <target> 包裹标签。 */
+    fun sanitizeInPlaceRefineOutput(raw: String): String {
+        var cleaned = com.aiassistant.utils.TimelineMemoryHelper.stripThinkingTags(raw).trim()
+        val fencedMatch = Regex("""^```[a-zA-Z0-9_-]*\s*\r?\n?([\s\S]*?)\r?\n?```$""").find(cleaned)
+        if (fencedMatch != null) {
+            cleaned = fencedMatch.groupValues[1].trim()
+        } else {
+            cleaned = cleaned
+                .replace(Regex("""^```[a-zA-Z0-9_-]*\s*\r?\n?"""), "")
+                .replace(Regex("""\r?\n?```\s*$"""), "")
+                .trim()
+        }
+        val targetMatch = Regex("""^<target>\s*([\s\S]*?)\s*</target>$""", RegexOption.IGNORE_CASE).find(cleaned)
+        if (targetMatch != null) {
+            cleaned = targetMatch.groupValues[1].trim()
+        }
+        return cleaned.trim()
+    }
+
+    /** 检查精修生成文本是否相对原切片产生实质文本变动。 */
+    fun hasSubstantiveTextChange(original: String, candidate: String): Boolean {
+        val normOriginal = original.replace("\r\n", "\n").trim()
+        val normCandidate = candidate.replace("\r\n", "\n").trim()
+        return normCandidate.isNotBlank() && normCandidate != normOriginal
     }
 
     /** 构造手动剧情/一致性 OOC 质检提示词（副通道，绝不污染主聊天流）。 */

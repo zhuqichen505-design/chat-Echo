@@ -4864,14 +4864,15 @@ class AiRepository(
         messageId: Long,
         activeConfigId: Long? = null,
         activeModelName: String? = null,
-        sessionMemoryEnabled: Boolean? = null
+        sessionMemoryEnabled: Boolean? = null,
+        timelineEnabled: Boolean? = null
     ): PendingMemoryCandidate? = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
         val message = messageDao.getMessageById(messageId) ?: return@withContext null
         val registration = message.conversationId to currentCoroutineContext()[Job]!!
         if (activeMemoryJobs.putIfAbsent(messageId, registration) != null) return@withContext null
         try {
-            processMessageMemory(message, activeConfigId, activeModelName, sessionMemoryEnabled)
+            processMessageMemory(message, activeConfigId, activeModelName, sessionMemoryEnabled, timelineEnabled)
         } finally {
             activeMemoryJobs.remove(messageId, registration)
         }
@@ -4881,7 +4882,8 @@ class AiRepository(
         message: Message,
         activeConfigId: Long?,
         activeModelName: String?,
-        sessionMemoryEnabled: Boolean?
+        sessionMemoryEnabled: Boolean?,
+        timelineEnabled: Boolean? = null
     ): PendingMemoryCandidate? = withContext(Dispatchers.IO) {
         if (message.role != "user" || message.content.isBlank()) return@withContext null
         // Called only for the saved message of this round. A long foreground reply must
@@ -4894,12 +4896,27 @@ class AiRepository(
         // 普通对话中带有角色扮演系统提示词或时间线的会话，允许提取但强制隔离到会话专属设定（conversation），绝不污染全局用户偏好。
         if (isStudioRoleplayConversation(conversation)) return@withContext null
         val sessionEnabledForConv = (sessionMemoryEnabled ?: conversation.enableSessionMemory) != false
+        val timelineActiveForConv = (timelineEnabled ?: conversation.enableTimeline) != false
+        val timelineOwnsSessionSettings = timelineActiveForConv && sessionEnabledForConv
         val isOrdinaryRoleplay = isRoleplayConversation(conversation)
         if (isOrdinaryRoleplay && !sessionEnabledForConv) return@withContext null
         val hasNarrativeContext = isOrdinaryRoleplay ||
             !conversation.currentStoryTime.isNullOrBlank() ||
             (timelineNodeDao?.getTimelineNodes(conversation.id)?.isNotEmpty() == true)
         val forceSessionScope = hasNarrativeContext && sessionEnabledForConv
+
+        val isExplicitSessionLikeSetting = TimelineMemoryHelper.isExplicitUserSettingDeclaration(message.content) &&
+            listOf("我", "用户", "回答", "回复", "代码", "中文", "英文", "格式").none { message.content.contains(it) }
+        if (timelineOwnsSessionSettings && (forceSessionScope || SmartMemoryExtractor.isConversationScoped(message.content) || isExplicitSessionLikeSetting)) {
+            com.aiassistant.utils.MemoryTraceRecorder.record(
+                conversationId = message.conversationId,
+                stage = "GATEKEEPER",
+                decision = "SKIP",
+                snippet = message.content,
+                detail = "已开启时间线，会话设定交由时间线待确认通道提取，跳过后台自动写入"
+            )
+            return@withContext null
+        }
 
         val currentSettings = personalizationManager.getSettings()
         if (!currentSettings.autoMemoryEnabled && !sessionEnabledForConv) return@withContext null
@@ -4953,7 +4970,9 @@ class AiRepository(
             // Recheck switches after the model returns; a disabled scope must not be saved or offered.
             val switchedOffDuringExtraction = conversation.enableSessionMemory != false && latestConversation.enableSessionMemory == false
             val canReview = (sessionMemoryEnabled ?: latestConversation.enableSessionMemory) != false && !switchedOffDuringExtraction
+            val latestTimelineActive = (timelineEnabled ?: latestConversation.enableTimeline) != false
             val latestSettings = personalizationManager.getSettings()
+            if (scope == "conversation" && latestTimelineActive) return@withTransaction false
             if (scope in listOf("user", "global") && !latestSettings.autoMemoryEnabled) return@withTransaction canReview
             if (scope == "conversation" && !canReview) return@withTransaction false
 
@@ -5758,10 +5777,13 @@ class AiRepository(
         val formattedHistory = messagesToAnalyze.joinToString("\n") { msg ->
             val contentTrimmed = msg.content.trim()
             if (msg.role == "user") {
-                if (TimelineMemoryHelper.isPureDirectorInstruction(contentTrimmed)) {
-                    "[消息 ${msg.id} · 编剧写作指导/导演要求]: $contentTrimmed"
-                } else {
-                    "[消息 ${msg.id} · 参与者发言/动作]: $contentTrimmed"
+                when {
+                    TimelineMemoryHelper.isExplicitUserSettingDeclaration(contentTrimmed) ->
+                        "[消息 ${msg.id} · 用户明确设定/规则声明]: $contentTrimmed"
+                    TimelineMemoryHelper.isPureDirectorInstruction(contentTrimmed) ->
+                        "[消息 ${msg.id} · 编剧写作指导/导演要求]: $contentTrimmed"
+                    else ->
+                        "[消息 ${msg.id} · 参与者发言/动作]: $contentTrimmed"
                 }
             } else {
                 "[消息 ${msg.id} · 剧情正文]: $contentTrimmed"
@@ -5791,7 +5813,8 @@ class AiRepository(
 
             【事实来源】
             - 参与者在角色扮演中的实际行动、台词与剧情正文共同提供事实，改写为第三人称叙述；不要直接复制角色发言或导演口令。
-            - 写作要求只表示意图，必须在正文实际发生后才能记为事件。猜测、传闻、谎言需保留说话者与不确定性。
+            - 纯「编剧写作指导/导演要求」（如继续写、换视角、冲突升级）只表示写作意图，不能记为事件或设定；但「用户明确设定/规则声明」（如【注意：…】、设定：…、记住：…、称呼与关系规定）必须提取进 atemporalSettings（去掉提示前缀，不写入 timelineEvents），已有旧设定时使用 REVISE/SUPPLEMENT。
+            - 猜测、传闻、谎言需保留说话者与不确定性。
             - 时间线记录动态经过；设定记录长期属性、规则和条件，两者避免重复。
 
             【前段已提炼、尚待确认的设定】
@@ -6222,9 +6245,9 @@ class AiRepository(
                 [用户发言/指令]: $userMessage
                 [助手剧情正文]: $assistantReply
 
-                提取边界：只记录已经明确成立的事实。愿望、假设、计划、未选择的回复方向和导演要求不能当作已经发生的事件。
+                提取边界：只记录已经明确成立的事实。愿望、假设、计划、未选择的回复方向和纯剧情调度口令不能当作已经发生的事件。
                 普通对话记录已确认的决定、进展与待办；没有故事时间时保留“未确定”，不创造“第1天”。
-                用户明确宣布的角色/世界长期设定可提取为设定；角色台词中的猜测、谎言、梦境和引用须保留来源与不确定性。
+                用户在 `[用户发言/指令]` 中明确宣布、补充或纠正的长期设定、称呼规则、人物关系或世界规则（如【注意：A应该叫B哥哥】、[设定：…]、记住：…）必须提取进 atemporalSettings（不记入 newEvent），即使本轮正文尚未展开也应提取；仅排除纯剧情调度/写法口令（如继续写、换视角、冲突升级、增加描写）。角色台词中的猜测、谎言、梦境和引用须保留来源与不确定性。
                 newEvent 和每条 atemporalSettings 可附 evidence 字段，引用本轮原文中的短片段便于核对；没有证据时不提取。
                 请深度理解正文对话，敏锐判断并智能提取：
                 1.【时间】以剧情语义和原文证据判断，不按一天早晚轮转。没有证据保持原时间；明确过了一两周/数月时保留跨度、模糊程度及参照事件，不能把第六天之后两周写成第七天，不把月份换为固定天数。回忆/倒叙注明过去时间，主线 newStoryTime 不倒退；计划和假设不改变现在。
@@ -6234,7 +6257,7 @@ class AiRepository(
                 ${AdvancedMemoryEngine.EVENT_SUMMARY_GUIDANCE}
 
                 注意：
-                1. 独立提取正文中新增、明确成立的常驻角色特质、习惯偏好、生理禁忌、世界规则与人际羁绊，写入 atemporalSettings；临时动作、事件和导演指令不算设定，不得记录为现实用户的全局偏好。没有时间推进也可以提取事件或设定。
+                1. 独立提取本轮正文以及用户发言中明确新增或纠正的常驻角色特质、称呼关系、习惯偏好、生理禁忌、世界规则与人际羁绊，写入 atemporalSettings（去掉“注意：/设定：”等提示前缀）；临时动作、事件和纯剧情调度/写法口令不算设定，不得记录为现实用户的全局偏好。没有时间推进或无新事件时，只要用户或正文给出了明确新设定，也必须输出 atemporalSettings。
                 2. 仅当时间、事件、常驻设定三者均无变化时输出 NO_UPDATE；没有新事件时 newEvent 为 null，没有新设定时 atemporalSettings 为 []。无时间变化时 newStoryTime 为 null。
                 3. 若有变化，请输出以下纯 JSON：
                 ```json
@@ -6345,8 +6368,8 @@ class AiRepository(
                         newSettings = SessionSettingReconciler.reconcileCandidates(
                             parsed.atemporalSettings.filter { setting ->
                                 setting.content.isNotBlank() &&
-                                    !TimelineMemoryHelper.isPureDirectorInstruction(setting.content) &&
-                                    (setting.evidence.isBlank() || userMessage.contains(setting.evidence) || assistantReply.contains(setting.evidence)) &&
+                                    !TimelineMemoryHelper.isInvalidAtemporalSetting(setting.content) &&
+                                    TimelineMemoryHelper.evidenceMatchesSource(setting.evidence, userMessage, assistantReply) &&
                                     setting.content.trim() != newEvent?.content?.trim()
                             }, existingSettings
                         )
@@ -6427,6 +6450,29 @@ class AiRepository(
             }
         }
         newEvent = newEvent?.takeUnless(isRecordedEvent)
+        if (isSessionMemoryEnabled && extractionError == null) {
+            val explicitUserSettings = TimelineMemoryHelper.extractExplicitUserSettingDeclarations(userMessage)
+            if (explicitUserSettings.isNotEmpty()) {
+                val reconciledExplicit = SessionSettingReconciler.reconcileCandidates(explicitUserSettings, existingSettings)
+                if (reconciledExplicit.isNotEmpty()) {
+                    val combined = newSettings.toMutableList()
+                    for (cand in reconciledExplicit) {
+                        val alreadyCovered = combined.any { existingItem ->
+                            SessionSettingReconciler.sameFact(existingItem.content, cand.content) ||
+                                (existingItem.evidence.isNotBlank() && TimelineMemoryHelper.evidenceMatchesSource(cand.content, existingItem.evidence)) ||
+                                (cand.evidence.isNotBlank() && existingItem.evidence.isNotBlank() &&
+                                    (TimelineMemoryHelper.evidenceMatchesSource(existingItem.evidence, cand.evidence) ||
+                                        TimelineMemoryHelper.evidenceMatchesSource(cand.evidence, existingItem.evidence))) ||
+                                TimelineMemoryHelper.settingTextOverlapRatio(existingItem.content, cand.content) >= 0.6f
+                        }
+                        if (!alreadyCovered) {
+                            combined += cand
+                        }
+                    }
+                    newSettings = combined
+                }
+            }
+        }
         val hasEvent = newEvent != null
         currentCoroutineContext().ensureActive()
         if (conversationDao.getConversationById(conversationId) == null) return@withContext null
@@ -9142,6 +9188,8 @@ class AiRepository(
         effectiveRegexRuleDao()?.deleteRule(rule)
     }
 
+    private class AuxiliaryOutputTruncatedException(message: String) : IllegalStateException(message)
+
     /** 通用单次非入流文本请求（供原地 Diff 精修、OOC 质检、Style DNA 提炼与分章拆书复用）。 */
     suspend fun executeAuxiliaryTextRequest(
         systemPrompt: String?,
@@ -9151,7 +9199,10 @@ class AiRepository(
         preferredModelName: String? = null,
         preferAuxiliaryModel: Boolean = false,
         maxTokens: Int = 4096,
-        requestKind: String = "auxiliary"
+        requestKind: String = "auxiliary",
+        useLongTimeout: Boolean = false,
+        allowKeyRotationAndRetry: Boolean = false,
+        avoidSummaryReasoningThrottle: Boolean = false
     ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         runCatching {
             val settings = personalizationManager.getSettings()
@@ -9178,40 +9229,100 @@ class AiRepository(
             val cfg = targetConfig ?: error("未找到可用的 API 配置")
             val model = targetModel?.takeIf { it.isNotBlank() } ?: cfg.modelName
             val normalizedUrl = normalizeApiBaseUrl(cfg.baseUrl, cfg.apiType)
-            val key = scheduledApiKeys(cfg, allowAnonymous = true).firstOrNull()?.removePrefix("Bearer ")?.trim()
-                ?: error("当前 API 配置没有可用 Key")
-
-            val text = if (cfg.apiType == "anthropic") {
-                val req = AnthropicRequest(
-                    model = model,
-                    messages = listOf(AnthropicMessage("user", userPrompt)),
-                    max_tokens = maxTokens.coerceIn(512, 16_384),
-                    system = systemPrompt?.takeIf { it.isNotBlank() },
-                    temperature = null
-                )
-                val resp = awaitMemoryCall(
-                    RetrofitClient.getSummaryService(normalizedUrl).anthropicMessages(apiKey = key, request = req),
-                    conversationId, cfg.copy(modelName = model), requestKind, userPrompt
-                )
-                if (!resp.isSuccessful) error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(240).orEmpty()}")
-                resp.body()?.error?.let { throw embeddedApiError(it) }
-                resp.body()?.content?.filter { it.type == "text" }?.joinToString("\n") { it.text.orEmpty() }?.trim().orEmpty()
+            val allKeys = scheduledApiKeys(cfg, allowAnonymous = true)
+            val keysToTry = if (allowKeyRotationAndRetry) allKeys else allKeys.take(1)
+            if (keysToTry.isEmpty()) error("当前 API 配置没有可用 Key")
+            val apiService = if (useLongTimeout) {
+                RetrofitClient.getAnalysisService(normalizedUrl)
             } else {
-                val msgs = buildList {
-                    systemPrompt?.takeIf { it.isNotBlank() }?.let { add(ChatMessage("system", it)) }
-                    add(ChatMessage("user", userPrompt))
-                }
-                val baseReq = buildSummaryCompletionRequest(cfg.copy(baseUrl = normalizedUrl), model, userPrompt, maxTokens.coerceIn(512, 16_384), stream = false)
-                val resp = awaitMemoryCall(
-                    RetrofitClient.getSummaryService(normalizedUrl).chatCompletion(RetrofitClient.formatApiKey(key), baseReq.copy(messages = msgs)),
-                    conversationId, cfg.copy(modelName = model), requestKind, userPrompt
-                )
-                if (!resp.isSuccessful) error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(240).orEmpty()}")
-                resp.body()?.error?.let { throw embeddedApiError(it) }
-                resp.body()?.choices?.firstOrNull()?.message?.content?.trim().orEmpty()
+                RetrofitClient.getSummaryService(normalizedUrl)
             }
-            require(text.isNotBlank()) { "模型返回了空白内容，请重试" }
-            text to model
+            val boundedMaxTokens = maxTokens.coerceIn(512, 16_384)
+            val retryPolicy = personalizationManager.getRetryPolicy()
+            val maxAttempts = if (allowKeyRotationAndRetry) com.aiassistant.domain.model.RetryPolicy.MAX_RETRIES + 1 else 1
+            var lastError: Exception? = null
+
+            for (rawKey in keysToTry) {
+                val key = rawKey.removePrefix("Bearer ").trim()
+                for (attempt in 1..maxAttempts) {
+                    try {
+                        currentCoroutineContext().ensureActive()
+                        val text = if (cfg.apiType == "anthropic") {
+                            val req = AnthropicRequest(
+                                model = model,
+                                messages = listOf(AnthropicMessage("user", userPrompt)),
+                                max_tokens = boundedMaxTokens,
+                                system = systemPrompt?.takeIf { it.isNotBlank() },
+                                temperature = null
+                            )
+                            val resp = awaitMemoryCall(
+                                apiService.anthropicMessages(apiKey = key, request = req),
+                                conversationId, cfg.copy(modelName = model), requestKind, userPrompt
+                            )
+                            if (!resp.isSuccessful) error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(240).orEmpty()}")
+                            resp.body()?.error?.let { throw embeddedApiError(it) }
+                            if (resp.body()?.stop_reason == "max_tokens") {
+                                throw AuxiliaryOutputTruncatedException("精修结果达到长度上限被截断，请改选“指定段落”分批精修")
+                            }
+                            resp.body()?.content?.filter { it.type == "text" }?.joinToString("\n") { it.text.orEmpty() }?.trim().orEmpty()
+                        } else {
+                            val msgs = buildList {
+                                systemPrompt?.takeIf { it.isNotBlank() }?.let { add(ChatMessage("system", it)) }
+                                add(ChatMessage("user", userPrompt))
+                            }
+                            val req = if (avoidSummaryReasoningThrottle) {
+                                val completionLimit = ReasoningControls.policy(
+                                    model,
+                                    ReasoningCapabilityCatalog.get(cfg.baseUrl, cfg.apiType, model)
+                                ).usesMaxCompletionTokens
+                                ChatCompletionRequest(
+                                    model = model,
+                                    messages = msgs,
+                                    temperature = null,
+                                    max_tokens = if (completionLimit) null else boundedMaxTokens,
+                                    max_completion_tokens = if (completionLimit) boundedMaxTokens else null,
+                                    stream = false
+                                )
+                            } else {
+                                buildSummaryCompletionRequest(
+                                    cfg.copy(baseUrl = normalizedUrl),
+                                    model,
+                                    userPrompt,
+                                    boundedMaxTokens,
+                                    stream = false
+                                ).copy(messages = msgs)
+                            }
+                            val resp = awaitMemoryCall(
+                                apiService.chatCompletion(RetrofitClient.formatApiKey(key), req),
+                                conversationId, cfg.copy(modelName = model), requestKind, userPrompt
+                            )
+                            if (!resp.isSuccessful) error("HTTP ${resp.code()}: ${resp.errorBody()?.string()?.take(240).orEmpty()}")
+                            resp.body()?.error?.let { throw embeddedApiError(it) }
+                            val choice = resp.body()?.choices?.firstOrNull()
+                            if (choice?.finish_reason == "length") {
+                                throw AuxiliaryOutputTruncatedException("精修结果达到长度上限被截断，请改选“指定段落”分批精修")
+                            }
+                            choice?.message?.content?.trim().orEmpty()
+                        }
+                        require(text.isNotBlank()) { "模型返回了空白内容，请重试" }
+                        recordKeySuccess(cfg, rawKey)
+                        return@runCatching text to model
+                    } catch (e: Exception) {
+                        if (isRequestCancellation(e)) throw e
+                        if (e is AuxiliaryOutputTruncatedException) throw e
+                        if (e is com.aiassistant.data.remote.HttpAccessDeniedException) throw e
+                        lastError = e
+                        if (!allowKeyRotationAndRetry) throw e
+                        recordKeyFailure(cfg, rawKey, e)
+                        if (shouldRetryCurrentKey(cfg, rawKey, allKeys.size) && retryPolicy.canRetry(e, attempt - 1)) {
+                            kotlinx.coroutines.delay(retryPolicy.delayMillis(attempt - 1))
+                            continue
+                        }
+                        break
+                    }
+                }
+            }
+            throw (lastError ?: IllegalStateException("模型未返回有效内容，请重试"))
         }
     }
 
@@ -9227,7 +9338,8 @@ class AiRepository(
         previousCandidate: String? = null,
         followUpTweak: String? = null,
         apiConfigIdOverride: Long? = null,
-        modelNameOverride: String? = null
+        modelNameOverride: String? = null,
+        targetStartOffset: Int? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val conv = conversationDao.getConversationById(conversationId)
         val isRoleplay = isRoleplayConversation(conv)
@@ -9240,6 +9352,34 @@ class AiRepository(
                 )
             }.getOrNull()
         } else null
+        val conversationContext = runCatching {
+            val activeSettings = memoryDao.getContextConversationMemories(conversationId)
+                .filter { it.isEnabled && it.content.isNotBlank() }
+                .take(8)
+            val recentTurns = messageDao.getMessagesList(conversationId)
+                .collapseVariantsForHistory()
+                .filter { !it.isExcluded && it.role in listOf("user", "assistant") && it.content.isNotBlank() && !isErrorPlaceholderMessage(it.content) }
+                .let { list ->
+                    if (list.lastOrNull()?.content?.trim() == fullMessageContent.trim()) list.dropLast(1) else list
+                }
+                .takeLast(3)
+            buildString {
+                if (activeSettings.isNotEmpty()) {
+                    append("【已确认会话设定参考】：\n")
+                    activeSettings.forEach { append("- ").append(it.content.trim().take(120)).append('\n') }
+                }
+                if (recentTurns.isNotEmpty()) {
+                    if (isNotEmpty()) append('\n')
+                    append("【近轮对话参考】：\n")
+                    recentTurns.forEach { msg ->
+                        val roleLabel = if (msg.role == "user") "用户" else "助手"
+                        append(roleLabel).append("：").append(msg.content.trim().take(260)).append('\n')
+                    }
+                }
+            }.trim().take(1200).ifBlank { null }
+        }.getOrNull()
+
+        val requestMaxTokens = maxOf(3072, (estimateTokenCount(targetSlice) * 3).coerceAtMost(16_384))
         val (sys, usr) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.buildInPlaceRefinePrompt(
             fullMessage = fullMessageContent,
             targetSlice = targetSlice,
@@ -9249,19 +9389,63 @@ class AiRepository(
             previousCandidate = previousCandidate,
             followUpTweak = followUpTweak,
             styleSummary = styleSummary,
-            isRoleplay = isRoleplay
+            isRoleplay = isRoleplay,
+            conversationContext = conversationContext,
+            targetStartOffset = targetStartOffset,
+            forceDistinctRetry = false
         )
-        executeAuxiliaryTextRequest(
+        val firstResult = executeAuxiliaryTextRequest(
             systemPrompt = sys,
             userPrompt = usr,
             conversationId = conversationId,
             preferredConfigId = apiConfigIdOverride,
             preferredModelName = modelNameOverride,
             preferAuxiliaryModel = false,
-            maxTokens = maxOf(2048, (estimateTokenCount(targetSlice) * 2).coerceAtMost(12_000)),
-            requestKind = "in_place_refine"
+            maxTokens = requestMaxTokens,
+            requestKind = "in_place_refine",
+            useLongTimeout = true,
+            allowKeyRotationAndRetry = true,
+            avoidSummaryReasoningThrottle = true
         ).map { (text, _) ->
-            text.removePrefix("```").removeSuffix("```").trim()
+            com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.sanitizeInPlaceRefineOutput(text)
+        }
+        val firstText = firstResult.getOrElse { return@withContext Result.failure(it) }
+        if (com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.hasSubstantiveTextChange(targetSlice, firstText)) {
+            return@withContext Result.success(firstText)
+        }
+
+        val (retrySys, retryUsr) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.buildInPlaceRefinePrompt(
+            fullMessage = fullMessageContent,
+            targetSlice = targetSlice,
+            isWholeMessage = isWholeMessage,
+            selectedPresets = selectedPresets,
+            customInstruction = customInstruction,
+            previousCandidate = previousCandidate,
+            followUpTweak = followUpTweak,
+            styleSummary = styleSummary,
+            isRoleplay = isRoleplay,
+            conversationContext = conversationContext,
+            targetStartOffset = targetStartOffset,
+            forceDistinctRetry = true
+        )
+        executeAuxiliaryTextRequest(
+            systemPrompt = retrySys,
+            userPrompt = retryUsr,
+            conversationId = conversationId,
+            preferredConfigId = apiConfigIdOverride,
+            preferredModelName = modelNameOverride,
+            preferAuxiliaryModel = false,
+            maxTokens = requestMaxTokens,
+            requestKind = "in_place_refine",
+            useLongTimeout = true,
+            allowKeyRotationAndRetry = true,
+            avoidSummaryReasoningThrottle = true
+        ).mapCatching { (text, _) ->
+            val retryText = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.sanitizeInPlaceRefineOutput(text)
+            if (!com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.hasSubstantiveTextChange(targetSlice, retryText)) {
+                error("模型返回的内容与原文完全一致，未产生实质改动；请补充更具体的修改指令后重试")
+            }
+            retryText
         }
     }
 
@@ -9287,6 +9471,8 @@ class AiRepository(
                 val newMsg = original.copy(
                     id = 0L,
                     content = trimmed,
+                    modelContent = null,
+                    tokenCount = estimateTokenCount(trimmed),
                     variantGroupId = groupId,
                     variantIndex = nextIndex,
                     createdAt = original.createdAt + 1L

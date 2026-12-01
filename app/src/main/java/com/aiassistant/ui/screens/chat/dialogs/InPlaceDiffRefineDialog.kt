@@ -15,6 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +28,7 @@ import com.aiassistant.domain.model.InPlaceRefinePreset
 import com.aiassistant.domain.model.Message
 import com.aiassistant.ui.components.EchoGlassCard
 import com.aiassistant.ui.components.EchoGlassDialog
+import com.aiassistant.ui.components.MarkdownText
 import com.aiassistant.ui.components.echoFilterChipBorder
 import com.aiassistant.ui.components.echoFilterChipColors
 import com.aiassistant.ui.components.echoShapeClick
@@ -39,7 +42,7 @@ import com.aiassistant.utils.TextDiffHelper
  * 特点：
  * 1. 支持「整条回复」或「点选任意自然段切片」局部改写，绝不误伤其余段落；
  * 2. 快捷方向标签仅作辅助，用户随时可写自定义修改提示，不再盲赌改写方向；
- * 3. 红绿行内 Diff 对照 + 多候选版本切换 + 追问式微调重生成；
+ * 3. 红绿行内 Diff 对照 + Markdown 改后成稿双预览 + 多候选切换 + 追问微调；
  * 4. 确认替换后原地更新消息，并将旧版本无损保存进该消息的变体切换历史，随时可撤销切回。
  */
 @Composable
@@ -52,6 +55,7 @@ fun InPlaceDiffRefineDialog(
     onGenerate: (
         fullMessage: String,
         targetSlice: String,
+        targetStartOffset: Int?,
         isWholeMessage: Boolean,
         presets: List<InPlaceRefinePreset>,
         customInstruction: String,
@@ -76,6 +80,7 @@ fun InPlaceDiffRefineDialog(
     var candidates by remember(message.id) { mutableStateOf<List<String>>(emptyList()) }
     var activeCandidateIndex by remember(message.id) { mutableIntStateOf(0) }
     var showDiffView by remember { mutableStateOf(true) }
+    val scrollState = rememberScrollState()
 
     val activeSlice = remember(refineWholeMessage, selectedParagraphIndex, paragraphs, message.content) {
         if (refineWholeMessage || paragraphs.isEmpty()) {
@@ -89,8 +94,15 @@ fun InPlaceDiffRefineDialog(
         if (activeCandidate != null) TextDiffHelper.computeDiff(activeSlice.text, activeCandidate)
         else emptyList()
     }
+    val diffStats = remember(diffChunks) { TextDiffHelper.summarize(diffChunks) }
     val semanticColors = rememberEchoSemanticColors()
     val canGenerate = !isGenerating && (customInstruction.isNotBlank() || selectedPresets.isNotEmpty())
+
+    LaunchedEffect(candidates.size) {
+        if (candidates.isNotEmpty()) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     fun triggerGenerate(isFollowUp: Boolean) {
         if (isGenerating) return
@@ -100,12 +112,14 @@ fun InPlaceDiffRefineDialog(
             errorMessage = "请至少输入一句修改要求，或选择一个快捷方向"
             return
         }
+        val whole = refineWholeMessage || paragraphs.size <= 1
         isGenerating = true
         errorMessage = null
         onGenerate(
             message.content,
             activeSlice.text,
-            refineWholeMessage || paragraphs.size <= 1,
+            if (whole) null else activeSlice.startOffset,
+            whole,
             selectedPresets.toList(),
             customInstruction.trim(),
             prev,
@@ -151,7 +165,7 @@ fun InPlaceDiffRefineDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.md)
             ) {
                 // 1. 改写范围（整条 vs 指定自然段）
@@ -309,41 +323,88 @@ fun InPlaceDiffRefineDialog(
                     }
                 }
 
-                // 4. 红绿 Diff 对照预览 & 候选切换 & 追问微调
+                // 4. 红绿 Diff 对照预览 & 改后成稿 & 候选切换 & 追问微调
                 if (activeCandidate != null) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("精修结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            if (candidates.size > 1) {
-                                candidates.indices.forEach { idx ->
-                                    val selected = idx == activeCandidateIndex
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                        modifier = Modifier.echoShapeClick(RoundedCornerShape(999.dp)) { activeCandidateIndex = idx }
-                                    ) {
-                                        Text(
-                                            text = "方案 ${idx + 1}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("精修结果", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                if (candidates.size > 1) {
+                                    candidates.indices.forEach { idx ->
+                                        val selected = idx == activeCandidateIndex
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                            modifier = Modifier.echoShapeClick(RoundedCornerShape(999.dp)) { activeCandidateIndex = idx }
+                                        ) {
+                                            Text(
+                                                text = "方案 ${idx + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            if (diffStats.hasChanges) {
+                                Text(
+                                    text = "+${diffStats.addedChars} 字 / -${diffStats.deletedChars} 字",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
-                        TextButton(onClick = { showDiffView = !showDiffView }) {
-                            Text(if (showDiffView) "切至纯净成稿" else "切至红绿 Diff", style = MaterialTheme.typography.labelSmall)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.xs)
+                        ) {
+                            FilterChip(
+                                selected = showDiffView,
+                                onClick = { showDiffView = true },
+                                label = { Text("红绿对照 (Diff)", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(showDiffView)
+                            )
+                            FilterChip(
+                                selected = !showDiffView,
+                                onClick = { showDiffView = false },
+                                label = { Text("改后成稿", style = MaterialTheme.typography.labelSmall) },
+                                colors = echoFilterChipColors(),
+                                border = echoFilterChipBorder(!showDiffView)
+                            )
+                        }
+
+                        if (!diffStats.hasChanges) {
+                            Surface(
+                                shape = EchoTokens.Radius.shapeSm,
+                                color = semanticColors.error.container.copy(alpha = 0.28f),
+                                border = BorderStroke(1.dp, semanticColors.error.border.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "当前方案与原文完全一致，未产生修改",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = semanticColors.error.main,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        } else if (showDiffView) {
+                            Text(
+                                text = "红删线 = 删去 · 绿底 = 新增",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
@@ -357,23 +418,29 @@ fun InPlaceDiffRefineDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (showDiffView) {
-                                val annotated = remember(diffChunks, semanticColors) {
+                                val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                                val diffDeleteText = if (isDarkTheme) Color(0xFFF87171) else Color(0xFFDC2626)
+                                val diffDeleteBg = if (isDarkTheme) Color(0xFF7F1D1D).copy(alpha = 0.48f) else Color(0xFFFEE2E2)
+                                val diffInsertText = if (isDarkTheme) Color(0xFF34D399) else Color(0xFF047857)
+                                val diffInsertBg = if (isDarkTheme) Color(0xFF064E3B).copy(alpha = 0.48f) else Color(0xFFD1FAE5)
+                                val annotated = remember(diffChunks, isDarkTheme) {
                                     buildAnnotatedString {
                                         diffChunks.forEach { chunk ->
                                             when (chunk.op) {
                                                 TextDiffHelper.DiffOp.EQUAL -> append(chunk.text)
                                                 TextDiffHelper.DiffOp.DELETE -> withStyle(
                                                     SpanStyle(
-                                                        color = semanticColors.error.main,
-                                                        background = semanticColors.error.container.copy(alpha = 0.32f),
+                                                        color = diffDeleteText,
+                                                        background = diffDeleteBg,
                                                         textDecoration = TextDecoration.LineThrough
                                                     )
                                                 ) { append(chunk.text) }
                                                 TextDiffHelper.DiffOp.INSERT -> withStyle(
                                                     SpanStyle(
-                                                        color = semanticColors.success.main,
-                                                        background = semanticColors.success.container.copy(alpha = 0.32f),
-                                                        fontWeight = FontWeight.Medium
+                                                        color = diffInsertText,
+                                                        background = diffInsertBg,
+                                                        fontWeight = FontWeight.Medium,
+                                                        textDecoration = TextDecoration.Underline
                                                     )
                                                 ) { append(chunk.text) }
                                             }
@@ -385,9 +452,9 @@ fun InPlaceDiffRefineDialog(
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             } else {
-                                Text(
-                                    text = activeCandidate,
-                                    style = MaterialTheme.typography.bodyMedium
+                                MarkdownText(
+                                    content = activeCandidate,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -419,7 +486,7 @@ fun InPlaceDiffRefineDialog(
         },
         confirmButton = {
             Button(
-                enabled = !isGenerating && activeCandidate != null,
+                enabled = !isGenerating && activeCandidate != null && diffStats.hasChanges,
                 onClick = {
                     val chosen = activeCandidate ?: return@Button
                     val fullUpdated = if (refineWholeMessage || paragraphs.size <= 1) {
