@@ -12,6 +12,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 42 秒。`Echo-v2.
 
 APK 审计：446 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 181 张位图均与 2.9.11 逐字节一致；DEX 8,451,144 字节（+61,916 字节），唯一字符串 35,413 条（较 2.9.11 +128 / -59），24 条新增可读中文经人工逐条核验均为本版主题文案、晨刊前导标、关于页更新说明与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（256 → 257 文件，255 → 256 APK），全部历史包保留。
 
+发布核验：版本提交 `e3c7e44` 与 annotated 标签 `v2.9.12`（对象 `5b0f5f7`）已推送，远端 main 与 peeled 标签一致；GitHub Release 为 Latest，唯一附件 `Echo-v2.9.12.apk` 平台 digest、独立下载 SHA-256 与大小（46,048,483 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.10` Release 及远端旧标签 `v2.9.10` / `v2.9.11` 已撤，本机全部历史标签与全部历史 APK 保留。
+
 设备边界：本次未连接真机；覆盖安装启动、15 套主题浅/深双模式切换与微缩材质预览观感、消息底栏按键交换、「重新编辑」新符号辨识度及各纯符号按键长按悬浮提示（含自由小窗模式）待人工实机复验。
 
 ## 2026-12-01 · 2.9.11 悬浮窗输入框水滴光标样式统一与消息文本选区光标错位修复
