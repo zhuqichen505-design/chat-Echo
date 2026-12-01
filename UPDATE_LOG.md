@@ -17,6 +17,8 @@
 
 APK 元数据与审计：`Echo-v2.9.11.apk` 46,015,715 字节，SHA-256 `511a87697a78d79f67eef4402b4ac377b58aadde17179b2a306062c08a91ee6b`；`com.aiassistant`、2.9.11/246、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.10 一致；DEX 8,389,228 字节（+4,732 字节），唯一字符串 35,345 条（较 2.9.10 +42 / -25），7 条新增可读中文经人工逐条核验均为本版关于页文案与版本号，隐私扫描新增命中 0。已在 Android 平板真机完成 `adb install -r` 覆盖安装及自由悬浮窗/全屏实测通过（模型回复中段与首字、用户消息、拖拽扩选、移动窗口实时跟手、输入框中段与首字标准 `25dp` 水滴光标及拖拽、菜单弹窗零异常与全屏无回归，`logcat` 零崩溃）。
 
+发布核验：版本提交 `907b8ae910a0496bc77e8db79648c5f5dc55f83a` 与 annotated 标签 `v2.9.11`（对象 `bc8c40c1fe2176d44f33b9b7b1109feaf4d77f02`）已推送，`git ls-remote` 核验远端 main 与 peeled 标签均指向该提交；因本机 `gh` 认证令牌失效，GitHub Release `v2.9.11` 尚未创建上传（待运行 `gh auth refresh -h github.com` 重新授权后补传），故暂未撤下远端旧 `v2.9.10` Release 与远端标签；本机历史标签与全部历史 APK 保留（256 文件 / 255 APK）。
+
 ## 2026-12-01 · 发布 Echo 2.9.10（开启时间线关闭通道 B 静默写入、捕捉用户明确设定、菜单调整与原地 Diff 精修修复）
 
 版本由 2.9.9/244 递增至 2.9.10/245（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。

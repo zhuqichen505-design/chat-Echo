@@ -12,6 +12,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 33 秒。`Echo-v2.
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.10 一致；DEX 8,389,228 字节（+4,732 字节），唯一字符串 35,345 条（较 2.9.10 +42 / -25），7 条新增可读中文经人工逐条核验均为本版关于页文案与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（255 → 256 文件，254 → 255 APK），全部历史包保留。
 
+发布核验：版本提交 `907b8ae` 与 annotated 标签 `v2.9.11`（对象 `bc8c40c`）已推送，远端 main 与 peeled 标签一致；因本机 `gh` 令牌失效，GitHub Release `v2.9.11` 上传待重新授权（`gh auth refresh -h github.com`），远端旧 v2.9.10 Release / 标签暂保留未撤，本机历史标签与全部历史 APK 保留。
+
 真机验证与边界：已通过 `adb install -r` 覆盖安装至 Android 平板真机并完成自由悬浮窗与全屏实测（模型回复中段/首字、用户消息选字与拖拽扩选、悬浮窗移动实时跟手、输入框中段/首字标准 `25dp` 水滴光标及拖拽扩选、菜单弹窗零异常与全屏无回归，`logcat` 零崩溃）；其它厂商 ROM 的自由窗口实现仍建议关注。
 
 ## 2026-12-01 · 2.9.10 开启时间线关闭通道 B 静默写入、捕捉用户明确设定、菜单调整与原地 Diff 精修修复

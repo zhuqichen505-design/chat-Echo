@@ -34,6 +34,7 @@
 - APK 审计：`Echo-v2.9.11.apk` 46,015,715 字节，SHA-256 `511a87697a78d79f67eef4402b4ac377b58aadde17179b2a306062c08a91ee6b`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过），`resources.arsc` 与 186 张位图与 2.9.10 一致，DEX 8,389,228 字节（+4,732 字节）、唯一字符串 35,345 条（+42 / -25），7 条新增可读中文人工逐条核验完毕，隐私扫描新增命中 0。
 - 真机验证：已通过 `adb install -r` 覆盖安装至 Android 平板真机并完成自由悬浮窗与全屏完整实测（覆盖模型回复中段/首字、用户消息选字与拖拽、悬浮窗移动实时跟手、输入框中段/首字标准 `25dp` 水滴光标及拖拽、菜单弹窗及全屏回归，`logcat` 零崩溃；测试后已清理全部临时测试会话并停止本地 mock 服务）。
 - 隐私核查：暂存区全量文件（源码/测试/配置/文档）、文件名、作者身份（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 7 条中文 DEX 字符串逐条核验命中 0。
+- 发布核验：版本提交 `907b8ae` 与 annotated 标签 `v2.9.11`（对象 `bc8c40c`）已推送并经 `git ls-remote` 核验；因本机 `gh` 令牌失效，GitHub Release 上传待 `gh auth refresh -h github.com` 重新授权，暂保留远端旧 v2.9.10 Release / 标签，本机全部历史标签与 APK 保留。
 
 ## 2026-12-01 · 发布 Echo 2.9.10（开启时间线关闭通道 B 静默写入、捕捉用户明确设定、菜单调整与原地 Diff 精修修复）
 
