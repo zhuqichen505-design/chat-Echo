@@ -7,14 +7,16 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -72,9 +75,36 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private val HandleWidth = 28.dp
-private val HandleStemHeight = 9.dp
-private val HandleRadius = 8.5.dp
+// Matches Compose's AndroidSelectionHandles (25dp teardrop inside a 40dp touch target).
+internal val SelectionHandleVisualSize = 25.dp
+internal val SelectionHandleTouchTargetSize = 40.dp
+
+internal fun isLeftEditorSelectionHandle(
+    direction: ResolvedTextDirection,
+    isStart: Boolean
+): Boolean = if (isStart) {
+    direction == ResolvedTextDirection.Ltr
+} else {
+    direction == ResolvedTextDirection.Rtl
+}
+
+/**
+ * Computes the popup top-left offset for a teardrop handle anchored at [anchor] inside
+ * [textLayoutInWindow]. Left handles align their top-right sharp tip to the anchor; right
+ * handles align their top-left sharp tip to the anchor (matching Compose's HandlePositionProvider).
+ */
+internal fun editorHandlePopupPosition(
+    textLayoutInWindow: Offset,
+    anchor: Offset,
+    popupContentSize: IntSize,
+    isLeft: Boolean
+): IntOffset {
+    val xOffset = if (isLeft) -popupContentSize.width.toFloat() else 0f
+    return IntOffset(
+        (textLayoutInWindow.x + anchor.x + xOffset).roundToInt(),
+        (textLayoutInWindow.y + anchor.y).roundToInt()
+    )
+}
 
 /**
  * Draws draggable selection handles inside the app window's own coordinate space.
@@ -95,15 +125,29 @@ internal fun EditorSelectionHandleLayer(
         textLayoutInRoot.x + windowLocation[0],
         textLayoutInRoot.y + windowLocation[1]
     )
-    val handleColor = MaterialTheme.colorScheme.primary
+    val themeHandleColor = LocalTextSelectionColors.current.handleColor
+    val handleColor = if (themeHandleColor != Color.Unspecified && themeHandleColor.alpha > 0f) {
+        themeHandleColor
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val startAnchor = handleAnchor(layout, selection.start, isStart = true)
     val endAnchor = handleAnchor(layout, selection.end, isStart = false)
+    val startIsLeft = isLeftEditorSelectionHandle(
+        direction = handleBidiDirection(layout, selection.start, isStart = true),
+        isStart = true
+    )
+    val endIsLeft = isLeftEditorSelectionHandle(
+        direction = handleBidiDirection(layout, selection.end, isStart = false),
+        isStart = false
+    )
 
     if (startAnchor != Offset.Unspecified) {
         EditorHandlePopup(
             anchor = startAnchor,
             textLayoutInWindow = textLayoutInWindow,
             color = handleColor,
+            isLeft = startIsLeft,
             onDragTo = { point ->
                 val limit = (selection.end - 1).coerceAtLeast(0)
                 val offset = layout.getOffsetForPosition(point).coerceIn(0, limit)
@@ -118,6 +162,7 @@ internal fun EditorSelectionHandleLayer(
             anchor = endAnchor,
             textLayoutInWindow = textLayoutInWindow,
             color = handleColor,
+            isLeft = endIsLeft,
             onDragTo = { point ->
                 val length = layout.layoutInput.text.length
                 val limit = (selection.start + 1).coerceAtMost(length)
@@ -135,20 +180,24 @@ private fun EditorHandlePopup(
     anchor: Offset,
     textLayoutInWindow: Offset,
     color: Color,
+    isLeft: Boolean,
     onDragTo: (Offset) -> Unit
 ) {
+    val currentAnchor by rememberUpdatedState(anchor)
     val currentDragTo by rememberUpdatedState(onDragTo)
 
-    val positionProvider = remember(anchor, textLayoutInWindow) {
+    val positionProvider = remember(anchor, textLayoutInWindow, isLeft) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
                 windowSize: IntSize,
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize
-            ): IntOffset = IntOffset(
-                (textLayoutInWindow.x + anchor.x - popupContentSize.width / 2f).roundToInt(),
-                (textLayoutInWindow.y + anchor.y).roundToInt()
+            ): IntOffset = editorHandlePopupPosition(
+                textLayoutInWindow = textLayoutInWindow,
+                anchor = anchor,
+                popupContentSize = popupContentSize,
+                isLeft = isLeft
             )
         }
     }
@@ -163,9 +212,9 @@ private fun EditorHandlePopup(
             clippingEnabled = false
         )
     ) {
-        Canvas(
+        Box(
             modifier = Modifier
-                .size(HandleWidth, HandleStemHeight + HandleRadius * 2)
+                .size(SelectionHandleTouchTargetSize)
                 .pointerInput(Unit) {
                     // The handle window moves with the finger, so only the accumulated drag
                     // distance is stable; the anchor itself is captured when the drag starts.
@@ -173,7 +222,7 @@ private fun EditorHandlePopup(
                     var dragDistance = Offset.Zero
                     detectDragGestures(
                         onDragStart = {
-                            dragBegin = anchor
+                            dragBegin = currentAnchor
                             dragDistance = Offset.Zero
                         },
                         onDrag = { change, delta ->
@@ -182,25 +231,36 @@ private fun EditorHandlePopup(
                             currentDragTo(dragBegin + dragDistance)
                         }
                     )
-                }
+                },
+            contentAlignment = if (isLeft) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft
         ) {
-            val centerX = size.width / 2f
-            val stemWidth = 2.5.dp.toPx()
-            val stemHeight = HandleStemHeight.toPx()
-            val radius = HandleRadius.toPx()
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(centerX - stemWidth / 2f, 0f),
-                size = Size(stemWidth, stemHeight + radius),
-                cornerRadius = CornerRadius(stemWidth / 2f, stemWidth / 2f)
-            )
-            drawCircle(
-                color = color,
-                radius = radius,
-                center = Offset(centerX, stemHeight + radius)
-            )
+            Canvas(modifier = Modifier.size(SelectionHandleVisualSize)) {
+                val radius = size.width / 2f
+                drawRect(
+                    color = color,
+                    topLeft = if (isLeft) Offset(radius, 0f) else Offset.Zero,
+                    size = Size(radius, radius)
+                )
+                drawCircle(
+                    color = color,
+                    radius = radius,
+                    center = Offset(radius, radius)
+                )
+            }
         }
     }
+}
+
+private fun handleBidiDirection(
+    layout: TextLayoutResult,
+    offset: Int,
+    isStart: Boolean
+): ResolvedTextDirection {
+    val length = layout.layoutInput.text.length
+    if (length <= 0) return ResolvedTextDirection.Ltr
+    val safeOffset = offset.coerceIn(0, length)
+    val offsetToCheck = if (isStart) safeOffset.coerceAtMost(length - 1) else max(safeOffset - 1, 0)
+    return layout.getBidiRunDirection(offsetToCheck)
 }
 
 /** Mirrors Compose's handle anchor: horizontal position of the character, line bottom. */

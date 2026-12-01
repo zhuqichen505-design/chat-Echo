@@ -746,14 +746,13 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2910() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2911() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("时间线") && it.contains("静默写入会话设定") })
-        assertTrue(updates.any { it.contains("用户输入") && it.contains("称呼") })
-        assertTrue(updates.any { it.contains("原地精修") && it.contains("从上下文中排除") })
-        assertTrue(updates.any { it.contains("双预览") && it.contains("红绿改动") })
+        assertTrue(updates.any { it.contains("悬浮窗") && it.contains("25dp 水滴光标") })
+        assertTrue(updates.any { it.contains("悬浮窗") && it.contains("模型回复") && it.contains("用户消息") })
+        assertTrue(updates.any { it.contains("全屏正常模式") })
         assertTrue(updates.any { it.contains("v40") })
 
         assertTrue(highlights.size >= 11)

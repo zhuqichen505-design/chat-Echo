@@ -1,5 +1,14 @@
 # 当前版本说明
 
+## Echo 2.9.11/246（待发布）
+
+- **悬浮窗输入框选区光标样式统一**：在完整保留既有悬浮窗防错位坐标定位逻辑（`EchoNativeTextField.kt` 零改动）的前提下，将 `EchoEditorSelectionHandles.kt` 中的选区手柄样式统一为与全屏正常模式一致的 Compose 标准 `25dp` 水滴光标（`40dp` 触控热区、按左右/Bidi 方向对齐尖端、遵循当前主题 `LocalTextSelectionColors`）。
+- **悬浮窗消息文本选区光标错位修复**：新增 `EchoSelectionContainer.kt` 并替换 `ChatMessageComponents.kt` 中模型回复、用户消息及引用/工具详情 3 处 `SelectionContainer`，通过作用域隔离的 `WindowManager` 动态代理实时自校准 `TYPE_APPLICATION_SUB_PANEL` 手柄偏移，消除自由悬浮窗模式下长按选中消息文本时双水滴光标偏移至窗口外的问题；容器内部立即恢复真实 `LocalView`，全屏模式零侵入。
+- **回归测试与关于页同步**：新增 `FloatingSelectionHandleTest`（6 项单元与 Robolectric 测试），同步更新 `SettingsScreen.kt` 关于页本次更新及 `ApiChatExperienceUpgradesTest`。
+- **数据库与备份**：Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+冻结验收 `20261201-210159-710`：脚本 / Gradle 退出 0，514.162 秒；101 套件 / 1,222 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning，输入哈希一致，`git diff --check` 退出 0。Release 构建退出 0，5 分 33 秒；`Echo-v2.9.11.apk` 46,015,715 字节，SHA-256 `511a87697a78d79f67eef4402b4ac377b58aadde17179b2a306062c08a91ee6b`；v2 签名通过，证书与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过）、`resources.arsc` 与 186 张位图与 2.9.10 一致，DEX 8,389,228 字节（+4,732 字节）、唯一字符串 35,345 条（+42 / -25），7 条新增可读中文人工核验完毕，隐私扫描新增命中 0。已在 Android 平板真机完成覆盖安装与自由悬浮窗/全屏实测（模型回复、用户消息、输入框中段与首字水滴光标、拖拽扩选、移动悬浮窗跟手及全屏无回归，`logcat` 零崩溃）。
+
 ## Echo 2.9.10/245（已发布）
 
 - **普通对话开启时间线时关闭通道 B 自动静默写入会话设定**：已启用「对话时间线」的普通对话不再由后台消息抽取（通道 B）自动写入会话设定，所有设定更新统一经由时间线与设定审阅通道确认后入库；关闭时间线时仍保留候选提案能力。

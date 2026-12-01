@@ -1,5 +1,22 @@
 # 维护记录
 
+## 2026-12-01 · 发布 Echo 2.9.11（悬浮窗输入框水滴光标样式统一与消息文本选区光标错位修复）
+
+版本由 2.9.10/245 递增至 2.9.11/246（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+改动：
+1. **悬浮窗输入框选区光标样式统一（保留既有坐标修正代码不动）**：
+   - `EchoNativeTextField.kt` 保持零改动；`EchoEditorSelectionHandles.kt` 完整保留 `isFloatingWindowHost()`、`view.getLocationInWindow`、`textLayoutInWindow`、`handleAnchor` 与拖拽更新逻辑，仅将绘制样式由旧版竖杆圆球替换为与全屏正常模式一致的 Compose 标准 `25dp` 水滴（`40dp` 触控热区、按左右与 Bidi 方向采用 `AbsoluteAlignment.TopRight / TopLeft` 对齐尖端，读取 `LocalTextSelectionColors.current.handleColor` 并以主题 `primary` 兜底，提取可测辅助函数 `isLeftEditorSelectionHandle` 与 `editorHandlePopupPosition`）。
+2. **悬浮窗消息文本选区光标错位修复**：
+   - 新增 `EchoSelectionContainer.kt`：在悬浮窗模式下提供轻量 `SelectionPopupHostView` + `WindowManager` 动态代理，实时测算平台漂移 `computePopupWindowPositionDrift(positionInWindow, positionInRoot, hostViewLocationInWindow)`，仅针对 `TYPE_APPLICATION_SUB_PANEL` 选区手柄弹窗返回克隆后的校准 `WindowManager.LayoutParams`（跳过首次 `addView` 的 `(0, 0)` 占位，避免重复布局双倍扣减），并在 `SelectionContainer` 内容区立即恢复真实 `LocalView`；非悬浮窗模式直通原生 `SelectionContainer`。
+   - `ChatMessageComponents.kt` 将模型回复/用户消息正文、`CitationDetailDialog` 与 `ToolCallDetailDialog` 3 处 `SelectionContainer` 替换为 `EchoSelectionContainer`。
+3. **回归测试与关于页同步**：
+   - 新增 `FloatingSelectionHandleTest.kt`（6 项单元与 Robolectric 测试覆盖手柄方向、尖端锚点、漂移测算、幂等克隆、`WindowManager` 动态代理与 `LocalView` 恢复），同步更新 `SettingsScreen.kt` 关于页文本与 `ApiChatExperienceUpgradesTest.kt`（总测试 101 套件、1,216 → 1,222 项）。
+
+验证：冻结验收 `20261201-210159-710` 脚本 / Gradle 退出 0，514.162 秒；101 套件 / 1,222 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 33 秒；排他复制为本机发布目录 `Echo-v2.9.11.apk`（255 → 256 文件、254 → 255 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.11.apk` 46,015,715 字节，SHA-256 `511a87697a78d79f67eef4402b4ac377b58aadde17179b2a306062c08a91ee6b`；`com.aiassistant`、2.9.11/246、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.10 一致；DEX 8,389,228 字节（+4,732 字节），唯一字符串 35,345 条（较 2.9.10 +42 / -25），7 条新增可读中文经人工逐条核验均为本版关于页文案与版本号，隐私扫描新增命中 0。已在 Android 平板真机完成 `adb install -r` 覆盖安装及自由悬浮窗/全屏实测通过（模型回复中段与首字、用户消息、拖拽扩选、移动窗口实时跟手、输入框中段与首字标准 `25dp` 水滴光标及拖拽、菜单弹窗零异常与全屏无回归，`logcat` 零崩溃）。
+
 ## 2026-12-01 · 发布 Echo 2.9.10（开启时间线关闭通道 B 静默写入、捕捉用户明确设定、菜单调整与原地 Diff 精修修复）
 
 版本由 2.9.9/244 递增至 2.9.10/245（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。

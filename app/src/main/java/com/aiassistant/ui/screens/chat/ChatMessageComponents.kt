@@ -35,7 +35,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
+import com.aiassistant.ui.components.EchoSelectionContainer
 import com.aiassistant.domain.model.ToolCallRecord
 import com.aiassistant.domain.model.QueuedMessage
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -770,7 +770,7 @@ internal fun MessageBubble(
             return
         }
         StoryReadingTypography(readingStyle, readingFont) {
-        SelectionContainer {
+        EchoSelectionContainer {
             Column(
                 modifier = if (borderlessUserMessage) {
                     Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, end = 8.dp, bottom = 8.dp)
@@ -2856,7 +2856,7 @@ fun CitationDetailDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (hasUrl) androidx.compose.foundation.text.selection.SelectionContainer {
+                if (hasUrl) EchoSelectionContainer {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3146,7 +3146,7 @@ fun ToolCallDetailDialog(
                     border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    SelectionContainer {
+                    EchoSelectionContainer {
                         Text(
                             text = record.detailContent,
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),

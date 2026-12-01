@@ -1,5 +1,19 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-01 · 2.9.11 悬浮窗输入框水滴光标样式统一与消息文本选区光标错位修复
+
+版本 2.9.11/246；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布聚焦悬浮窗（自由小窗）模式下的两项选区光标体验问题并同步更新「设置 → 关于 → 本次更新」：
+- **悬浮窗输入框选区光标样式统一**：保持 `EchoNativeTextField.kt` 及既有防错位坐标定位逻辑零改动，仅更新 `EchoEditorSelectionHandles.kt` 视觉手柄为与全屏正常模式一致的 Compose 标准 `25dp` 水滴光标（`40dp` 触控热区、左尖端右上 / 右尖端左上对齐、遵循 `LocalTextSelectionColors` 与 Bidi 方向）。
+- **悬浮窗消息文本选区光标错位修复**：新增 `EchoSelectionContainer.kt` 并替换 `ChatMessageComponents.kt` 中模型回复、用户消息与引用/工具详情 3 处 `SelectionContainer`，通过局部作用域 `WindowManager` 代理按实测漂移实时克隆校准 `TYPE_APPLICATION_SUB_PANEL` 手柄位置并在内部恢复真实 `LocalView`，消除自由窗口下选区双水滴光标偏移至窗口外的问题且保持全屏模式零侵入。
+
+冻结验收 `20261201-210159-710`：脚本 / Gradle 退出 0，514.162 秒；101 套件 / 1,222 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 33 秒。`Echo-v2.9.11.apk` 46,015,715 字节，SHA-256 `511a87697a78d79f67eef4402b4ac377b58aadde17179b2a306062c08a91ee6b`；`com.aiassistant`、2.9.11/246、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.10 一致；DEX 8,389,228 字节（+4,732 字节），唯一字符串 35,345 条（较 2.9.10 +42 / -25），7 条新增可读中文经人工逐条核验均为本版关于页文案与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（255 → 256 文件，254 → 255 APK），全部历史包保留。
+
+真机验证与边界：已通过 `adb install -r` 覆盖安装至 Android 平板真机并完成自由悬浮窗与全屏实测（模型回复中段/首字、用户消息选字与拖拽扩选、悬浮窗移动实时跟手、输入框中段/首字标准 `25dp` 水滴光标及拖拽扩选、菜单弹窗零异常与全屏无回归，`logcat` 零崩溃）；其它厂商 ROM 的自由窗口实现仍建议关注。
+
 ## 2026-12-01 · 2.9.10 开启时间线关闭通道 B 静默写入、捕捉用户明确设定、菜单调整与原地 Diff 精修修复
 
 版本 2.9.10/245；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布包含四项经验证修复并同步更新「设置 → 关于 → 本次更新 / 功能特性」：
