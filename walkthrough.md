@@ -13,6 +13,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 41 秒。`Echo-v2.
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.12 逐字节一致；DEX 8,466,196 字节（+15,052 字节），唯一字符串 35,503 条（较 2.9.12 +119 / -30），46 条新增可读中文与 73 条新增 ASCII 字符串经人工逐条核验均为本版模型清洗/错误诊断/流式滚动/关于页文案与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（257 → 258 文件，256 → 257 APK），全部历史包保留。
 
+发布核验：版本提交 `9447325` 与 annotated 标签 `v2.9.13`（对象 `a28fe37`）已推送，远端 main 与 peeled 标签一致；GitHub Release 为 Latest，唯一附件 `Echo-v2.9.13.apk` 平台 digest、独立下载 SHA-256 与大小（46,048,483 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.12` Release 及远端旧标签 `v2.9.12` 已撤，本机全部历史标签与全部历史 APK 保留。
+
 设备边界：本次未连接真机；覆盖安装启动、手机端代理/直连下带方括号前缀模型列表拉取与诊断卡片展示、流式长输出贴底跟手体验及思考面板流式展开效果待人工实机复验。
 
 ## 2026-12-02 · 2.9.12 全量 15 套主题细节深化、消息底栏按键交换、图标焕新与长按悬浮提示
