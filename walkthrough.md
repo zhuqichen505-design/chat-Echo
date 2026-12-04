@@ -16,6 +16,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 45 秒。`Echo-v2.
 
 APK 审计：446 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 181 张位图均与 2.9.13 逐字节一致；DEX 8,454,260 字节（-11,936 字节），唯一字符串 35,491 条（较 2.9.13 +90 / -102），42 条新增可读中文与 48 条新增 ASCII 字符串经人工逐条核验均为本版文案/版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（258 → 259 文件，257 → 258 APK），全部历史包保留。
 
+发布核验：版本提交 `97f64c8` 与 annotated 标签 `v2.9.14`（对象 `425575f`）已推送，远端 main 与 peeled 标签一致；GitHub Release 为 Latest，唯一附件 `Echo-v2.9.14.apk` 平台 digest、独立下载 SHA-256 与大小（46,048,479 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.13` Release 及远端旧标签 `v2.9.13` 已撤，本机全部历史标签与全部历史 APK 保留。
+
 设备边界：本次未连接真机；覆盖安装启动、12 套主题浅/深双模式观感与「毛边文库 / 漆匣 / 晨刊」区分度、外观排版/字体浮层下拉体验、API 卡片紧凑度与跨屏边缘拖拽滚动手感、右侧「全部 API」快捷入口及草稿保存/补全启用流程待人工实机复验。
 
 ## 2026-12-04 · 2.9.13 API 方括号模型名兼容、真实拉取报错诊断与流式滚动/思考展开修复
