@@ -21,7 +21,8 @@ object ChatGenerationManager {
     class ActiveSession(
         val conversationId: Long,
         initialModelName: String = "",
-        val requestStartTime: Long = System.currentTimeMillis()
+        val requestStartTime: Long = System.currentTimeMillis(),
+        private val onStatusChanged: (() -> Unit)? = null
     ) {
         val _isGenerating = MutableStateFlow(true)
         val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
@@ -142,6 +143,7 @@ object ChatGenerationManager {
             _error.value = err
             _isGenerating.value = false
             _isConnecting.value = false
+            onStatusChanged?.invoke()
         }
 
         // A failed attempt is visible, but is NOT the end of the generation round.
@@ -169,10 +171,21 @@ object ChatGenerationManager {
             // v2.6.8 需求 4：本轮结束时一并清掉会话级待确认提示，避免残留到下一次生成
             _pendingContextFallbackPrompt.value = null
             pendingReplyDirection.value = null
+            onStatusChanged?.invoke()
         }
     }
 
     private val sessions = ConcurrentHashMap<Long, ActiveSession>()
+    private val _generatingIds = MutableStateFlow<Set<Long>>(emptySet())
+    val generatingIds: StateFlow<Set<Long>> = _generatingIds.asStateFlow()
+
+    private fun refreshGeneratingIds() {
+        _generatingIds.value = sessions.entries
+            .asSequence()
+            .filter { it.value.isGenerating.value }
+            .map { it.key }
+            .toSet()
+    }
     private val mutationEpochs = ConcurrentHashMap<Long, Long>()
     private val timelineProposals = ConcurrentHashMap<Long, MutableStateFlow<List<AutoTimelineUpdateResult>>>()
     private val timelineExtractions = ConcurrentHashMap<Long, MutableStateFlow<Int>>()
@@ -233,17 +246,20 @@ object ChatGenerationManager {
 
         val newSession = ActiveSession(
             conversationId = conversationId,
-            initialModelName = modelName
+            initialModelName = modelName,
+            onStatusChanged = ::refreshGeneratingIds
         ).apply {
             assistantVariantGroupId = variantGroupId
             assistantVariantIndex = variantIndex
         }
         sessions[conversationId] = newSession
+        refreshGeneratingIds()
         return newSession
     }
 
     fun removeSession(conversationId: Long) {
         sessions.remove(conversationId)
+        refreshGeneratingIds()
     }
 
     fun cancelSession(conversationId: Long) {
@@ -254,6 +270,7 @@ object ChatGenerationManager {
             session.markFinished()
             session.generationJob?.cancel()
         }
+        refreshGeneratingIds()
     }
 
     /**
@@ -271,6 +288,7 @@ object ChatGenerationManager {
      */
     fun removeSession(conversationId: Long, session: ActiveSession) {
         sessions.remove(conversationId, session)
+        refreshGeneratingIds()
     }
 
     /**

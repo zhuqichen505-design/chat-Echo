@@ -52,7 +52,9 @@ import androidx.compose.ui.unit.sp
 import com.aiassistant.ui.theme.EchoChartPalette
 import com.aiassistant.ui.theme.rememberEchoChartColors
 import com.aiassistant.ui.components.EchoGlassPagePanelShape
+import com.aiassistant.ui.components.EchoCompactUnifiedDropdownSelector
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
 import com.aiassistant.ui.components.EchoWallpaperBackground
 import com.aiassistant.ui.components.echoGlassPalette
 import com.aiassistant.ui.components.echoHazePanel
@@ -2229,57 +2231,39 @@ private fun ModernModelStatsTable(
                 // 窄屏下被挤压显示不全
                 var sortMenuExpanded by remember { mutableStateOf(false) }
                 val sortOptions = listOf("Tokens", "请求数", "成功率", "耗时", "平均速度")
-                Box {
-                    val triggerShape = RoundedCornerShape(8.dp)
-                    Box(
-                        modifier = Modifier
-                            .clip(triggerShape)
-                            .background(glass.control.copy(alpha = 0.6f))
-                            .border(BorderStroke(0.6.dp, glass.outline.copy(alpha = 0.6f)), triggerShape)
-                            .echoShapeClick(triggerShape) { sortMenuExpanded = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "排序：${sortOptions.getOrElse(sortMode) { "Tokens" }}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = content.copy(alpha = 0.85f)
-                            )
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = "选择排序方式",
-                                tint = content.copy(alpha = 0.72f),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                EchoCompactUnifiedDropdownSelector(
+                    expanded = sortMenuExpanded,
+                    onExpandedChange = { sortMenuExpanded = it },
+                    collapsedShape = RoundedCornerShape(8.dp),
+                    expandedShape = RoundedCornerShape(12.dp),
+                    collapsedColor = glass.control.copy(alpha = 0.6f),
+                    collapsedContentColor = content.copy(alpha = 0.85f),
+                    collapsedBorder = BorderStroke(0.6.dp, glass.outline.copy(alpha = 0.6f)),
+                    headerPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    minMenuWidth = 148.dp,
+                    maxMenuHeight = 260.dp,
+                    header = {
+                        Text(
+                            text = "排序：${sortOptions.getOrElse(sortMode) { "Tokens" }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = content.copy(alpha = 0.85f)
+                        )
                     }
-                    EchoGlassDropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false }
-                    ) {
-                        sortOptions.forEachIndexed { idx, title ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (sortMode == idx) MaterialTheme.colorScheme.primary else content
-                                    )
-                                },
-                                leadingIcon = {
-                                    if (sortMode == idx) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    sortMode = idx
-                                    sortMenuExpanded = false
-                                }
+                ) {
+                    sortOptions.forEachIndexed { idx, title ->
+                        val isSelected = sortMode == idx
+                        EchoUnifiedDropdownOptionRow(
+                            selected = isSelected,
+                            onClick = {
+                                sortMode = idx
+                                sortMenuExpanded = false
+                            }
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else content
                             )
                         }
                     }

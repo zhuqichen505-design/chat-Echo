@@ -79,6 +79,8 @@ import com.aiassistant.ui.components.EchoSwitch
 import com.aiassistant.ui.components.EchoGlassCard
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
+import com.aiassistant.ui.components.EchoUnifiedDropdownSelector
 import com.aiassistant.ui.components.readableTextColorFor
 import com.aiassistant.ui.components.rememberReadableBackdropColors
 import com.aiassistant.ui.components.echoFilterChipBorder
@@ -1052,38 +1054,48 @@ fun PromptsMemoryTab(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             val selectedConfig = embeddingEligibleConfigs.firstOrNull { it.id == embeddingApiConfigId }
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
-                                    onClick = { showEmbeddingConfigDropdown = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = SettingsInnerShape
-                                ) {
+                            EchoUnifiedDropdownSelector(
+                                expanded = showEmbeddingConfigDropdown,
+                                onExpandedChange = { showEmbeddingConfigDropdown = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = SettingsInnerShape,
+                                maxMenuHeight = 280.dp,
+                                header = {
                                     Text(
                                         text = selectedConfig?.let { "嵌入渠道：${it.name}（${it.provider}）" } ?: "选择支持 /embeddings 的 OpenAI 兼容 API 配置",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                                 }
-                                EchoGlassDropdownMenu(
-                                    expanded = showEmbeddingConfigDropdown,
-                                    onDismissRequest = { showEmbeddingConfigDropdown = false }
-                                ) {
-                                    if (embeddingEligibleConfigs.isEmpty()) {
-                                        DropdownMenuItem(
-                                            text = { Text("暂无已启用的 OpenAI 兼容 API 配置") },
-                                            onClick = { showEmbeddingConfigDropdown = false }
-                                        )
-                                    } else {
-                                        embeddingEligibleConfigs.forEach { cfg ->
-                                            DropdownMenuItem(
-                                                text = { Text("${cfg.name}（${cfg.provider}）") },
-                                                onClick = {
-                                                    embeddingApiConfigId = cfg.id
-                                                    showEmbeddingConfigDropdown = false
-                                                    saveAdvancedMemorySettings(newEmbeddingConfigId = cfg.id)
-                                                }
+                            ) {
+                                if (embeddingEligibleConfigs.isEmpty()) {
+                                    EchoUnifiedDropdownOptionRow(
+                                        selected = false,
+                                        showSelectionIndicator = false,
+                                        onClick = { showEmbeddingConfigDropdown = false }
+                                    ) {
+                                        Text("暂无已启用的 OpenAI 兼容 API 配置", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } else {
+                                    embeddingEligibleConfigs.forEach { cfg ->
+                                        val isSelected = cfg.id == embeddingApiConfigId
+                                        EchoUnifiedDropdownOptionRow(
+                                            selected = isSelected,
+                                            onClick = {
+                                                embeddingApiConfigId = cfg.id
+                                                showEmbeddingConfigDropdown = false
+                                                saveAdvancedMemorySettings(newEmbeddingConfigId = cfg.id)
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "${cfg.name}（${cfg.provider}）",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     }

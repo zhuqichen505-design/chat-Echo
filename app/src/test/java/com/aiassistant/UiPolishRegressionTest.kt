@@ -2827,6 +2827,130 @@ class UiPolishRegressionTest {
             }
         }
     }
+
+    @Test
+    fun dualChatSlotReducerHandlesBindToggleSelectCloseAndExternalDeletion() {
+        val initial = com.aiassistant.ui.screens.chat.ChatDualSlotState(primaryId = 10L)
+        assertFalse(initial.isPaired)
+        assertEquals(10L, initial.activeConversationId)
+        assertEquals(null, initial.inactiveConversationId)
+
+        // 绑定自身或无效 ID 不得形成双对话
+        val selfBind = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.bindSecondary(initial, 10L)
+        assertFalse(selfBind.isPaired)
+        assertEquals(10L, selfBind.activeConversationId)
+        val invalidBind = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.bindSecondary(initial, 0L)
+        assertFalse(invalidBind.isPaired)
+
+        // 绑定对话 B 并立即切换至 B
+        val paired = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.bindSecondary(initial, 20L, switchToSecondary = true)
+        assertTrue(paired.isPaired)
+        assertEquals(20L, paired.activeConversationId)
+        assertEquals(10L, paired.inactiveConversationId)
+        assertEquals(com.aiassistant.ui.screens.chat.DualChatSlot.SECONDARY, paired.activeSlot)
+
+        // 一键交替切换 A / B
+        val toggledBack = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.toggleActiveSlot(paired)
+        assertEquals(10L, toggledBack.activeConversationId)
+        assertEquals(20L, toggledBack.inactiveConversationId)
+        val toggledAgain = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.toggleActiveSlot(toggledBack)
+        assertEquals(20L, toggledAgain.activeConversationId)
+
+        // 显式选择槽位
+        val selectedA = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.selectSlot(
+            toggledAgain, com.aiassistant.ui.screens.chat.DualChatSlot.PRIMARY
+        )
+        assertEquals(10L, selectedA.activeConversationId)
+
+        // 在 B 槽位关闭双对话：停留在正在阅读的 B，不突兀跳回 A
+        val closedFromB = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.clearSecondary(toggledAgain)
+        assertFalse(closedFromB.isPaired)
+        assertEquals(20L, closedFromB.primaryId)
+        assertEquals(20L, closedFromB.activeConversationId)
+        assertEquals(com.aiassistant.ui.screens.chat.DualChatSlot.PRIMARY, closedFromB.activeSlot)
+
+        // B 在外部被删除后自动回落单对话 A；若 B 仍存在则保留配对
+        val reconciledKept = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.reconcileWithExistingIds(paired, setOf(10L, 20L))
+        assertTrue(reconciledKept.isPaired)
+        val reconciledDropped = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.reconcileWithExistingIds(paired, setOf(10L, 30L))
+        assertFalse(reconciledDropped.isPaired)
+        assertEquals(10L, reconciledDropped.activeConversationId)
+    }
+
+    @Test
+    fun unifiedDropdownPlacementAnchorsInPlaceDownwardFlipsNearBottomAndAttachesSearchBox() {
+        val window = androidx.compose.ui.unit.IntSize(width = 400, height = 800)
+
+        // 下方空间充足：原位顶缘对齐向下展开
+        val normalAnchor = androidx.compose.ui.unit.IntRect(left = 20, top = 120, right = 340, bottom = 168)
+        val normal = com.aiassistant.ui.components.computeUnifiedDropdownPlacement(
+            anchorBounds = normalAnchor,
+            windowSize = window,
+            layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 320, height = 260),
+            verticalMarginPx = 16,
+            minRoomBelowPx = 140
+        )
+        assertFalse(normal.expandUpward)
+        assertEquals(20, normal.offset.x)
+        assertEquals(120, normal.offset.y)
+
+        // 贴近屏幕底部且上方更宽裕：无缝向上伸展（底缘对齐锚点底缘）
+        val bottomAnchor = androidx.compose.ui.unit.IntRect(left = 20, top = 700, right = 340, bottom = 748)
+        val flipped = com.aiassistant.ui.components.computeUnifiedDropdownPlacement(
+            anchorBounds = bottomAnchor,
+            windowSize = window,
+            layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 320, height = 240),
+            verticalMarginPx = 16,
+            minRoomBelowPx = 140
+        )
+        assertTrue(flipped.expandUpward)
+        assertEquals(748 - 240, flipped.offset.y)
+
+        // 触发器靠右且菜单更宽：优先右缘对齐避免越出屏幕右边界
+        val rightAnchor = androidx.compose.ui.unit.IntRect(left = 260, top = 80, right = 380, bottom = 116)
+        val rightAligned = com.aiassistant.ui.components.computeUnifiedDropdownPlacement(
+            anchorBounds = rightAnchor,
+            windowSize = window,
+            layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 220, height = 200),
+            verticalMarginPx = 16,
+            minRoomBelowPx = 140
+        )
+        assertEquals(380 - 220, rightAligned.offset.x)
+
+        // 搜索框内嵌下拉：顶缘与搜索框底缘无缝衔接（重叠 borderOverlapPx）
+        val searchAnchor = androidx.compose.ui.unit.IntRect(left = 24, top = 200, right = 376, bottom = 248)
+        val attached = com.aiassistant.ui.components.computeAttachedDropdownOffset(
+            anchorBounds = searchAnchor,
+            windowSize = window,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 352, height = 220),
+            borderOverlapPx = 2
+        )
+        assertEquals(24, attached.x)
+        assertEquals(246, attached.y)
+    }
+
+    @Test
+    fun chatErrorBannerMaxHeightClampsViewportAndNeverFillsScreen() {
+        assertEquals(
+            com.aiassistant.ui.screens.chat.CHAT_ERROR_BANNER_MIN_HEIGHT_DP,
+            com.aiassistant.ui.screens.chat.computeChatErrorBannerBodyMaxHeightDp(400f),
+            0.01f
+        )
+        assertEquals(
+            179.2f,
+            com.aiassistant.ui.screens.chat.computeChatErrorBannerBodyMaxHeightDp(640f),
+            0.05f
+        )
+        assertEquals(
+            com.aiassistant.ui.screens.chat.CHAT_ERROR_BANNER_MAX_HEIGHT_DP,
+            com.aiassistant.ui.screens.chat.computeChatErrorBannerBodyMaxHeightDp(1000f),
+            0.01f
+        )
+        assertTrue(com.aiassistant.ui.screens.chat.CHAT_ERROR_CARD_BODY_MAX_HEIGHT_DP in 180..320)
+    }
 }
 
 private fun assertReviewAdjacentToInput(bounds: Map<String, Rect>) {

@@ -1,0 +1,905 @@
+package com.aiassistant.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.aiassistant.ui.theme.EchoMotion
+import com.aiassistant.ui.theme.EchoTokens
+import com.aiassistant.ui.theme.LocalEchoThemeStyle
+import com.aiassistant.ui.theme.echoThemeFrameOrnament
+import com.aiassistant.ui.theme.rememberReducedMotion
+
+internal data class UnifiedDropdownPlacement(
+    val offset: IntOffset,
+    val expandUpward: Boolean
+)
+
+/**
+ * 计算一体化展开浮层的位置：
+ * - 优先从锚点顶部原位向下展开（`y = anchorBounds.top`），让原窗口看起来无缝向下伸展；
+ * - 若锚点贴近屏幕底缘、下方空间不足且上方更宽裕，则从锚点底缘无缝向上伸展（`y = anchorBounds.bottom - popupHeight`）；
+ * - 水平优先与锚点左缘对齐，其次右缘对齐，最后安全钳制进窗口内。
+ */
+internal fun computeUnifiedDropdownPlacement(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    layoutDirection: LayoutDirection,
+    popupContentSize: IntSize,
+    verticalMarginPx: Int,
+    minRoomBelowPx: Int
+): UnifiedDropdownPlacement {
+    val menuWidth = popupContentSize.width
+    val menuHeight = popupContentSize.height
+    val maxX = (windowSize.width - menuWidth).coerceAtLeast(0)
+    val maxY = (windowSize.height - menuHeight).coerceAtLeast(0)
+
+    val horizontalCandidates = if (layoutDirection == LayoutDirection.Ltr) {
+        listOf(
+            anchorBounds.left,
+            anchorBounds.right - menuWidth,
+            if (anchorBounds.center.x < windowSize.width / 2) 0 else maxX
+        )
+    } else {
+        listOf(
+            anchorBounds.right - menuWidth,
+            anchorBounds.left,
+            if (anchorBounds.center.x < windowSize.width / 2) maxX else 0
+        )
+    }
+    val x = horizontalCandidates.firstOrNull { it in 0..maxX }
+        ?: horizontalCandidates.last().coerceIn(0, maxX)
+
+    val spaceBelow = (windowSize.height - anchorBounds.bottom - verticalMarginPx).coerceAtLeast(0)
+    val spaceAbove = (anchorBounds.top - verticalMarginPx).coerceAtLeast(0)
+    val expandUpward = spaceBelow < minRoomBelowPx && spaceAbove > spaceBelow
+
+    val rawY = if (expandUpward) {
+        anchorBounds.bottom - menuHeight
+    } else {
+        anchorBounds.top
+    }
+    val y = rawY.coerceIn(0, maxY)
+    return UnifiedDropdownPlacement(offset = IntOffset(x, y), expandUpward = expandUpward)
+}
+
+/**
+ * 贴合搜索框下缘无缝向下伸展的定位策略：
+ * 浮层顶缘与搜索框底缘重合 `borderOverlapPx`，消除双边缝隙，形成单一连续外框。
+ */
+internal fun computeAttachedDropdownOffset(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    popupContentSize: IntSize,
+    borderOverlapPx: Int
+): IntOffset {
+    val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+    val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+    val x = anchorBounds.left.coerceIn(0, maxX)
+    val y = (anchorBounds.bottom - borderOverlapPx).coerceIn(0, maxY)
+    return IntOffset(x, y)
+}
+
+private class EchoUnifiedDropdownPositionProvider(
+    private val density: Density,
+    private val minRoomBelow: Dp = 140.dp,
+    private val onDirectionResolved: (expandUpward: Boolean) -> Unit
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val marginPx = with(density) { 16.dp.roundToPx() }
+        val minBelowPx = with(density) { minRoomBelow.roundToPx() }
+        val placement = computeUnifiedDropdownPlacement(
+            anchorBounds = anchorBounds,
+            windowSize = windowSize,
+            layoutDirection = layoutDirection,
+            popupContentSize = popupContentSize,
+            verticalMarginPx = marginPx,
+            minRoomBelowPx = minBelowPx
+        )
+        onDirectionResolved(placement.expandUpward)
+        return placement.offset
+    }
+}
+
+private class EchoAttachedDropdownPositionProvider(
+    private val borderOverlapPx: Int
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset = computeAttachedDropdownOffset(
+        anchorBounds = anchorBounds,
+        windowSize = windowSize,
+        popupContentSize = popupContentSize,
+        borderOverlapPx = borderOverlapPx
+    )
+}
+
+/**
+ * 一体化向下展开选择器：
+ * 收起态是普通触发窗口；展开态在原窗口同一坐标上以**同一个连续 Surface** 平滑向下伸展
+ * （若靠近屏幕底部则无缝向上伸展），不挤压下方内容，也不在下方另起独立新窗。
+ */
+@Composable
+fun EchoUnifiedDropdownSelector(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = EchoGlassPagePanelShape,
+    collapsedColor: Color? = null,
+    expandedColor: Color? = null,
+    borderColor: Color? = null,
+    expandedBorderColor: Color? = null,
+    headerPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+    maxMenuHeight: Dp = 300.dp,
+    minMenuWidth: Dp = 0.dp,
+    showArrow: Boolean = true,
+    arrowTint: Color? = null,
+    header: @Composable RowScope.(isExpanded: Boolean) -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val glass = echoGlassPalette()
+    val colors = MaterialTheme.colorScheme
+    val themeStyle = LocalEchoThemeStyle.current
+    val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotion()
+
+    val opaqueExpandedBg = expandedColor ?: if (themeStyle.flatSurfaces) {
+        colors.surface
+    } else {
+        colors.surfaceTint.copy(alpha = 0.05f).compositeOver(colors.surface)
+    }
+    val triggerBg = collapsedColor ?: glass.control
+    val normalBorder = borderColor ?: glass.outline
+    val activeBorder = expandedBorderColor ?: glass.outlineSelected
+    val strokeWidth = if (themeStyle.strongOutline) 1.6.dp else 1.dp
+    val effectiveArrowTint = arrowTint ?: MaterialTheme.colorScheme.onSurfaceVariant
+
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    var anchorHeightPx by remember { mutableIntStateOf(0) }
+    var expandUpward by remember { mutableStateOf(false) }
+
+    val transitionState = remember { MutableTransitionState(false) }
+    transitionState.targetState = expanded && enabled
+    val isPopupMounted = transitionState.currentState || transitionState.targetState || !transitionState.isIdle
+
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            EchoMotion.tweenSpec(EchoMotion.Duration.standard, EchoMotion.Easing.emphasizedDecelerate)
+        },
+        label = "unifiedDropdownArrow"
+    )
+
+    Box(
+        modifier = modifier.onSizeChanged { size ->
+            anchorWidthPx = size.width
+            anchorHeightPx = size.height
+        }
+    ) {
+        // 原位锚点：展开期间由同一坐标的一体化 Popup 完整接管视觉，保留占位但不挤压下方内容。
+        Surface(
+            onClick = { if (enabled) onExpandedChange(!expanded) },
+            enabled = enabled,
+            shape = shape,
+            color = triggerBg,
+            contentColor = colors.onSurface,
+            border = BorderStroke(if (themeStyle.strongOutline) 1.5.dp else 0.9.dp, normalBorder),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isPopupMounted) 0f else 1f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(headerPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                header(false)
+                if (showArrow) {
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "收起列表" else "展开列表",
+                        tint = effectiveArrowTint,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(arrowRotation)
+                    )
+                }
+            }
+        }
+
+        if (isPopupMounted) {
+            val positionProvider = remember(density) {
+                EchoUnifiedDropdownPositionProvider(
+                    density = density,
+                    onDirectionResolved = { upward -> expandUpward = upward }
+                )
+            }
+            val anchorWidthDp = with(density) { anchorWidthPx.toDp() }
+            val anchorHeightDp = with(density) { anchorHeightPx.toDp() }
+            val resolvedWidthDp = maxOf(anchorWidthDp, minMenuWidth)
+            val widthModifier = if (resolvedWidthDp > 0.dp) {
+                Modifier.width(resolvedWidthDp)
+            } else {
+                Modifier.widthIn(min = 200.dp, max = 340.dp)
+            }
+
+            Popup(
+                popupPositionProvider = positionProvider,
+                onDismissRequest = { onExpandedChange(false) },
+                properties = PopupProperties(focusable = true)
+            ) {
+                Surface(
+                    modifier = widthModifier
+                        .echoThemeHardShadow(shape = shape)
+                        .echoThemeFrameOrnament(cornerRadius = themeStyle.panelCornerRadius, compact = true),
+                    shape = shape,
+                    color = opaqueExpandedBg,
+                    contentColor = colors.onSurface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(strokeWidth, activeBorder)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val renderBody: @Composable () -> Unit = {
+                            AnimatedVisibility(
+                                visibleState = transitionState,
+                                enter = if (reducedMotion) {
+                                    EnterTransition.None
+                                } else {
+                                    expandVertically(
+                                        expandFrom = if (expandUpward) Alignment.Bottom else Alignment.Top,
+                                        animationSpec = EchoMotion.tweenSpec(
+                                            EchoMotion.Duration.standard,
+                                            EchoMotion.Easing.emphasizedDecelerate
+                                        )
+                                    ) + fadeIn(
+                                        EchoMotion.tweenSpec(EchoMotion.Duration.fast)
+                                    )
+                                },
+                                exit = if (reducedMotion) {
+                                    ExitTransition.None
+                                } else {
+                                    shrinkVertically(
+                                        shrinkTowards = if (expandUpward) Alignment.Bottom else Alignment.Top,
+                                        animationSpec = EchoMotion.tweenSpec(
+                                            EchoMotion.Duration.fast,
+                                            EchoMotion.Easing.accelerate
+                                        )
+                                    ) + fadeOut(
+                                        EchoMotion.tweenSpec(EchoMotion.Duration.fast)
+                                    )
+                                }
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (!expandUpward) {
+                                        HorizontalDivider(color = glass.outline.copy(alpha = 0.32f))
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = maxMenuHeight)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(contentPadding),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        content = content
+                                    )
+                                    if (expandUpward) {
+                                        HorizontalDivider(color = glass.outline.copy(alpha = 0.32f))
+                                    }
+                                }
+                            }
+                        }
+
+                        val renderHeader: @Composable () -> Unit = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = anchorHeightDp.coerceAtLeast(36.dp))
+                                    .clickable { onExpandedChange(false) }
+                                    .padding(headerPadding),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                header(true)
+                                if (showArrow) {
+                                    Icon(
+                                        imageVector = Icons.Default.ExpandMore,
+                                        contentDescription = "收起列表",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .rotate(arrowRotation)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (expandUpward) {
+                            renderBody()
+                            renderHeader()
+                        } else {
+                            renderHeader()
+                            renderBody()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 紧凑徽章/胶囊触发器的一体化向下展开选择器（不强制撑满父级宽度，适用于顶栏/内联胶囊按钮）。
+ */
+@Composable
+fun EchoCompactUnifiedDropdownSelector(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    collapsedShape: Shape = RoundedCornerShape(999.dp),
+    expandedShape: Shape = EchoGlassPagePanelShape,
+    collapsedColor: Color? = null,
+    collapsedContentColor: Color? = null,
+    collapsedBorder: BorderStroke? = null,
+    headerPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+    minMenuWidth: Dp = 200.dp,
+    maxMenuWidth: Dp = 300.dp,
+    maxMenuHeight: Dp = 300.dp,
+    showArrow: Boolean = true,
+    header: @Composable RowScope.(isExpanded: Boolean) -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val glass = echoGlassPalette()
+    val colors = MaterialTheme.colorScheme
+    val themeStyle = LocalEchoThemeStyle.current
+    val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotion()
+
+    val opaqueExpandedBg = if (themeStyle.flatSurfaces) {
+        colors.surface
+    } else {
+        colors.surfaceTint.copy(alpha = 0.05f).compositeOver(colors.surface)
+    }
+    val strokeWidth = if (themeStyle.strongOutline) 1.6.dp else 1.dp
+
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    var anchorHeightPx by remember { mutableIntStateOf(0) }
+    var expandUpward by remember { mutableStateOf(false) }
+
+    val transitionState = remember { MutableTransitionState(false) }
+    transitionState.targetState = expanded && enabled
+    val isPopupMounted = transitionState.currentState || transitionState.targetState || !transitionState.isIdle
+
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            EchoMotion.tweenSpec(EchoMotion.Duration.standard, EchoMotion.Easing.emphasizedDecelerate)
+        },
+        label = "compactUnifiedDropdownArrow"
+    )
+
+    Box(
+        modifier = modifier.onSizeChanged { size ->
+            anchorWidthPx = size.width
+            anchorHeightPx = size.height
+        }
+    ) {
+        Surface(
+            onClick = { if (enabled) onExpandedChange(!expanded) },
+            enabled = enabled,
+            shape = collapsedShape,
+            color = collapsedColor ?: glass.control.copy(alpha = 0.65f),
+            contentColor = collapsedContentColor ?: colors.onSurface,
+            border = collapsedBorder ?: BorderStroke(if (themeStyle.strongOutline) 1.4.dp else 0.8.dp, glass.outline.copy(alpha = 0.65f)),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier.alpha(if (isPopupMounted) 0f else 1f)
+        ) {
+            Row(
+                modifier = Modifier.padding(headerPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                header(false)
+                if (showArrow) {
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) "收起列表" else "展开列表",
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(arrowRotation)
+                    )
+                }
+            }
+        }
+
+        if (isPopupMounted) {
+            val positionProvider = remember(density) {
+                EchoUnifiedDropdownPositionProvider(
+                    density = density,
+                    onDirectionResolved = { upward -> expandUpward = upward }
+                )
+            }
+            val anchorWidthDp = with(density) { anchorWidthPx.toDp() }
+            val anchorHeightDp = with(density) { anchorHeightPx.toDp() }
+            val widthMin = maxOf(anchorWidthDp, minMenuWidth)
+            val widthMax = maxOf(widthMin, maxMenuWidth)
+
+            Popup(
+                popupPositionProvider = positionProvider,
+                onDismissRequest = { onExpandedChange(false) },
+                properties = PopupProperties(focusable = true)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .widthIn(min = widthMin, max = widthMax)
+                        .echoThemeHardShadow(shape = expandedShape)
+                        .echoThemeFrameOrnament(cornerRadius = themeStyle.panelCornerRadius, compact = true),
+                    shape = expandedShape,
+                    color = opaqueExpandedBg,
+                    contentColor = colors.onSurface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(strokeWidth, glass.outlineSelected)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val renderBody: @Composable () -> Unit = {
+                            AnimatedVisibility(
+                                visibleState = transitionState,
+                                enter = if (reducedMotion) {
+                                    EnterTransition.None
+                                } else {
+                                    expandVertically(
+                                        expandFrom = if (expandUpward) Alignment.Bottom else Alignment.Top,
+                                        animationSpec = EchoMotion.tweenSpec(
+                                            EchoMotion.Duration.standard,
+                                            EchoMotion.Easing.emphasizedDecelerate
+                                        )
+                                    ) + fadeIn(EchoMotion.tweenSpec(EchoMotion.Duration.fast))
+                                },
+                                exit = if (reducedMotion) {
+                                    ExitTransition.None
+                                } else {
+                                    shrinkVertically(
+                                        shrinkTowards = if (expandUpward) Alignment.Bottom else Alignment.Top,
+                                        animationSpec = EchoMotion.tweenSpec(
+                                            EchoMotion.Duration.fast,
+                                            EchoMotion.Easing.accelerate
+                                        )
+                                    ) + fadeOut(EchoMotion.tweenSpec(EchoMotion.Duration.fast))
+                                }
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (!expandUpward) {
+                                        HorizontalDivider(color = glass.outline.copy(alpha = 0.32f))
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = maxMenuHeight)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        content = content
+                                    )
+                                    if (expandUpward) {
+                                        HorizontalDivider(color = glass.outline.copy(alpha = 0.32f))
+                                    }
+                                }
+                            }
+                        }
+
+                        val renderHeader: @Composable () -> Unit = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = anchorHeightDp.coerceAtLeast(36.dp))
+                                    .clickable { onExpandedChange(false) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        header(true)
+                                    }
+                                }
+                                if (showArrow) {
+                                    Icon(
+                                        imageVector = Icons.Default.ExpandMore,
+                                        contentDescription = "收起列表",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .rotate(arrowRotation)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (expandUpward) {
+                            renderBody()
+                            renderHeader()
+                        } else {
+                            renderHeader()
+                            renderBody()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 统一的一体化下拉列表选项行：左侧始终带对齐的 [EchoSelectionIndicator] 选中对勾，
+ * 选中项自动高亮底色与细描边。
+ */
+@Composable
+fun EchoUnifiedDropdownOptionRow(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    showSelectionIndicator: Boolean = true,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val glass = echoGlassPalette()
+    val itemShape = RoundedCornerShape(EchoTokens.Radius.sm)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = itemShape,
+        color = if (selected) glass.controlSelected.copy(alpha = 0.65f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, glass.outlineSelected.copy(alpha = 0.72f)) else null,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else 0.5f)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (showSelectionIndicator) {
+                EchoSelectionIndicator(selected = selected)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                content = content
+            )
+            if (trailingContent != null) {
+                trailingContent()
+            }
+        }
+    }
+}
+
+/**
+ * 搜索框一体化向下悬浮展开组件（需求 3）：
+ * - 展开/收起按钮内嵌于搜索框右侧；
+ * - 展开时搜索框底角无缝衔接为连续浮层向下展开，**不推动下方内容**，且浮层 `focusable = false` 保证打字搜索全程不丢输入焦点。
+ */
+@Composable
+fun EchoUnifiedSearchDropdown(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = EchoTokens.Radius.md,
+    maxDropdownHeight: Dp = 320.dp,
+    expandContentDescription: String = "展开列表",
+    collapseContentDescription: String = "收起列表",
+    dropdownContent: @Composable ColumnScope.() -> Unit
+) {
+    val glass = echoGlassPalette()
+    val colors = MaterialTheme.colorScheme
+    val themeStyle = LocalEchoThemeStyle.current
+    val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotion()
+
+    val opaqueDropdownBg = if (themeStyle.flatSurfaces) {
+        colors.surface
+    } else {
+        colors.surfaceTint.copy(alpha = 0.05f).compositeOver(colors.surface)
+    }
+    val strokeWidth = if (themeStyle.strongOutline) 1.5.dp else 1.dp
+    val borderOverlapPx = with(density) { strokeWidth.roundToPx().coerceAtLeast(1) }
+
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val transitionState = remember { MutableTransitionState(false) }
+    transitionState.targetState = expanded
+    val isPopupMounted = transitionState.currentState || transitionState.targetState || !transitionState.isIdle
+
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            EchoMotion.tweenSpec(EchoMotion.Duration.standard, EchoMotion.Easing.emphasizedDecelerate)
+        },
+        label = "unifiedSearchDropdownArrow"
+    )
+
+    BackHandler(enabled = expanded) {
+        onExpandedChange(false)
+    }
+
+    val searchShape = if (isPopupMounted) {
+        RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius, bottomStart = 0.dp, bottomEnd = 0.dp)
+    } else {
+        RoundedCornerShape(cornerRadius)
+    }
+    val dropdownShape = RoundedCornerShape(
+        topStart = 0.dp,
+        topEnd = 0.dp,
+        bottomStart = cornerRadius,
+        bottomEnd = cornerRadius
+    )
+    val activeBorderColor = if (isPopupMounted) glass.outlineSelected else glass.outline
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { anchorWidthPx = it.width }
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = searchShape,
+            color = if (isPopupMounted) opaqueDropdownBg else glass.control.copy(alpha = 0.72f),
+            contentColor = colors.onSurface,
+            border = BorderStroke(strokeWidth, activeBorderColor),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 46.dp)
+                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = if (isPopupMounted) colors.primary else colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { next ->
+                            onQueryChange(next)
+                            if (next.isNotBlank() && !expanded) {
+                                onExpandedChange(true)
+                            }
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
+                        cursorBrush = SolidColor(colors.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (query.isNotBlank()) {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "清除搜索",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { onExpandedChange(!expanded) },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) collapseContentDescription else expandContentDescription,
+                        tint = colors.primary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(arrowRotation)
+                    )
+                }
+            }
+        }
+
+        if (isPopupMounted) {
+            val anchorWidthDp = with(density) { anchorWidthPx.toDp() }
+            val positionProvider = remember(borderOverlapPx) {
+                EchoAttachedDropdownPositionProvider(borderOverlapPx = borderOverlapPx)
+            }
+            Popup(
+                popupPositionProvider = positionProvider,
+                onDismissRequest = { onExpandedChange(false) },
+                properties = PopupProperties(
+                    focusable = false,
+                    dismissOnBackPress = true,
+                    dismissOnClickOutside = false
+                )
+            ) {
+                val widthModifier = if (anchorWidthDp > 0.dp) {
+                    Modifier.width(anchorWidthDp)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+                AnimatedVisibility(
+                    visibleState = transitionState,
+                    enter = if (reducedMotion) {
+                        EnterTransition.None
+                    } else {
+                        expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = EchoMotion.tweenSpec(
+                                EchoMotion.Duration.standard,
+                                EchoMotion.Easing.emphasizedDecelerate
+                            )
+                        ) + fadeIn(EchoMotion.tweenSpec(EchoMotion.Duration.fast))
+                    },
+                    exit = if (reducedMotion) {
+                        ExitTransition.None
+                    } else {
+                        shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = EchoMotion.tweenSpec(
+                                EchoMotion.Duration.fast,
+                                EchoMotion.Easing.accelerate
+                            )
+                        ) + fadeOut(EchoMotion.tweenSpec(EchoMotion.Duration.fast))
+                    }
+                ) {
+                    val strokePx = with(density) { strokeWidth.toPx() }
+                    val radiusPx = with(density) { cornerRadius.toPx() }
+                    Box(
+                        modifier = widthModifier
+                            .clip(dropdownShape)
+                            .background(opaqueDropdownBg)
+                            .drawBehind {
+                                // 绘制左/底/右连续边框（顶缘不封口，与上方搜索框零缝衔接为一体）。
+                                val half = strokePx / 2f
+                                val w = size.width
+                                val h = size.height
+                                val r = radiusPx.coerceAtMost(minOf(w / 2f, h))
+                                val path = Path().apply {
+                                    moveTo(half, 0f)
+                                    lineTo(half, h - r)
+                                    quadraticTo(half, h - half, r, h - half)
+                                    lineTo(w - r, h - half)
+                                    quadraticTo(w - half, h - half, w - half, h - r)
+                                    lineTo(w - half, 0f)
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = activeBorderColor,
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = maxDropdownHeight)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            content = dropdownContent
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

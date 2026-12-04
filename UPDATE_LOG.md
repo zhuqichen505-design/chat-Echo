@@ -1,5 +1,33 @@
 # 维护记录
 
+## 2026-12-05 · 发布 Echo 2.9.15（同页双对话切换、OpenAI Responses 协议、搜索框下拉与清空模型、全应用一体化展开动画与报错窗口限高滚动）
+
+版本由 2.9.14/249 递增至 2.9.15/250（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+改动：
+1. **同页双对话快速切换**：
+   - 新增 `ui/screens/chat/ChatDualSwitcher.kt`（`DualChatSlot`、`ChatDualSlotState`、`ChatDualSlotReducer`、`ChatDualSlotStateSaver`、`DualConversationBar`、`DualConversationPickerDialog`），并在 `ChatGenerationManager.kt` 新增响应式 `generatingIds: StateFlow<Set<Long>>`。
+   - `ChatScreen.kt` 拆分为外层双槽位容器与内层 `ChatScreenContent`，按会话 ID 独立缓存 `LazyListState` 与初始化标记，复用同一 `NavBackStackEntry` 下各自独立的 `ChatViewModel`（保留阅读位置与输入草稿）；顶栏新增 `SwapHoriz` 切换入口（点击切换/选对照，长按更换），顶部展示紧凑双会话切换条并计入 `topFloatingBarHeight` 避让；对照会话在外部被删时自动安全回落单对话。
+2. **删除 API 快速预设并完整支持 OpenAI Responses API (`/responses`)**：
+   - 新增 `data/repository/helpers/OpenAiResponsesHelper.kt`（`buildRequestJson`、`parseNonStreamResponse`、`parseUsage` 与有状态 `OpenAiResponsesStreamParser`）；`ApiEndpointHelper.kt` 新增 `/responses` 端点路径识别与归一。
+   - `AiRepository.kt` 在 `sendOpenAIMessage` 接入 `openai_responses` 流式与非流式路径（并修正流结束帧先处理 `usage`/`finishReason`/兜底增量再退出循环），新增 `executeOpenAiResponsesAuxiliary` 并全量覆盖摘要、记忆提取、时间线分析、标题生成、快速请求、同前缀滚动摘要与通用辅助文本请求等全部辅助链路。
+   - `SettingsApiConfigDialog.kt` 删除「快速预设」区块，保留「接口协议」三选一（`OpenAI (Chat)`、`OpenAI (Responses)`、`Anthropic`）并附单行协议端点说明。
+3. **API 配置页读取模型列表搜索框内嵌展开与清空已配置模型**：
+   - `SettingsApiConfigDialog.kt` 移除标题行展开/收起按键、收起态占位卡片与外层 `LazyColumn` 的内联模型条目，改为 `EchoUnifiedSearchDropdown`：将展开/收起图标置于搜索框右侧、贴合搜索框下缘无缝向下浮层展开（不推动下方「默认模型 / 已配置模型」内容、不丢输入焦点，外层滚动自动收起）。
+   - 已配置模型管理栏新增红色「清空已配置模型」操作及二次确认弹窗，一次性清空 `availableModels`、`enabledModelNames`、`modelCapabilities`、`modelCustomSettings`、`modelName` 与搜索词。
+4. **全应用一体化向下展开选择器与左侧选中标记**：
+   - 新增 `ui/components/EchoUnifiedDropdown.kt`（`computeUnifiedDropdownPlacement`、`computeAttachedDropdownOffset`、`EchoUnifiedDropdownSelector`、`EchoCompactUnifiedDropdownSelector`、`EchoUnifiedDropdownOptionRow`、`EchoUnifiedSearchDropdown`）；`EchoSelectionIndicator.kt` 升级为清晰的左侧 `Icons.Default.Check` 对勾标记；`EchoHaze.kt` 同步对齐垂直展开动效。
+   - 统一升级全仓同类列表选择器为原窗口一体化向下展开动画（贴近底缘自动向上翻转）与左侧选中标记：`ChatModelSelectors.kt`、`ChatInputComponents.kt`、`SettingsAppearanceTab.kt`、`SettingsScreen.kt`、`SettingsUniversalModelPicker.kt`、`SettingsPromptsMemoryTab.kt`、`SmartAppendStoryDialog.kt`、`StoryUnifiedSettingsDialog.kt`、`CharacterEditorScreen.kt`、`ScenarioEditorScreen.kt`、`StudioImportDialogs.kt`、`StatsScreen.kt` 与 `HomeScreen.kt`。
+5. **对话页报错窗口限高与内部滑动**：
+   - `ChatScreen.kt` 新增 `computeChatErrorBannerBodyMaxHeightDp`（视口 `28%` 钳制至 `140–220dp`），为顶部报错横幅固定标题、一键复制与关闭操作并开启正文 `verticalScroll` + 可滑动提示；同步限制上下文状态横幅正文最大高度 `120dp` 可滚动。
+   - `ChatMessageComponents.kt` 限制消息内模型报错/中断卡片正文最大高度为 `CHAT_ERROR_CARD_BODY_MAX_HEIGHT_DP`（`260dp`）并支持内部滑动；限制 `liveKeyErrors` 实时多 Key 报错明细为 `180dp` 内部滚动、移除 3 行截断，并将折叠点击收敛至标题栏以防滑动误触收起。
+6. **文档与回归测试**：
+   - 同步更新 `UI_THEME_DESIGN_SPEC.md` 与 `SettingsScreen.kt`（`CurrentVersionUserUpdates` / `CurrentFeatureHighlights`）；在 `NetworkAndKeyStabilityTest.kt`、`UiPolishRegressionTest.kt` 与 `ApiChatExperienceUpgradesTest.kt` 补充 4 项单元测试并更新关于页断言（103 套件、1,245 → 1,249 项）。
+
+验证：冻结验收 `20261205-025746-599` 脚本 / Gradle 退出 0，586.679 秒；103 套件 / 1,249 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 56 秒（296.518 秒）；排他复制为本机发布目录 `Echo-v2.9.15.apk`（259 → 260 文件、258 → 259 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.15.apk` 46,081,251 字节，SHA-256 `77f0853a3170270bbd5b7ed50dc4d1adaf9139c54f07477109c93eb6db634c57`；`com.aiassistant`、2.9.15/250、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.14 逐字节一致；DEX 8,524,020 字节（+69,760 字节），唯一字符串 35,618 条（较 2.9.14 +247 / -120），45 条新增可读中文与 202 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机交互与真实接口实测待人工复验。
+
 ## 2026-12-04 · 发布 Echo 2.9.14（主题精简与差异化、设置悬浮下拉与 API 管理 8 项体验优化）
 
 版本由 2.9.13/248 递增至 2.9.14/249（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。

@@ -4,10 +4,12 @@ package com.aiassistant.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -237,55 +239,83 @@ fun UniversalModelPickerCard(
                 }
             }
 
-            // 主下拉按键：向下展开
-            OutlinedButton(
-                onClick = { isExpanded = !isExpanded },
+            // 一体化可向下展开模型选择器：收起与展开共用同一个外框窗口，无下方另起新框的割裂感
+            val reducedMotion = com.aiassistant.ui.theme.rememberReducedMotion()
+            val arrowRotation by animateFloatAsState(
+                targetValue = if (isExpanded) 180f else 0f,
+                animationSpec = if (reducedMotion) {
+                    androidx.compose.animation.core.snap()
+                } else {
+                    com.aiassistant.ui.theme.EchoMotion.tweenSpec(
+                        com.aiassistant.ui.theme.EchoMotion.Duration.standard,
+                        com.aiassistant.ui.theme.EchoMotion.Easing.emphasizedDecelerate
+                    )
+                },
+                label = "universalModelPickerArrow"
+            )
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = SettingsInnerShape,
+                color = if (isExpanded) glass.control else glass.control.copy(alpha = 0.72f),
                 border = BorderStroke(
                     1.dp,
                     if (isExpanded) MaterialTheme.colorScheme.primary else glass.outline
                 )
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = displayTitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (isExpanded) "收起模型列表" else "展开模型列表",
-                        tint = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // 向下直接展开列表
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = glass.control,
-                    border = BorderStroke(1.dp, glass.outline.copy(alpha = 0.4f))
-                ) {
-                    Column(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .clickable { isExpanded = !isExpanded }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = displayTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isExpanded) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = if (isExpanded) "收起模型列表" else "展开模型列表",
+                            tint = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(arrowRotation)
+                        )
+                    }
+
+                    // 原窗口内平滑向下伸展
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec(
+                                com.aiassistant.ui.theme.EchoMotion.Duration.standard,
+                                com.aiassistant.ui.theme.EchoMotion.Easing.emphasizedDecelerate
+                            )
+                        ) + fadeIn(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast)),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec(
+                                com.aiassistant.ui.theme.EchoMotion.Duration.fast,
+                                com.aiassistant.ui.theme.EchoMotion.Easing.accelerate
+                            )
+                        ) + fadeOut(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = glass.outline.copy(alpha = 0.32f))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                         if (manualInputMode) {
                             // 手动输入模式
                             Column(
@@ -469,9 +499,6 @@ fun UniversalModelPickerCard(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
-                                            if (isFollowSelected) {
-                                                Icon(Icons.Default.Check, contentDescription = "已选择", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                            }
                                         }
                                     }
                                 }
@@ -534,14 +561,6 @@ fun UniversalModelPickerCard(
                                                         }
                                                     }
                                                 }
-                                                if (isSelected) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = "已选择",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
                                             }
                                         }
                                     }
@@ -577,6 +596,8 @@ fun UniversalModelPickerCard(
                                 ) {
                                     Text("收起", style = MaterialTheme.typography.labelSmall)
                                 }
+                            }
+                        }
                             }
                         }
                     }

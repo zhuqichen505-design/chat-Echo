@@ -746,24 +746,25 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2914() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2915() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("12 套") && it.contains("毛边文库") && it.contains("漆匣") && it.contains("晨刊") })
-        assertTrue(updates.any { it.contains("正文排版方式") && it.contains("正文字体") && it.contains("浮层") })
-        assertTrue(updates.any { it.contains("API 配置顺序") && it.contains("模型列表") })
-        assertTrue(updates.any { it.contains("边缘自动带动页面") || (it.contains("边缘") && it.contains("全部 API")) })
-        assertTrue(updates.any { it.contains("草稿") && it.contains("默认保持停用") })
+        assertTrue(updates.any { it.contains("同页双对话") && it.contains("A/B") })
+        assertTrue(updates.any { it.contains("OpenAI Responses") && it.contains("快速预设") })
+        assertTrue(updates.any { it.contains("搜索框") && it.contains("清空已配置模型") })
+        assertTrue(updates.any { it.contains("向下展开") && it.contains("左侧") })
+        assertTrue(updates.any { it.contains("报错窗口") && it.contains("滑动") })
         assertTrue(updates.any { it.contains("v40") })
 
-        assertTrue(highlights.size >= 11)
+        assertTrue(highlights.size >= 12)
         assertTrue(highlights.any { it.contains("全量可控开关体系") && it.contains("默认关闭") })
+        assertTrue(highlights.any { it.contains("同页双对话快速切换") })
+        assertTrue(highlights.any { it.contains("OpenAI Responses") && it.contains("清空已配置模型") })
         assertTrue(highlights.any { it.contains("原地 Diff 改写") })
         assertTrue(highlights.any { it.contains("EPUB 3") })
         assertTrue(highlights.any { it.contains("前缀缓存") })
         assertTrue(highlights.any { it.contains("12 套独立工艺主题") && it.contains("实时缩微预览") })
-        assertTrue(highlights.any { it.contains("草稿默认停用保存") && it.contains("边缘拖拽跨屏排序") })
     }
 
     @Test

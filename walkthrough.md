@@ -1,5 +1,22 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-05 · 2.9.15 同页双对话切换、OpenAI Responses 协议、搜索框下拉与清空模型、一体化展开动画与报错限高滚动
+
+版本 2.9.15/250；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布围绕用户提出的 6 项需求完成端到端实现，并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：
+- **同页双对话快速切换**：新增 `ChatDualSwitcher.kt` 并在 `ChatGenerationManager.kt` 暴露 `generatingIds` 流、`ChatScreen.kt` 拆分为双槽位宿主与按会话 ID 独立缓存的 `LazyListState`，支持同页绑定 A/B 双对话一键瞬切、独立保留各自滚动位置与输入草稿、显示后台生成圆点及随时更换/关闭对照会话。
+- **删除 API 快速预设并支持 OpenAI Responses API (`/responses`)**：`SettingsApiConfigDialog.kt` 移除「快速预设」并提供 `OpenAI (Chat)` / `OpenAI (Responses)` / `Anthropic` 三协议；新增 `OpenAiResponsesHelper.kt`（请求构建、非流式解析与有状态 SSE 流解析器）、更新 `ApiEndpointHelper.kt` 并在 `AiRepository.kt` 完整覆盖主对话与 7 条辅助调用链路。
+- **搜索框一体化模型下拉与清空已配置模型**：API 编辑页读取模型列表通过 `EchoUnifiedSearchDropdown` 将展开/收起按键收纳至搜索框内并贴合下缘浮层展开（不推动下方内容且保持输入焦点）；已配置模型管理栏新增「清空已配置模型」与二次确认弹窗。
+- **全应用一体化向下展开选择器与左侧选中标记**：新增 `EchoUnifiedDropdown.kt`（原窗口同一坐标连续外框向下展开动画、贴近底缘自动向上翻转）并将 `EchoSelectionIndicator.kt` 升级为左侧对勾标记，统一升级全仓 13 处同类下拉选择器。
+- **对话页报错窗口限高与内部滑动**：顶部报错横幅按视口 `28%` 钳制至 `140–220dp`（固定标题与复制/关闭按钮）、消息内报错/中断卡片正文限制 `260dp`、实时多 Key 报错明细限制 `180dp` 并移除 3 行截断，均支持内部纵向滑动阅读全文。
+
+冻结验收 `20261205-025746-599`：脚本 / Gradle 退出 0，586.679 秒；103 套件 / 1,249 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 56 秒（296.518 秒）。`Echo-v2.9.15.apk` 46,081,251 字节，SHA-256 `77f0853a3170270bbd5b7ed50dc4d1adaf9139c54f07477109c93eb6db634c57`；`com.aiassistant`、2.9.15/250、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.14 逐字节一致；DEX 8,524,020 字节（+69,760 字节），唯一字符串 35,618 条（较 2.9.14 +247 / -120），45 条新增可读中文与 202 条新增 ASCII 字符串经人工逐条核验均为本版功能文案、协议字段、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（259 → 260 文件，258 → 259 APK），全部历史包保留。
+
+设备边界：本次未连接真机；覆盖安装启动、同页双对话切换、真实 OpenAI Responses 接口收发、搜索框一体化模型下拉与清空模型、全应用一体化展开动画手感及超长报错窗口滑动阅读待人工实机复验。
+
 ## 2026-12-04 · 2.9.14 主题精简与差异化、设置悬浮下拉与 API 管理 8 项体验优化
 
 版本 2.9.14/249；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布整合 8 项主题与 API 管理体验优化，并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：

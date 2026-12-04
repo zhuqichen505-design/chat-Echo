@@ -83,7 +83,9 @@ import com.aiassistant.ui.components.echoContentInset
 import com.aiassistant.ui.components.EchoGlassCard
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoSelectionIndicator
+import com.aiassistant.ui.components.EchoCompactUnifiedDropdownSelector
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
 import com.aiassistant.ui.components.SideAnchorItem
 import com.aiassistant.ui.components.SideAnchorNavigator
 import com.aiassistant.ui.components.TransientLazyListScrollbar
@@ -1540,67 +1542,75 @@ fun ConfigSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    Box {
-        TextButton(onClick = { expanded = true }) {
+    EchoCompactUnifiedDropdownSelector(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        collapsedShape = RoundedCornerShape(10.dp),
+        expandedShape = RoundedCornerShape(14.dp),
+        headerPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        minMenuWidth = 220.dp,
+        maxMenuHeight = 280.dp,
+        header = {
             Text(
                 text = selectedConfig?.name ?: "选择模型",
+                style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Icon(Icons.Default.ArrowDropDown, contentDescription = null) // decorative
         }
-
-        EchoGlassDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 280.dp)
-        ) {
-            configs.forEach { config ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(config.name)
-                            Row {
-                                Text(
-                                    text = com.aiassistant.domain.model.ModelDisplayName.format(config.modelName),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    onClick = {
-                        onConfigSelected(config)
-                        expanded = false
-                    },
-                    trailingIcon = {
-                        if (config.isDefault) {
-                            Icon(
-                                Icons.Default.Star,
-                                contentDescription = "默认",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    },
-                    leadingIcon = { EchoSelectionIndicator(config.id == selectedConfig?.id) }
+    ) {
+        configs.forEach { config ->
+            val isSelected = config.id == selectedConfig?.id
+            EchoUnifiedDropdownOptionRow(
+                selected = isSelected,
+                onClick = {
+                    onConfigSelected(config)
+                    expanded = false
+                },
+                trailingContent = if (config.isDefault) {
+                    {
+                        Icon(
+                            Icons.Default.Star,
+                            contentDescription = "默认",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else null
+            ) {
+                Text(
+                    text = config.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = com.aiassistant.domain.model.ModelDisplayName.format(config.modelName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
 
-            if (configs.isNotEmpty()) {
-                HorizontalDivider()
+        if (configs.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        }
+
+        EchoUnifiedDropdownOptionRow(
+            selected = false,
+            showSelectionIndicator = false,
+            onClick = {
+                expanded = false
+                onNavigateToSettings()
             }
-
-            DropdownMenuItem(
-                text = { Text("管理API配置") },
-                onClick = {
-                    expanded = false
-                    onNavigateToSettings()
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.Settings, contentDescription = null) // decorative
-                }
-            )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text("管理API配置", style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

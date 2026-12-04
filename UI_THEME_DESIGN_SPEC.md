@@ -143,7 +143,12 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 - `EchoGlassCard` 与 `Modifier.echoHazePanel` 根据 `LocalEchoThemeStyle.current.flatSurfaces` 自动分流：
   - `flatSurfaces == false`（经典主题）：启用 Haze 实时模糊、半透明叠色、45° 折射高光与渐变微光描边；
   - `flatSurfaces == true`（11 套风格主题）：转为不透明纸质/实体表面，叠加 `echoThemeHardShadow`、`echoPaperTexture()`、自适应描边（`strongOutline` 时 `1.6.dp`）与 `echoThemeFrameOrnament()`。
-- **下拉菜单防斑块与独立浮层规范**：`EchoGlassDropdownMenu` 与 `EchoAnchoredDropdownPopup` 必须保持不透明自绘 `Popup`（`surfaceTint` 5% 合成 `surface`），`tonalElevation = 0.dp`、`shadowElevation = 0.dp`，消除半透明菜单透字与黑边；列表型选择器（如 API 配置页「新对话默认 API」「全部 API」快捷入口、外观设置「正文排版方式」「正文字体」）必须以 `EchoAnchoredDropdownPopup` 独立浮层贴合触发控件下方展开，**禁止**以页内 `AnimatedVisibility` 挤压并下推页面下方内容。
+- **一体化向下展开选择器与浮层防斑块规范 (`EchoUnifiedDropdown.kt` / `EchoSelectionIndicator.kt`)**：
+  - `EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector` 与 `EchoGlassDropdownMenu` / `EchoAnchoredDropdownPopup` 必须保持不透明自绘 `Popup`（`surfaceTint` 5% 合成 `surface`），`tonalElevation = 0.dp`、`shadowElevation = 0.dp`，消除半透明菜单透字与黑边；
+  - 列表型选择器（对话设置模型列表、输入栏选模、API 配置默认 API / 全部 API、外观设置排版与字体、记忆/向量渠道、统计排序、创作/角色工坊模型选择等）统一采用**原窗口一体化向下展开**（在触发器同一坐标与连续外框上以 `expandVertically(Alignment.Top)` 平滑展开，靠近屏幕底部自动翻转向上展开，不另起割裂窗口且不挤压下方内容）；
+  - 选中态选项行统一通过 `EchoUnifiedDropdownOptionRow` + `EchoSelectionIndicator` 在**左侧**渲染对勾标记（`Icons.Default.Check`），禁止在右侧重复堆叠额外勾号；
+  - 搜索框内嵌下拉（如 API 编辑页读取模型列表 `EchoUnifiedSearchDropdown`）将展开/收起按钮收纳至搜索框内，下拉列表贴合搜索框下缘无缝浮层展开，保持输入焦点且不推动下方页面；
+  - **同页双对话切换条与限高报错窗口**：聊天页 `DualConversationBar` 悬浮衔接顶栏下方并纳入 `topFloatingBarHeight` 避让；顶部报错横幅（`computeChatErrorBannerBodyMaxHeightDp` 钳制至 `140–220dp`）、消息内报错卡（正文上限 `260dp`）及实时 Key 异常明细（上限 `180dp`）均须支持内部纵向滑动且固定标题与操作栏，禁止超长错误撑满全屏。
 
 ### 4.2 全局几何与输入框手柄联动
 - 全局形状令牌：`EchoGlassDialogShape`、`EchoGlassPagePanelShape`、`EchoGlassControlShape`、`EchoGlassInputShape`、`EchoGlassSubPanelShape`、`EchoGlassCompactPanelShape`、`EchoGlassIconButtonShape`。
@@ -236,3 +241,4 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 | 2026-11-29 | 全面重排创作模式 UI 与工作台排版：重构 `StoryUnifiedSettingsDialog` 为 6 分区居中 760dp 版心卡片化布局（写作/章节/人物/设定/时间线/工具），新增创作专属横滑状态条 `StoryStudioHudStrip` 与双端通用原地 Diff 精修弹窗 `InPlaceDiffRefineDialog`，升级 `StoryContextPanel` 与 `PlotActionDialog`（移除裸 Emoji 与硬编码 `14.sp`，统一 `EchoGlassCard`/`EchoSectionHeader`/`EchoTokens`/15 套主题自适应语义色）；普通对话默认零视觉侵入。 | API 对话体验全面升级（P0+P1+P2，未发版） |
 | 2026-12-02 | 全量 15 套主题逐个深度优化特点与微工艺（7 维全互异、15 套代码高亮与表格/引用块适配、小薇与晰黑字体接入、实时缩微材质预览卡），并同步升级对话消息底栏（用户/模型底栏交换收藏与编辑入口、统一铅笔图标、新增「铅笔 + 重新生成箭头」复合矢量符号 `EchoEditRegenerateIcon`、全底栏纯符号按键支持长按悬浮提示 `FooterTooltipActionButton`）。 | Echo v2.9.12/247 |
 | 2026-12-04 | 归档下线「放映室」「声呐」「拾页」三套主题至 `design/archived-themes/`（不编入 APK，旧值安全回落 `existing`），活跃主题精简为 12 套（7 维仍 100% 互异）；重设「毛边文库 / 漆匣 / 晨刊」浅深双模式色板、字族体系、圆角、段落缩进与代码高亮实现高辨识度区隔；外观设置「正文排版方式」与「正文字体」改为 `EchoAnchoredDropdownPopup` 悬浮展开列表；API 配置卡片略微收紧上下与行间留白、接入 `ReorderAutoScrollController` 边缘拖拽自动滚动并在标题栏右侧新增可展开的「全部 API」快捷入口。 | Echo v2.9.14/249 |
+| 2026-12-05 | 制定全应用一体化向下展开选择器规范（`EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector` / `EchoUnifiedSearchDropdown`），统一在原窗口连续外框上向下伸展动画并将 `EchoSelectionIndicator` 升级为左侧对勾标记；补充聊天页同页双对话切换条 `DualConversationBar` 顶栏避让规范及对话页顶部报错横幅/消息报错卡/实时 Key 报错明细的限高内部滑动规范。 | Echo v2.9.15/250 |

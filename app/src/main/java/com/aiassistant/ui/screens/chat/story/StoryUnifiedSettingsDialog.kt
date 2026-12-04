@@ -345,17 +345,48 @@ fun StoryUnifiedSettingsDialog(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.End
                                         ) {
-                                            Box {
-                                                TextButton(onClick = { templateMenu = true }) { Text("套用提示词模板") }
-                                                EchoGlassDropdownMenu(expanded = templateMenu, onDismissRequest = { templateMenu = false }) {
-                                                    if (templates.isEmpty()) {
-                                                        DropdownMenuItem(text = { Text("暂无模板") }, onClick = {}, enabled = false)
+                                            EchoCompactUnifiedDropdownSelector(
+                                                expanded = templateMenu,
+                                                onExpandedChange = { templateMenu = it },
+                                                collapsedShape = RoundedCornerShape(10.dp),
+                                                expandedShape = RoundedCornerShape(14.dp),
+                                                headerPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                minMenuWidth = 200.dp,
+                                                maxMenuHeight = 260.dp,
+                                                header = {
+                                                    Text(
+                                                        text = "套用提示词模板",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            ) {
+                                                if (templates.isEmpty()) {
+                                                    EchoUnifiedDropdownOptionRow(
+                                                        selected = false,
+                                                        enabled = false,
+                                                        showSelectionIndicator = false,
+                                                        onClick = {}
+                                                    ) {
+                                                        Text("暂无模板", style = MaterialTheme.typography.bodySmall)
                                                     }
+                                                } else {
                                                     templates.forEach { template ->
-                                                        DropdownMenuItem(text = { Text(template.name) }, onClick = {
-                                                            draft = draft.copy(instructions = template.content)
-                                                            templateMenu = false
-                                                        })
+                                                        val isSelected = draft.instructions.trim() == template.content.trim()
+                                                        EchoUnifiedDropdownOptionRow(
+                                                            selected = isSelected,
+                                                            onClick = {
+                                                                draft = draft.copy(instructions = template.content)
+                                                                templateMenu = false
+                                                            }
+                                                        ) {
+                                                            Text(
+                                                                text = template.name,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

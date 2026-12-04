@@ -52,14 +52,17 @@ import com.aiassistant.R
 import com.aiassistant.data.repository.AiRepository
 import com.aiassistant.data.repository.helpers.ApiConfigValidation
 import com.aiassistant.data.repository.helpers.ApiEndpointHelper
+import com.aiassistant.data.repository.helpers.OpenAiResponsesHelper
 import com.aiassistant.domain.model.ApiConfig
 import com.aiassistant.domain.model.NamedApiKey
 import com.aiassistant.domain.model.ModelCapabilityEngine
 import com.aiassistant.domain.model.ModelCustomSettings
+import com.aiassistant.ui.components.EchoConfirmDialog
 import com.aiassistant.ui.components.EchoGlassSubPanelShape
 import com.aiassistant.ui.components.EchoScaffold
 import com.aiassistant.ui.components.EchoSwitch
 import com.aiassistant.ui.components.EchoSwitchSize
+import com.aiassistant.ui.components.EchoUnifiedSearchDropdown
 import com.aiassistant.ui.components.echoContentInset
 import com.aiassistant.ui.components.echoFilterChipBorder
 import com.aiassistant.ui.components.echoFilterChipColors
@@ -461,6 +464,7 @@ private fun ApiConfigEditorContent(
     var customModelInput by remember { mutableStateOf("") }
     var modelSearchQuery by remember { mutableStateOf("") }
     var isConfiguredModelsExpanded by rememberSaveable { mutableStateOf(true) }
+    var showClearConfiguredModelsConfirm by remember { mutableStateOf(false) }
     val filteredModels = remember(availableModels, modelSearchQuery) {
         if (modelSearchQuery.isBlank()) availableModels
         else availableModels.filter { it.contains(modelSearchQuery.trim(), ignoreCase = true) }
@@ -502,13 +506,6 @@ private fun ApiConfigEditorContent(
             pendingCropAvatarUri = it
         }
     }
-
-    // 预设配置
-    val presets = mapOf(
-        "anthropic" to Triple("https://api.anthropic.com/v1", "claude-sonnet-4-6", "Anthropic"),
-        "deepseek" to Triple("https://api.deepseek.com/v1", "deepseek-flash", "DeepSeek"),
-        "openai" to Triple("https://api.openai.com/v1", "gpt-6-astra", "OpenAI")
-    )
 
     LaunchedEffect(config?.id) {
         if (config != null) {
@@ -686,12 +683,14 @@ private fun ApiConfigEditorContent(
 
     // 全屏页沿用设置页的壁纸、纸纹与悬浮玻璃顶栏，避免“弹窗放大”感。
     val pageBackgroundBitmap = remember(context) { BackgroundImageManager.getHomeBackgroundBitmap(context) }
-    var isDiscoveredModelsExpanded by rememberSaveable(config?.id ?: 0L) { mutableStateOf(true) }
-    val showDiscoveryEmpty = keyModels != null && discoveredModels.isEmpty()
-    val visibleDiscoveredModels = if (isDiscoveredModelsExpanded) discoveredModels else emptyList()
-    val showDiscoveryEmptyVisible = isDiscoveredModelsExpanded && showDiscoveryEmpty
-    val sectionIndices = remember(visibleDiscoveredModels.size, showDiscoveryEmptyVisible) {
-        apiConfigSectionIndices(visibleDiscoveredModels.size, showDiscoveryEmptyVisible)
+    var isDiscoveredModelsExpanded by rememberSaveable(config?.id ?: 0L) { mutableStateOf(false) }
+    LaunchedEffect(pageListState.isScrollInProgress) {
+        if (pageListState.isScrollInProgress && isDiscoveredModelsExpanded) {
+            isDiscoveredModelsExpanded = false
+        }
+    }
+    val sectionIndices = remember {
+        apiConfigSectionIndices(discoveredCount = 0, showDiscoveryEmpty = false)
     }
     var pendingJumpSection by remember { mutableStateOf<ApiConfigSection?>(null) }
     val scrollActiveSection by remember(sectionIndices) {
@@ -801,31 +800,7 @@ private fun ApiConfigEditorContent(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
-                        Text("接口预设与协议", style = MaterialTheme.typography.titleMedium)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                "快速预设",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                presets.forEach { (key, value) ->
-                                    AssistChip(
-                                        onClick = {
-                                            provider = value.third
-                                            baseUrl = value.first
-                                            modelName = value.second
-                                            if (name.isBlank()) name = value.third
-                                            apiType = if (key == "anthropic") "anthropic" else "openai"
-                                        },
-                                        label = { Text(value.third, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                        }
+                        Text("接口协议", style = MaterialTheme.typography.titleMedium)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 "API 类型",
@@ -836,25 +811,46 @@ private fun ApiConfigEditorContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                val openAiSelected = apiType == "openai"
+                                val openAiChatSelected = apiType == OpenAiResponsesHelper.API_TYPE_OPENAI_CHAT
                                 FilterChip(
-                                    selected = openAiSelected,
-                                    onClick = { apiType = "openai" },
+                                    selected = openAiChatSelected,
+                                    onClick = { apiType = OpenAiResponsesHelper.API_TYPE_OPENAI_CHAT },
                                     colors = echoFilterChipColors(),
-                                    border = echoFilterChipBorder(openAiSelected),
+                                    border = echoFilterChipBorder(openAiChatSelected),
                                     elevation = echoFilterChipElevation(),
-                                    label = { Text("OpenAI") }
+                                    label = { Text("OpenAI (Chat)") }
                                 )
-                                val anthropicSelected = apiType == "anthropic"
+                                val openAiResponsesSelected = apiType == OpenAiResponsesHelper.API_TYPE_OPENAI_RESPONSES
+                                FilterChip(
+                                    selected = openAiResponsesSelected,
+                                    onClick = { apiType = OpenAiResponsesHelper.API_TYPE_OPENAI_RESPONSES },
+                                    colors = echoFilterChipColors(),
+                                    border = echoFilterChipBorder(openAiResponsesSelected),
+                                    elevation = echoFilterChipElevation(),
+                                    label = { Text("OpenAI (Responses)") }
+                                )
+                                val anthropicSelected = apiType == OpenAiResponsesHelper.API_TYPE_ANTHROPIC
                                 FilterChip(
                                     selected = anthropicSelected,
-                                    onClick = { apiType = "anthropic" },
+                                    onClick = { apiType = OpenAiResponsesHelper.API_TYPE_ANTHROPIC },
                                     colors = echoFilterChipColors(),
                                     border = echoFilterChipBorder(anthropicSelected),
                                     elevation = echoFilterChipElevation(),
                                     label = { Text("Anthropic") }
                                 )
                             }
+                            Text(
+                                text = when (apiType) {
+                                    OpenAiResponsesHelper.API_TYPE_OPENAI_RESPONSES ->
+                                        "新版 /responses 协议（适用于 OpenAI Responses 接口及兼容中转）"
+                                    OpenAiResponsesHelper.API_TYPE_ANTHROPIC ->
+                                        "Anthropic 原生 /messages 协议（适用于 Claude 官方及兼容中转）"
+                                    else ->
+                                        "经典 /chat/completions 协议（兼容 OpenAI、DeepSeek、OpenRouter 及绝大多数中转）"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -1270,19 +1266,6 @@ private fun ApiConfigEditorContent(
                                     }
                                 }
                             }
-                            if (keyModels != null) {
-                                IconButton(
-                                    onClick = { isDiscoveredModelsExpanded = !isDiscoveredModelsExpanded },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isDiscoveredModelsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = if (isDiscoveredModelsExpanded) "收起读取结果" else "展开读取结果",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
                         }
                         OutlinedButton(
                             onClick = {
@@ -1364,7 +1347,7 @@ private fun ApiConfigEditorContent(
                                 }
                             }
                         }
-                        if (keyModels != null && isDiscoveredModelsExpanded) {
+                        if (keyModels != null) {
                             val missingCount = apiModelDiscoveryEntries(configuredModelNames, keyModels).count { it.isUnavailable }
                             if (missingCount > 0) {
                                 Text(
@@ -1373,72 +1356,58 @@ private fun ApiConfigEditorContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            OutlinedTextField(
-                                value = keyModelSearchQuery,
-                                onValueChange = { keyModelSearchQuery = it },
-                                placeholder = { Text("搜索已添加及本次读取的模型…", style = MaterialTheme.typography.bodySmall) },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                trailingIcon = if (keyModelSearchQuery.isNotBlank()) {
-                                    {
-                                        IconButton(onClick = { keyModelSearchQuery = "" }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "清除模型搜索", modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                } else null,
-                                singleLine = true,
-                                shape = RoundedCornerShape(EchoTokens.Radius.md),
-                                textStyle = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else if (keyModels != null && !isDiscoveredModelsExpanded) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { isDiscoveredModelsExpanded = true },
-                                shape = RoundedCornerShape(EchoTokens.Radius.md),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
-                                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                            EchoUnifiedSearchDropdown(
+                                query = keyModelSearchQuery,
+                                onQueryChange = { keyModelSearchQuery = it },
+                                expanded = isDiscoveredModelsExpanded,
+                                onExpandedChange = { isDiscoveredModelsExpanded = it },
+                                placeholder = "搜索读取的模型（共 ${discoveredModels.size} 项）…",
+                                maxDropdownHeight = 320.dp,
+                                expandContentDescription = "展开读取结果",
+                                collapseContentDescription = "收起读取结果"
                             ) {
+                                if (discoveredModels.isEmpty()) {
+                                    Text(
+                                        text = if (keyModelSearchQuery.isBlank()) "本次未返回可添加的模型。" else "没有匹配的模型，试试其他关键词。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                                    )
+                                } else {
+                                    discoveredModels.forEach { entry ->
+                                        ApiDiscoveredModelRow(
+                                            entry = entry,
+                                            enabled = !isSaving,
+                                            onRemove = { removeConfiguredModel(entry.model) },
+                                            onAdd = {
+                                                availableModels = cleanModelNames(availableModels + entry.model)
+                                                enabledModelNames = enabledModelNames + entry.model
+                                                if (modelName.isBlank()) modelName = entry.model
+                                            }
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "已折叠 (${discoveredModels.size} 个读取条目)，点击展开",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "共 ${discoveredModels.size} 个匹配项",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 4.dp)
                                     )
-                                    Icon(
-                                        Icons.Default.ExpandMore,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    TextButton(
+                                        onClick = { isDiscoveredModelsExpanded = false },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("收起列表", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-                items(visibleDiscoveredModels, key = { "discovered_model:${it.model}" }) { entry ->
-                    ApiDiscoveredModelRow(
-                        entry = entry,
-                        enabled = !isSaving,
-                        onRemove = { removeConfiguredModel(entry.model) },
-                        onAdd = {
-                            availableModels = cleanModelNames(availableModels + entry.model)
-                            enabledModelNames = enabledModelNames + entry.model
-                            if (modelName.isBlank()) modelName = entry.model
-                        }
-                    )
-                }
-                if (showDiscoveryEmptyVisible) {
-                    item(key = "model_discovery_empty") {
-                        Text(
-                            if (keyModelSearchQuery.isBlank()) "本次未返回可添加的模型。" else "没有匹配的模型，试试其他关键词。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
 
@@ -1509,6 +1478,16 @@ private fun ApiConfigEditorContent(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
                                         Text("清空启用", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    TextButton(
+                                        onClick = { showClearConfiguredModelsConfirm = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            "清空已配置模型",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
                                     }
                                     TextButton(
                                         onClick = { modelCustomSettings = emptyMap() },
@@ -1786,6 +1765,24 @@ private fun ApiConfigEditorContent(
                 )
             }
         }
+    }
+
+    if (showClearConfiguredModelsConfirm) {
+        EchoConfirmDialog(
+            title = "清空全部已配置模型",
+            text = "确定要清空全部 ${availableModels.size} 个已配置模型及当前默认模型吗？在点击右上角“保存”前，仍可返回取消修改。",
+            confirmText = "清空模型",
+            isDestructive = true,
+            onDismiss = { showClearConfiguredModelsConfirm = false },
+            onConfirm = {
+                availableModels = emptyList()
+                enabledModelNames = emptySet()
+                modelCapabilities = emptyMap()
+                modelCustomSettings = emptyMap()
+                modelName = ""
+                modelSearchQuery = ""
+            }
+        )
     }
 
     pendingCropAvatarUri?.let { cropUri ->

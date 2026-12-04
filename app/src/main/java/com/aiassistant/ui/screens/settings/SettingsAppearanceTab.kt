@@ -98,6 +98,8 @@ import com.aiassistant.ui.components.echoSwitchColors
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
 import com.aiassistant.ui.components.EchoAnchoredDropdownPopup
+import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
+import com.aiassistant.ui.components.EchoUnifiedDropdownSelector
 import com.aiassistant.ui.components.readableTextColorFor
 import com.aiassistant.ui.components.rememberReadableBackdropColors
 import com.aiassistant.ui.components.echoFilterChipBorder
@@ -1208,147 +1210,94 @@ private fun AppearanceAnchoredDropdownSelector(
     onSelected: (value: String, label: String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var anchorWidthPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
     val current = options.firstOrNull { it.first == selectedValue } ?: options.firstOrNull()
     val baseTitleStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { anchorWidthPx = it.size.width }
-    ) {
-        Surface(
-            onClick = { expanded = !expanded },
-            shape = SettingsInnerShape,
-            color = glass.control,
-            border = BorderStroke(
-                width = if (expanded) 1.3.dp else 0.9.dp,
-                color = if (expanded) glass.outlineSelected else glass.outline
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+    EchoUnifiedDropdownSelector(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = Modifier.fillMaxWidth(),
+        shape = SettingsInnerShape,
+        collapsedColor = glass.control,
+        borderColor = glass.outline,
+        expandedBorderColor = glass.outlineSelected,
+        headerPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        maxMenuHeight = 320.dp,
+        header = {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    val triggerStyle = if (current != null && optionTitleStyle != null) {
-                        optionTitleStyle(current.first, baseTitleStyle)
-                    } else {
-                        baseTitleStyle
-                    }
+                val triggerStyle = if (current != null && optionTitleStyle != null) {
+                    optionTitleStyle(current.first, baseTitleStyle)
+                } else {
+                    baseTitleStyle
+                }
+                Text(
+                    text = current?.second ?: "",
+                    style = triggerStyle,
+                    color = glass.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!current?.third.isNullOrBlank()) {
                     Text(
-                        text = current?.second ?: "",
-                        style = triggerStyle,
-                        color = glass.textPrimary,
+                        text = current!!.third,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!current?.third.isNullOrBlank()) {
-                        Text(
-                            text = current!!.third,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = glass.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                Icon(
-                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "收起选项列表" else "展开选项列表",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
             }
         }
-
-        EchoAnchoredDropdownPopup(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            anchorWidth = with(density) { anchorWidthPx.toDp() },
-            maxHeight = 320.dp
-        ) {
-            Text(
-                text = dropdownTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-            )
-            HorizontalDivider(color = glass.outline.copy(alpha = 0.35f))
-            options.forEach { (value, label, desc) ->
-                val isSelected = value == selectedValue
-                val itemStyle = if (optionTitleStyle != null) {
-                    optionTitleStyle(
-                        value,
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        )
-                    )
-                } else {
+    ) {
+        Text(
+            text = dropdownTitle,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+        options.forEach { (value, label, desc) ->
+            val isSelected = value == selectedValue
+            val itemStyle = if (optionTitleStyle != null) {
+                optionTitleStyle(
+                    value,
                     MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
-                }
-                Surface(
-                    onClick = {
-                        expanded = false
-                        if (!isSelected) {
-                            onSelected(value, label)
-                        }
-                    },
-                    shape = SettingsInnerShape,
-                    color = if (isSelected) glass.controlSelected.copy(alpha = 0.65f)
-                    else glass.control.copy(alpha = 0.55f),
-                    border = BorderStroke(
-                        width = if (isSelected) 1.2.dp else 0.8.dp,
-                        color = if (isSelected) glass.outlineSelected else glass.outline.copy(alpha = 0.45f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = itemStyle,
-                                color = glass.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = desc,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = glass.textSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "已选中",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                )
+            } else {
+                MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+            EchoUnifiedDropdownOptionRow(
+                selected = isSelected,
+                onClick = {
+                    expanded = false
+                    if (!isSelected) {
+                        onSelected(value, label)
                     }
+                }
+            ) {
+                Text(
+                    text = label,
+                    style = itemStyle,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else glass.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (desc.isNotBlank()) {
+                    Text(
+                        text = desc,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = glass.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

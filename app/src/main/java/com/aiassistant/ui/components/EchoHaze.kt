@@ -677,17 +677,25 @@ fun EchoAnchoredDropdownPopup(
                 enter = if (reducedMotion) {
                     EnterTransition.None
                 } else {
-                    fadeIn(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast)) +
-                        scaleIn(
-                            initialScale = 0.94f,
-                            animationSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec(
-                                com.aiassistant.ui.theme.EchoMotion.Duration.standard,
-                                com.aiassistant.ui.theme.EchoMotion.Easing.emphasizedDecelerate
-                            ),
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    androidx.compose.animation.expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec(
+                            com.aiassistant.ui.theme.EchoMotion.Duration.standard,
+                            com.aiassistant.ui.theme.EchoMotion.Easing.emphasizedDecelerate
                         )
+                    ) + fadeIn(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast))
                 },
-                exit = fadeOut(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast))
+                exit = if (reducedMotion) {
+                    androidx.compose.animation.ExitTransition.None
+                } else {
+                    androidx.compose.animation.shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        animationSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec(
+                            com.aiassistant.ui.theme.EchoMotion.Duration.fast,
+                            com.aiassistant.ui.theme.EchoMotion.Easing.accelerate
+                        )
+                    ) + fadeOut(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast))
+                }
             ) {
                 val widthModifier = if (anchorWidth > 0.dp) {
                     Modifier.width(anchorWidth)

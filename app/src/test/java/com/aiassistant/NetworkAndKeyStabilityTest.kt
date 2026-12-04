@@ -1134,4 +1134,148 @@ class NetworkAndKeyStabilityTest {
         assertTrue(finalContent.contains("• Key #2 (...9c12)：网络连接超时"))
         assertTrue(finalContent.contains("用户主动暂停了回复"))
     }
+
+    @Test
+    fun openAiResponsesHelperBuildsRequestAndParsesNonStreamAndStreamResponses() {
+        val responsesType = com.aiassistant.data.repository.helpers.OpenAiResponsesHelper.API_TYPE_OPENAI_RESPONSES
+        assertTrue(com.aiassistant.data.repository.helpers.OpenAiResponsesHelper.isResponsesApiType(responsesType))
+        assertFalse(com.aiassistant.data.repository.helpers.OpenAiResponsesHelper.isResponsesApiType("openai"))
+
+        // 端点归一与 /responses /models 解析
+        assertEquals(
+            "https://api.example.test/v1",
+            com.aiassistant.data.repository.helpers.ApiEndpointHelper.normalizeBaseUrl("https://api.example.test", responsesType)
+        )
+        assertEquals(
+            "https://api.example.test/v1/responses",
+            com.aiassistant.data.repository.helpers.ApiEndpointHelper.resolveOperationUrl("https://api.example.test/v1", "responses", responsesType)
+        )
+        assertEquals(
+            "https://api.example.test/v1/responses",
+            com.aiassistant.data.repository.helpers.ApiEndpointHelper.resolveOperationUrl("https://api.example.test/v1/responses", "responses", responsesType)
+        )
+        assertEquals(
+            "https://api.example.test/v1/models",
+            com.aiassistant.data.repository.helpers.ApiEndpointHelper.resolveOperationUrl("https://api.example.test/v1/responses", "models", responsesType)
+        )
+
+        // 请求体构建：system 提升为 instructions、多模态 input_text/input_image、推理与缓存键
+        val messages = listOf(
+            com.aiassistant.domain.model.ChatMessage(role = "system", content = "系统指令 A"),
+            com.aiassistant.domain.model.ChatMessage(
+                role = "user",
+                content = listOf(
+                    com.aiassistant.domain.model.ContentPart(type = "text", text = "看图说明"),
+                    com.aiassistant.domain.model.ContentPart(
+                        type = "image_url",
+                        image_url = com.aiassistant.domain.model.ImageUrl("data:image/png;base64,AAAA")
+                    )
+                )
+            ),
+            com.aiassistant.domain.model.ChatMessage(role = "assistant", content = "这是前一条回复")
+        )
+        val reqJson = com.aiassistant.data.repository.helpers.OpenAiResponsesHelper.buildRequestJson(
+            model = "gpt-5-synthetic",
+            messages = messages,
+            instructions = "额外说明",
+            maxOutputTokens = 2048,
+            temperature = 0.6f,
+            topP = 0.9f,
+            stream = true,
+            reasoningEffort = "high",
+            includeReasoningSummary = true,
+            promptCacheKey = "echo:cache:1",
+            enableNativeWebSearch = true,
+            extraBodyJson = """{"metadata":{"trace":"t1"}}"""
+        )
+        val reqObj = com.google.gson.JsonParser.parseString(reqJson).asJsonObject
+        assertEquals("gpt-5-synthetic", reqObj.get("model").asString)
+        assertEquals("额外说明\n\n系统指令 A", reqObj.get("instructions").asString)
+        assertEquals(2048, reqObj.get("max_output_tokens").asInt)
+        assertEquals(true, reqObj.get("stream").asBoolean)
+        assertEquals(false, reqObj.get("store").asBoolean)
+        assertEquals("echo:cache:1", reqObj.get("prompt_cache_key").asString)
+        assertEquals("high", reqObj.getAsJsonObject("reasoning").get("effort").asString)
+        assertEquals("auto", reqObj.getAsJsonObject("reasoning").get("summary").asString)
+        assertEquals("web_search_preview", reqObj.getAsJsonArray("tools").get(0).asJsonObject.get("type").asString)
+        assertEquals("t1", reqObj.getAsJsonObject("metadata").get("trace").asString)
+        val inputArr = reqObj.getAsJsonArray("input")
+        assertEquals(2, inputArr.size())
+        val userContent = inputArr.get(0).asJsonObject.getAsJsonArray("content")
+        assertEquals("input_text", userContent.get(0).asJsonObject.get("type").asString)
+        assertEquals("input_image", userContent.get(1).asJsonObject.get("type").asString)
+        assertEquals("output_text", inputArr.get(1).asJsonObject.getAsJsonArray("content").get(0).asJsonObject.get("type").asString)
+
+        // 非流式解析：正文 + 推理摘要 + usage + incomplete
+        val nonStreamJson = """
+            {
+              "object": "response",
+              "status": "completed",
+              "output": [
+                {"type": "reasoning", "summary": [{"type": "summary_text", "text": "先分析结构"}]},
+                {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "最终结论"}]}
+              ],
+              "usage": {
+                "input_tokens": 120,
+                "output_tokens": 45,
+                "total_tokens": 165,
+                "input_tokens_details": {"cached_tokens": 60},
+                "output_tokens_details": {"reasoning_tokens": 15}
+              }
+            }
+        """.trimIndent()
+        val parsed = com.aiassistant.data.repository.helpers.OpenAiResponsesHelper.parseNonStreamResponse(nonStreamJson)
+        assertEquals("最终结论", parsed.content)
+        assertEquals("先分析结构", parsed.thinking)
+        assertEquals("stop", parsed.finishReason)
+        assertEquals(120, parsed.usage?.prompt_tokens)
+        assertEquals(45, parsed.usage?.completion_tokens)
+        assertEquals(60, parsed.usage?.cached_tokens)
+        assertEquals(15, parsed.usage?.completion_tokens_details?.reasoning_tokens)
+
+        val incomplete = com.aiassistant.data.repository.helpers.OpenAiResponsesHelper.parseNonStreamResponse(
+            """{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output_text":"半截正文"}"""
+        )
+        assertEquals("length", incomplete.finishReason)
+        assertEquals("半截正文", incomplete.content)
+
+        // 流式解析：delta 后收到 .done / response.completed 不重复追加，usage 正常回传
+        val streamParser = com.aiassistant.data.repository.helpers.OpenAiResponsesStreamParser()
+        assertNull(streamParser.parseLine("event: response.reasoning_summary_text.delta"))
+        val t1 = streamParser.parseLine("""data: {"type":"response.reasoning_summary_text.delta","delta":"思考中"}""")
+        assertEquals("思考中", t1?.thinkingDelta)
+        assertNull(streamParser.parseLine("""data: {"type":"response.reasoning_summary_text.done","text":"思考中"}"""))
+
+        val c1 = streamParser.parseLine("""data: {"type":"response.output_text.delta","delta":"你好"}""")
+        val c2 = streamParser.parseLine("""data: {"type":"response.output_text.delta","delta":"世界"}""")
+        assertEquals("你好", c1?.contentDelta)
+        assertEquals("世界", c2?.contentDelta)
+        assertNull(streamParser.parseLine("""data: {"type":"response.output_text.done","text":"你好世界"}"""))
+
+        val done = streamParser.parseLine(
+            """data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"你好世界"}]}],"usage":{"input_tokens":10,"output_tokens":6,"total_tokens":16}}}"""
+        )
+        assertNotNull(done)
+        assertTrue(done!!.isDone)
+        assertNull("已流式输出的正文不得在 response.completed 重复追加", done.contentDelta)
+        assertEquals("stop", done.finishReason)
+        assertEquals(10, done.usage?.prompt_tokens)
+        assertEquals(6, done.usage?.completion_tokens)
+
+        // 流式未收到 delta 时，response.completed 兜底输出正文
+        val fallbackParser = com.aiassistant.data.repository.helpers.OpenAiResponsesStreamParser()
+        val fallbackDone = fallbackParser.parseLine(
+            """data: {"type":"response.completed","response":{"status":"completed","output_text":"一次性兜底结果"}}"""
+        )
+        assertEquals("一次性兜底结果", fallbackDone?.contentDelta)
+        assertTrue(fallbackDone?.isDone == true)
+
+        // 流内失败事件
+        val failedParser = com.aiassistant.data.repository.helpers.OpenAiResponsesStreamParser()
+        val failed = failedParser.parseLine(
+            """data: {"type":"response.failed","response":{"error":{"message":"synthetic quota error","code":"rate_limit_exceeded"}}}"""
+        )
+        assertEquals("synthetic quota error", failed?.inlineErrorMessage)
+        assertEquals("rate_limit_exceeded", failed?.inlineErrorCode)
+    }
 }

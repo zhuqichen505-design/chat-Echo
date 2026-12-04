@@ -116,11 +116,13 @@ import com.aiassistant.ui.components.SideAnchorNavigator
 import com.aiassistant.ui.components.TransientLazyListScrollbar
 import com.aiassistant.ui.components.EchoPillSlider
 import androidx.compose.runtime.CompositionLocalProvider
+import com.aiassistant.ui.components.EchoCompactUnifiedDropdownSelector
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoModelMark
 import com.aiassistant.ui.components.EchoModelMarkState
 import com.aiassistant.ui.components.EchoSelectionIndicator
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
 import com.aiassistant.ui.components.EchoGlassControlShape
 import com.aiassistant.ui.components.EchoGlassIconButtonShape
 import com.aiassistant.ui.components.EchoGlassInputShape
@@ -1266,62 +1268,79 @@ internal fun InputModelSelector(
         currentOption != null && (currentOption.apiConfigId == 0L || availableOptions.none { it.apiConfigId == currentOption.apiConfigId })
     }
 
-    Box {
-        InputPillButton(
-            text = if (isCurrentInvalid) "${currentLabel.shortModelLabel()} ⚠️" else currentLabel.shortModelLabel(),
-            selected = true,
-            trailingIcon = if (isCurrentInvalid) Icons.Default.Warning else Icons.Default.ArrowDropDown,
-            containerColor = if (isCurrentInvalid) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f) else null,
-            contentColor = if (isCurrentInvalid) MaterialTheme.colorScheme.error else null,
-            borderColor = if (isCurrentInvalid) MaterialTheme.colorScheme.error.copy(alpha = 0.6f) else null,
-            onClick = { expanded = true }
-        )
-
-        EchoGlassDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 300.dp)
-        ) {
+    val glass = echoGlassPalette()
+    EchoCompactUnifiedDropdownSelector(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        collapsedShape = RoundedCornerShape(999.dp),
+        collapsedColor = if (isCurrentInvalid) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f) else glass.controlSelected,
+        collapsedContentColor = if (isCurrentInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
+        collapsedBorder = BorderStroke(
+            width = if (com.aiassistant.ui.theme.LocalEchoThemeStyle.current.strongOutline) 1.5.dp else 1.dp,
+            color = if (isCurrentInvalid) MaterialTheme.colorScheme.error.copy(alpha = 0.6f) else glass.outlineSelected
+        ),
+        headerPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+        minMenuWidth = 240.dp,
+        maxMenuHeight = 300.dp,
+        header = {
             if (isCurrentInvalid) {
-                DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                "当前模型配置已失效，请在下方切换至可用模型",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    },
-                    onClick = {}
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(14.dp)
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
             }
-
-            if (options.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("暂无可切换模型") },
-                    onClick = { expanded = false }
+            Text(
+                text = if (isCurrentInvalid) "${currentLabel.shortModelLabel()} ⚠️" else currentLabel.shortModelLabel(),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    ) {
+        if (isCurrentInvalid) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp)
                 )
-            } else {
-                options.forEach { option ->
-                    DropdownMenuItem(
-                        text = {
-                            ModelOptionText(option = option)
-                        },
-                        onClick = {
-                            onModelSelected(option)
-                            expanded = false
-                        },
-                        leadingIcon = { EchoSelectionIndicator(option.sameModelOption(currentOption, currentLabel)) }
-                    )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    "当前模型配置已失效，请在下方切换至可用模型",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.error.copy(alpha = 0.25f))
+        }
+
+        if (options.isEmpty()) {
+            EchoUnifiedDropdownOptionRow(
+                selected = false,
+                showSelectionIndicator = false,
+                onClick = { expanded = false }
+            ) {
+                Text("暂无可切换模型", style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            options.forEach { option ->
+                val isSelected = option.sameModelOption(currentOption, currentLabel)
+                EchoUnifiedDropdownOptionRow(
+                    selected = isSelected,
+                    onClick = {
+                        onModelSelected(option)
+                        expanded = false
+                    }
+                ) {
+                    ModelOptionText(option = option)
                 }
             }
         }

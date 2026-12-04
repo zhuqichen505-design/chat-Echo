@@ -26,6 +26,15 @@
 
 ## 本次记录
 
+## 2026-12-05 · 发布 Echo 2.9.15（同页双对话切换、OpenAI Responses 协议、搜索框下拉与清空模型、一体化展开动画与报错限高滚动）
+
+- 基线 `main/cb8bd7d`（源码由 2.9.14/249 递增至 2.9.15/250，更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`；Room 保持 v40 / 25 个实体不变）。
+- 冻结验收 `20261205-025746-599`：脚本 / Gradle 退出 0，586.679 秒；103 套件 / 1,249 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+- Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 56 秒（296.518 秒）；排他复制为本机发布目录 `Echo-v2.9.15.apk`（259 → 260 文件、258 → 259 APK，全部历史包保留）。
+- APK 审计：`Echo-v2.9.15.apk` 46,081,251 字节，SHA-256 `77f0853a3170270bbd5b7ed50dc4d1adaf9139c54f07477109c93eb6db634c57`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过），`resources.arsc` 与 186 张位图与 2.9.14 逐字节一致，DEX 8,524,020 字节（+69,760 字节）、唯一字符串 35,618 条（+247 / -120），45 条新增可读中文与 202 条新增 ASCII 字符串人工逐条核验完毕，隐私扫描新增命中 0。
+- 隐私核查：暂存区全量文件（源码/测试/配置/文档）、文件名、作者身份（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 247 条 DEX 字符串核验真实隐私命中 0。
+- 未连接真机；真机覆盖安装及 6 项新增交互与协议实测待人工复验。
+
 ## 2026-12-04 · 发布 Echo 2.9.14（主题精简与差异化、设置悬浮下拉与 API 管理 8 项体验优化）
 
 - 基线 `main/dc4ba01`（源码由 2.9.13/248 递增至 2.9.14/249，更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`；Room 保持 v40 / 25 个实体不变）；已将归档的 3 套主题（`screening`、`sonar`、`folio`）保存至 `design/archived-themes/`（不在 Gradle APK 编译源集内）。

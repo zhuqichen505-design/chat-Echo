@@ -53,10 +53,10 @@ object ApiEndpointHelper {
         return base.newBuilder().encodedPath("${base.encodedPath.trimEnd('/')}/$operation").build().toString()
     }
 
-    private fun operationPaths(apiType: String): List<String> = if (apiType.equals("anthropic", true)) {
-        listOf("/messages", "/models", "/chat/completions")
-    } else {
-        listOf("/chat/completions", "/models", "/messages")
+    private fun operationPaths(apiType: String): List<String> = when {
+        apiType.equals("anthropic", true) -> listOf("/messages", "/models", "/chat/completions", "/responses")
+        apiType.equals(OpenAiResponsesHelper.API_TYPE_OPENAI_RESPONSES, true) -> listOf("/responses", "/models", "/chat/completions", "/messages")
+        else -> listOf("/chat/completions", "/responses", "/models", "/messages")
     }
 
     private fun parse(rawBaseUrl: String): HttpUrl {

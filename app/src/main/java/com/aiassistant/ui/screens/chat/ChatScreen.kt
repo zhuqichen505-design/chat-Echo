@@ -205,6 +205,15 @@ internal class ChatModelMarkColorOwners {
 }
 
 
+internal const val CHAT_ERROR_BANNER_MIN_HEIGHT_DP = 140f
+internal const val CHAT_ERROR_BANNER_MAX_HEIGHT_DP = 220f
+internal const val CHAT_ERROR_CARD_BODY_MAX_HEIGHT_DP = 260
+internal const val CHAT_LIVE_ERRORS_MAX_HEIGHT_DP = 180
+
+/** 对话页顶部悬浮报错窗口正文区最大高度：按屏幕高度比例自适应，并钳制在合理区间内，杜绝占满全屏。 */
+internal fun computeChatErrorBannerBodyMaxHeightDp(viewportHeightDp: Float): Float =
+    (viewportHeightDp * 0.28f).coerceIn(CHAT_ERROR_BANNER_MIN_HEIGHT_DP, CHAT_ERROR_BANNER_MAX_HEIGHT_DP)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
@@ -214,6 +223,112 @@ fun ChatScreen(
     onNavigateToRoleplayMemory: (Long) -> Unit = {},
     initialStorySection: String? = null,
     /** 从搜索结果进入时携带的命中消息 id：加载完成后滚动到该消息，0/null 表示普通打开。 */
+    focusMessageId: Long? = null
+) {
+    var dualState by rememberSaveable(conversationId, stateSaver = ChatDualSlotStateSaver) {
+        mutableStateOf(ChatDualSlotState(primaryId = conversationId))
+    }
+    val allConversations by AiAssistantApp.instance.repository.getAllConversations().collectAsState(initial = emptyList())
+    val generatingIds by com.aiassistant.data.repository.ChatGenerationManager.generatingIds.collectAsState()
+    LaunchedEffect(allConversations) {
+        if (allConversations.isNotEmpty()) {
+            val existingIds = allConversations.map { it.id }.toSet()
+            dualState = ChatDualSlotReducer.reconcileWithExistingIds(dualState, existingIds)
+        }
+    }
+
+    val listStates = remember(conversationId) {
+        mutableStateMapOf<Long, androidx.compose.foundation.lazy.LazyListState>()
+    }
+    val initializedScrollIds = remember(conversationId) {
+        mutableStateMapOf<Long, Boolean>()
+    }
+    var showDualPickerDialog by remember { mutableStateOf(false) }
+
+    val activeId = dualState.activeConversationId
+    val activeListState = listStates.getOrPut(activeId) { androidx.compose.foundation.lazy.LazyListState() }
+    val primaryTitleFromDb = remember(allConversations, dualState.primaryId) {
+        allConversations.firstOrNull { it.id == dualState.primaryId }?.title.orEmpty()
+    }
+    val secondaryTitleFromDb = remember(allConversations, dualState.secondaryId) {
+        dualState.secondaryId?.let { id -> allConversations.firstOrNull { it.id == id }?.title }.orEmpty()
+    }
+    val pickerHazeState = rememberEchoHazeState()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        key(activeId) {
+            ChatScreenContent(
+                conversationId = activeId,
+                listState = activeListState,
+                initialScrollCompleted = initializedScrollIds[activeId] == true,
+                onInitialScrollCompleted = { initializedScrollIds[activeId] = true },
+                dualSlotState = dualState,
+                primaryTitleFallback = primaryTitleFromDb,
+                secondaryTitleFallback = secondaryTitleFromDb,
+                primaryGenerating = dualState.primaryId in generatingIds,
+                secondaryGenerating = dualState.secondaryId != null && dualState.secondaryId in generatingIds,
+                onOpenDualPicker = { showDualPickerDialog = true },
+                onSelectDualSlot = { slot ->
+                    dualState = ChatDualSlotReducer.selectSlot(dualState, slot)
+                },
+                onToggleDualSlot = {
+                    dualState = ChatDualSlotReducer.toggleActiveSlot(dualState)
+                },
+                onCloseDualMode = {
+                    dualState = ChatDualSlotReducer.clearSecondary(dualState)
+                },
+                onNavigateBack = onNavigateBack,
+                onNavigateToChat = onNavigateToChat,
+                onNavigateToRoleplayMemory = onNavigateToRoleplayMemory,
+                initialStorySection = if (activeId == conversationId) initialStorySection else null,
+                focusMessageId = if (activeId == conversationId) focusMessageId else null
+            )
+        }
+
+        if (showDualPickerDialog) {
+            BackHandler { showDualPickerDialog = false }
+            DualConversationPickerDialog(
+                hazeState = pickerHazeState,
+                conversations = allConversations,
+                primaryConversationId = dualState.primaryId,
+                currentSecondaryId = dualState.secondaryId,
+                generatingIds = generatingIds,
+                onSelectSecondary = { targetId ->
+                    dualState = ChatDualSlotReducer.bindSecondary(
+                        state = dualState,
+                        targetId = targetId,
+                        switchToSecondary = true
+                    )
+                },
+                onClearSecondary = {
+                    dualState = ChatDualSlotReducer.clearSecondary(dualState)
+                },
+                onDismiss = { showDualPickerDialog = false }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatScreenContent(
+    conversationId: Long,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    initialScrollCompleted: Boolean,
+    onInitialScrollCompleted: () -> Unit,
+    dualSlotState: ChatDualSlotState,
+    primaryTitleFallback: String,
+    secondaryTitleFallback: String,
+    primaryGenerating: Boolean,
+    secondaryGenerating: Boolean,
+    onOpenDualPicker: () -> Unit,
+    onSelectDualSlot: (DualChatSlot) -> Unit,
+    onToggleDualSlot: () -> Unit,
+    onCloseDualMode: () -> Unit,
+    onNavigateBack: () -> Unit,
+    onNavigateToChat: (Long) -> Unit = {},
+    onNavigateToRoleplayMemory: (Long) -> Unit = {},
+    initialStorySection: String? = null,
     focusMessageId: Long? = null
 ) {
     val context = LocalContext.current
@@ -284,7 +399,6 @@ fun ChatScreen(
 
     val hazeState = rememberEchoHazeState()
     val readableBackdrops = rememberReadableBackdropColors(chatBackgroundBitmap)
-    val listState = rememberLazyListState()
     // 只有用户手指拖动才算“接管滚动”；程序化 scrollToItem 也会短暂置 isScrollInProgress。
     val isListDragging by listState.interactionSource.collectIsDraggedAsState()
     val scrollControlsVisibilityState = rememberLazyListControlsVisible(listState)
@@ -551,7 +665,7 @@ fun ChatScreen(
         }
     }
 
-    var hasInitialScrolledToBottom by remember(conversationId) { mutableStateOf(false) }
+    var hasInitialScrolledToBottom by remember(conversationId) { mutableStateOf(initialScrollCompleted) }
     // 搜索命中定位必须在“初始滚底”之前声明：先占住 hasInitialScrolledToBottom，
     // 否则打开长对话时两个 effect 会先滚到底再跳回命中位置，出现明显闪跳。
     LaunchedEffect(pendingFocusMessageId, displayMessages) {
@@ -581,6 +695,7 @@ fun ChatScreen(
             return@LaunchedEffect
         }
         hasInitialScrolledToBottom = true
+        onInitialScrollCompleted()
         autoFollowOutput = false
         androidx.compose.runtime.withFrameNanos { }
         try {
@@ -596,6 +711,7 @@ fun ChatScreen(
     LaunchedEffect(conversationId, displayMessages.size) {
         if (!hasInitialScrolledToBottom && displayMessages.isNotEmpty()) {
             hasInitialScrolledToBottom = true
+            onInitialScrollCompleted()
             androidx.compose.runtime.withFrameNanos { }
             // 上一次阅读位置：搜索命中/收藏跳转优先，其次恢复上次停下的位置，最后才贴底。
             val saved = if (pendingFocusMessageId == null) {
@@ -1157,7 +1273,9 @@ fun ChatScreen(
             val bottomBarOverlay = paddingValues.calculateBottomPadding() + EchoTokens.Spacing.lg
             val listBottomPadding = paddingValues.calculateBottomPadding() + 4.dp
             val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            val topFloatingBarHeight = 68.dp + (if (error != null) 60.dp else 0.dp)
+            val errorBannerBodyMaxHeight = computeChatErrorBannerBodyMaxHeightDp(maxHeight.value).dp
+            val dualBarExtraHeight = if (dualSlotState.isPaired && !isBarsHidden) 46.dp else 0.dp
+            val topFloatingBarHeight = 68.dp + dualBarExtraHeight + (if (error != null) 60.dp else 0.dp)
 
             // 1. 底层：全屏贯通的消息列表，向上滚动时平滑穿透悬浮顶栏与错误提示
             BoxWithConstraints(
@@ -1690,6 +1808,37 @@ fun ChatScreen(
                                         showRenameDialog = true
                                     }
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (dualSlotState.isPaired) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        )
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (dualSlotState.isPaired) {
+                                                    onToggleDualSlot()
+                                                } else {
+                                                    onOpenDualPicker()
+                                                }
+                                            },
+                                            onLongClick = onOpenDualPicker,
+                                            onLongClickLabel = "选择或更换对照对话"
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapHoriz,
+                                        contentDescription = if (dualSlotState.isPaired) "一键切换两个对话（长按更换）" else "绑定第二对话快速切换",
+                                        tint = if (dualSlotState.isPaired) MaterialTheme.colorScheme.primary else toolbarContentColor,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
                                 ContextUsageButton(
                                     usage = contextUsage.usage,
                                     canCompress = contextUsage.usage?.canCompress == true,
@@ -1725,6 +1874,31 @@ fun ChatScreen(
                         }
                     }
                 }
+
+                val resolvedPrimaryTitle = if (dualSlotState.activeSlot == DualChatSlot.PRIMARY) {
+                    uiState.conversationTitle.ifBlank { primaryTitleFallback }
+                } else {
+                    primaryTitleFallback
+                }
+                val resolvedSecondaryTitle = if (dualSlotState.activeSlot == DualChatSlot.SECONDARY) {
+                    uiState.conversationTitle.ifBlank { secondaryTitleFallback }
+                } else {
+                    secondaryTitleFallback
+                }
+                DualConversationBar(
+                    visible = dualSlotState.isPaired && !isBarsHidden,
+                    hazeState = hazeState,
+                    toolbarTint = toolbarTint,
+                    toolbarContentColor = toolbarContentColor,
+                    activeSlot = dualSlotState.activeSlot,
+                    primaryTitle = resolvedPrimaryTitle,
+                    secondaryTitle = resolvedSecondaryTitle,
+                    primaryGenerating = primaryGenerating || (dualSlotState.activeSlot == DualChatSlot.PRIMARY && isGenerating),
+                    secondaryGenerating = secondaryGenerating || (dualSlotState.activeSlot == DualChatSlot.SECONDARY && isGenerating),
+                    onSelectSlot = onSelectDualSlot,
+                    onChangeSecondary = onOpenDualPicker,
+                    onCloseDualMode = onCloseDualMode
+                )
 
                 // 应用设定/时间线成功与失败横幅：统一显示在页面上方（紧邻顶栏），不再在底部弹出
                 LaunchedEffect(settingApplyNotice?.id) {
@@ -1827,9 +2001,11 @@ fun ChatScreen(
                     val themeStyle = LocalEchoThemeStyle.current
                     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     val errorSemantic = rememberEchoSemanticColors().error
-                    val errorTint = errorSemantic.container.copy(alpha = if (isDark) 0.88f else 0.92f)
-                    val errorBorder = errorSemantic.border.copy(alpha = if (isDark) 0.35f else 0.65f)
+                    val errorTint = errorSemantic.container.copy(alpha = if (isDark) 0.90f else 0.94f)
+                    val errorBorder = errorSemantic.border.copy(alpha = if (isDark) 0.40f else 0.68f)
                     val errorContentColor = errorSemantic.onContainer
+                    val errorScrollState = rememberScrollState()
+                    val isScrollable = errorScrollState.canScrollForward || errorScrollState.canScrollBackward
 
                     Surface(
                         modifier = Modifier
@@ -1843,32 +2019,74 @@ fun ChatScreen(
                         tonalElevation = 0.dp,
                         shadowElevation = 0.dp
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                Icons.Default.ErrorOutline,
-                                contentDescription = null,
-                                tint = errorSemantic.main,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = errorMsg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = errorContentColor,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = { viewModel.clearError() },
-                                modifier = Modifier.size(36.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "关闭",
-                                    tint = errorContentColor.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(16.dp)
+                                    Icons.Default.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = errorSemantic.main,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "请求异常",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = errorSemantic.main,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isScrollable) {
+                                    Text(
+                                        text = "可上下滑动",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = errorContentColor.copy(alpha = 0.72f)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(errorMsg))
+                                        Toast.makeText(context, "已复制完整报错", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = "复制报错信息",
+                                        tint = errorContentColor.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.clearError() },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "关闭",
+                                        tint = errorContentColor.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = errorBorder.copy(alpha = 0.28f))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = errorBannerBodyMaxHeight)
+                                    .verticalScroll(errorScrollState)
+                            ) {
+                                Text(
+                                    text = errorMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = errorContentColor,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1922,12 +2140,18 @@ fun ChatScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = statusMsg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = bannerContentColor,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(max = 120.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                Text(
+                                    text = statusMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = bannerContentColor
+                                )
+                            }
                             if (contextUsage.pendingAutoTier != null) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Button(

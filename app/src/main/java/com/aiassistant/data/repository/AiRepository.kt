@@ -2549,6 +2549,7 @@ class AiRepository(
             repetition_penalty = if (omitSamplingExtras) null else effectiveRepPenalty?.coerceIn(0.5f, 2.0f)?.takeIf { it != 1.0f }
         )
 
+        val isResponsesProtocol = OpenAiResponsesHelper.isResponsesApiType(config.apiType)
         val auth = RetrofitClient.formatApiKey(config.apiKey)
 
         // Context building can suspend for summaries or search. Do not send a
@@ -2564,13 +2565,33 @@ class AiRepository(
                 "Cache-Control" to "no-cache"
             )
             openAiHeaders.putAll(openAiCacheHints.extraHeaders)
-            val requestJson = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.mergeExtraBodyJson(
-                gson.toJson(request),
-                effectiveExtraBody
-            )
+            val endpointPath = if (isResponsesProtocol) "responses" else "chat/completions"
+            val requestJson = if (isResponsesProtocol) {
+                OpenAiResponsesHelper.buildRequestJson(
+                    model = requestModel,
+                    messages = normalizedChatMessages,
+                    maxOutputTokens = safeMaxTokens,
+                    temperature = if (omitTemperature) null else requestTemperature(config, effectiveOptions),
+                    topP = if (omitSamplingExtras) null else effectiveOptions.topP,
+                    stream = streamingEnabled,
+                    reasoningEffort = if (vendorPolicy.usesReasoningEffort) {
+                        ReasoningControls.wireChatEffort(requestModel, config.apiType, reasoningSelection.enabled, reasoningSelection.value, reasoningEvidence)
+                    } else null,
+                    includeReasoningSummary = reasoningSelection.enabled,
+                    promptCacheKey = openAiCacheHints.promptCacheKey,
+                    enableNativeWebSearch = providerToggles.includeOpenAiSearchOptions,
+                    extraBodyJson = effectiveExtraBody,
+                    gson = gson
+                )
+            } else {
+                com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.mergeExtraBodyJson(
+                    gson.toJson(request),
+                    effectiveExtraBody
+                )
+            }
             val response = RetrofitClient.postJson(
                 baseUrl = config.baseUrl,
-                path = "chat/completions",
+                path = endpointPath,
                 headers = openAiHeaders,
                 json = requestJson,
                 onCallCreated = { call ->
@@ -2605,6 +2626,7 @@ class AiRepository(
                 var lastFinishReason: String? = null
                 var streamReadException: Exception? = null
                 val jsonAccumulator = StringBuilder()
+                val responsesStreamParser = if (isResponsesProtocol) OpenAiResponsesStreamParser() else null
 
                 // 健壮读取 SSE / NDJSON 流：兼容 BOM、缺失[DONE]、缺失finish_reason、空行、注释及纯JSON
                 try {
@@ -2629,6 +2651,11 @@ class AiRepository(
                             lineStr = lineStr.trim()
                             if (lineStr.isEmpty() || lineStr.startsWith(":")) continue
 
+                            if (responsesStreamParser != null && lineStr.startsWith("event:", ignoreCase = true)) {
+                                responsesStreamParser.parseLine(lineStr)
+                                continue
+                            }
+
                             // 兼容多行换行缩进的完整 JSON 返回（支持 data: {...} 与纯 NDJSON）
                             val rawDataPart = if (lineStr.startsWith("data:", ignoreCase = true)) lineStr.substring(5).trim() else lineStr
                             val isPartialJsonStart = (rawDataPart.startsWith("{") && !rawDataPart.endsWith("}"))
@@ -2642,12 +2669,11 @@ class AiRepository(
                                 }
                             }
 
-                            val chunkResult = parseOpenAiStreamLine(lineStr, gson) ?: continue
-
-                            if (chunkResult.isDone) {
-                                hasReceivedDone = true
-                                break
-                            }
+                            val chunkResult = if (responsesStreamParser != null) {
+                                responsesStreamParser.parseLine(lineStr)
+                            } else {
+                                parseOpenAiStreamLine(lineStr, gson)
+                            } ?: continue
 
                             // 检测流式返回的内联错误
                             if (!chunkResult.inlineErrorMessage.isNullOrBlank()) {
@@ -2696,6 +2722,11 @@ class AiRepository(
                                     cacheCreationTokens = it
                                 }
                                 totalTokens = usage.total_tokens ?: (inputTokens + outputTokens)
+                            }
+
+                            if (chunkResult.isDone) {
+                                hasReceivedDone = true
+                                break
                             }
                         }
                     }
@@ -2820,7 +2851,7 @@ class AiRepository(
                 val cacheDiag = PromptCacheHelper.evaluateDiagnostics(
                     previous = prevCacheSnapshot,
                     conversationId = conversationId,
-                    protocol = "openai",
+                    protocol = if (isResponsesProtocol) OpenAiResponsesHelper.API_TYPE_OPENAI_RESPONSES else "openai",
                     modelName = requestModel,
                     systemPrefixHash = cacheSystemHash,
                     historyPrefixHash = cacheHistoryHash,
@@ -4566,6 +4597,47 @@ class AiRepository(
                             error("流式摘要没有返回完整有效正文；原文与上次摘要已保留")
                         }
                         // 优先尝试标准非流式请求
+                        if (OpenAiResponsesHelper.isResponsesApiType(config.apiType)) {
+                            val parsed = executeOpenAiResponsesAuxiliary(
+                                config = config.copy(baseUrl = normalizedUrl, modelName = modelName),
+                                key = cleanKey,
+                                messages = listOf(ChatMessage(role = "user", content = prompt)),
+                                maxOutputTokens = completionTokens,
+                                conversationId = conversationId,
+                                requestKind = "summary",
+                                promptForEstimate = prompt,
+                                client = RetrofitClient.summaryHttpClient
+                            )
+                            if (parsed.httpCode in 200..299) {
+                                summaryResponseCompleted = true
+                                parsed.response.errorMessage?.let {
+                                    throw embeddedApiError(ApiError(it, parsed.response.errorType, parsed.response.errorCode))
+                                }
+                                val text = parsed.response.content.ifBlank { null }
+                                checkedDualSummaryCompletion(
+                                    text,
+                                    parsed.response.refusal.ifBlank { null },
+                                    parsed.response.finishReason,
+                                    expectDual = expectDual
+                                )?.let {
+                                    recordKeySuccess(config, key)
+                                    return it
+                                }
+                                val reason = if (parsed.response.thinking.isNotBlank() && text.isNullOrBlank())
+                                    "模型只返回了思考内容，没有返回摘要正文；请切换到可输出正文的模型或关闭深度思考后重试"
+                                else if (text.isNullOrBlank()) "模型返回空摘要正文，请检查该模型的接口响应后重试"
+                                else "模型返回的摘要正文不完整或只有标题，请重新压缩或更换模型"
+                                throw IllegalStateException(reason)
+                            } else {
+                                val rawErrorBody = parsed.rawErrorBody
+                                val errBody = rawErrorBody.take(300)
+                                if (parsed.httpCode == 413 || isContextLimitError(IllegalStateException(errBody))) {
+                                    throw IllegalStateException("摘要输入超过模型上下文上限（HTTP ${parsed.httpCode}）：$errBody")
+                                }
+                                if (parsed.httpCode !in setOf(405, 415, 501)) throw Exception("HTTP ${parsed.httpCode}: $errBody")
+                                Log.w(tag, "generateRollingSummary (Responses) 非流式 HTTP ${parsed.httpCode}: $errBody，尝试流式通道备用")
+                            }
+                        } else {
                         val request = buildSummaryCompletionRequest(config.copy(baseUrl = normalizedUrl), modelName, prompt, completionTokens, stream = false)
                         val response = awaitMemoryCall(RetrofitClient.getSummaryService(normalizedUrl)
                             .chatCompletion(RetrofitClient.formatApiKey(cleanKey), request), conversationId, config.copy(modelName = modelName), "summary", prompt)
@@ -4603,6 +4675,7 @@ class AiRepository(
                             if (emptyGateway) emptyResponseGatewayError = "HTTP ${response.code()}: $errBody"
                             if (response.code() !in setOf(405, 415, 501) && !emptyGateway) throw Exception("HTTP ${response.code()}: $errBody")
                             Log.w(tag, "generateRollingSummary 非流式 HTTP ${response.code()}: $errBody，尝试流式通道备用")
+                        }
                         }
 
                         // A narrowly identified empty-response gateway can work in streaming
@@ -5503,6 +5576,129 @@ class AiRepository(
             completionStatus = if (success) "completed" else if (response.isSuccessful && interrupted) "interrupted" else "failed"))
     }
 
+    private data class ResponsesAuxiliaryCallResult(
+        val httpCode: Int,
+        val response: OpenAiResponsesHelper.ParsedResponse,
+        val rawErrorBody: String = ""
+    )
+
+    private suspend fun executeOpenAiResponsesAuxiliary(
+        config: ApiConfig,
+        key: String,
+        messages: List<ChatMessage>,
+        maxOutputTokens: Int,
+        conversationId: Long = 0L,
+        requestKind: String = "auxiliary",
+        promptForEstimate: String = "",
+        client: okhttp3.OkHttpClient = RetrofitClient.restHttpClient,
+        promptCacheKey: String? = null
+    ): ResponsesAuxiliaryCallResult {
+        val started = System.nanoTime()
+        val normalizedUrl = normalizeApiBaseUrl(config.baseUrl, config.apiType)
+        val payload = OpenAiResponsesHelper.buildRequestJson(
+            model = config.modelName,
+            messages = messages,
+            maxOutputTokens = maxOutputTokens,
+            temperature = null,
+            topP = null,
+            stream = false,
+            promptCacheKey = promptCacheKey,
+            gson = gson
+        )
+        var activeCall: Call? = null
+        val owner = currentCoroutineContext()[Job]
+        val cancellation = kotlinx.coroutines.CoroutineScope(currentCoroutineContext()).launch(
+            Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED
+        ) {
+            try { kotlinx.coroutines.awaitCancellation() } finally { activeCall?.cancel() }
+        }
+        try {
+            return RetrofitClient.postJson(
+                baseUrl = normalizedUrl,
+                path = "responses",
+                headers = mapOf(
+                    "Authorization" to RetrofitClient.formatApiKey(key),
+                    "Accept" to "application/json"
+                ),
+                json = payload,
+                onCallCreated = { call ->
+                    activeCall = call
+                    if (owner?.isActive == false) call.cancel()
+                },
+                client = client
+            ).use { okResponse ->
+                val elapsed = ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
+                val bodyText = okResponse.body?.string().orEmpty()
+                if (!okResponse.isSuccessful) {
+                    recordUsage(ApiUsageStat(
+                        apiConfigId = config.id,
+                        provider = config.provider,
+                        modelName = config.modelName,
+                        responseTime = elapsed,
+                        success = false,
+                        errorMessage = "HTTP ${okResponse.code}",
+                        requestKind = requestKind,
+                        tokenSource = "unknown",
+                        completionStatus = "failed"
+                    ))
+                    ResponsesAuxiliaryCallResult(
+                        httpCode = okResponse.code,
+                        response = OpenAiResponsesHelper.ParsedResponse(),
+                        rawErrorBody = bodyText
+                    )
+                } else {
+                    val parsed = OpenAiResponsesHelper.parseNonStreamResponse(bodyText)
+                    val usage = parsed.usage
+                    val counts = UsageTokenAccounting.normalize(
+                        usage?.prompt_tokens,
+                        usage?.completion_tokens,
+                        usage?.completion_tokens_details?.reasoning_tokens,
+                        usage?.total_tokens,
+                        usage?.let(::extractCachedTokensFromUsage),
+                        if (parsed.content.isNotBlank() || parsed.thinking.isNotBlank()) estimateTokenCount(promptForEstimate) + 24 else 0,
+                        estimateTokenCount(parsed.content),
+                        estimateTokenCount(parsed.thinking)
+                    )
+                    val interrupted = parsed.finishReason in setOf("length", "max_tokens", "content_filter")
+                    val refused = parsed.refusal.isNotBlank() || parsed.finishReason == "content_filter"
+                    val success = parsed.errorMessage == null && !interrupted && !refused && parsed.content.isNotBlank()
+                    recordUsage(ApiUsageStat(
+                        apiConfigId = config.id,
+                        provider = config.provider,
+                        modelName = config.modelName,
+                        inputTokens = counts.input,
+                        outputTokens = counts.output,
+                        thinkingTokens = counts.reasoning,
+                        totalTokens = counts.total,
+                        cachedTokens = counts.cached,
+                        responseTime = elapsed,
+                        success = success,
+                        errorMessage = when {
+                            success -> null
+                            refused -> if (requestKind == "summary") "模型拒绝生成摘要" else "模型拒绝处理请求"
+                            interrupted -> "模型未完整完成回复"
+                            else -> parsed.errorMessage ?: "空回复或服务端错误"
+                        },
+                        requestKind = requestKind,
+                        tokenSource = counts.source,
+                        completionStatus = if (success) "completed" else if (interrupted) "interrupted" else "failed"
+                    ))
+                    ResponsesAuxiliaryCallResult(
+                        httpCode = okResponse.code,
+                        response = parsed
+                    )
+                }
+            }
+        } catch (error: Exception) {
+            if (activeCall?.isCanceled() == true || isRequestCancellation(error) || !currentCoroutineContext().isActive) {
+                throw CancellationException("辅助请求已取消", error)
+            }
+            throw error
+        } finally {
+            cancellation.cancel()
+        }
+    }
+
     private suspend fun generateOpenAIMemoryExtraction(config: ApiConfig, prompt: String, conversationId: Long): String? {
         val allKeys = scheduledApiKeys(config, allowAnonymous = true)
         var lastException: Exception? = null
@@ -5511,29 +5707,52 @@ class AiRepository(
             for (attempt in 0..com.aiassistant.domain.model.RetryPolicy.MAX_RETRIES) {
                 try {
                     currentCoroutineContext().ensureActive()
-                    val completionLimit = ReasoningControls.policy(config.modelName,
-                        ReasoningCapabilityCatalog.get(config.baseUrl, config.apiType, config.modelName)).usesMaxCompletionTokens
-                    val request = ChatCompletionRequest(
-                        model = config.modelName,
-                        messages = listOf(ChatMessage(role = "user", content = prompt)),
-                        temperature = null,
-                        max_tokens = if (completionLimit) null else 4096,
-                        max_completion_tokens = if (completionLimit) 4096 else null,
-                        stream = false
-                    )
-                    val response = awaitMemoryCall(RetrofitClient.getService(normalizeApiBaseUrl(config.baseUrl, config.apiType))
-                        .chatCompletion(RetrofitClient.formatApiKey(key), request), conversationId, config, "memory", prompt)
-                    if (!response.isSuccessful) {
-                        val err = response.errorBody()?.string()?.take(200).orEmpty()
-                        throw Exception("HTTP ${response.code()}: $err")
+                    val text = if (OpenAiResponsesHelper.isResponsesApiType(config.apiType)) {
+                        val res = executeOpenAiResponsesAuxiliary(
+                            config = config,
+                            key = key,
+                            messages = listOf(ChatMessage(role = "user", content = prompt)),
+                            maxOutputTokens = 4096,
+                            conversationId = conversationId,
+                            requestKind = "memory",
+                            promptForEstimate = prompt,
+                            client = RetrofitClient.restHttpClient
+                        )
+                        if (res.httpCode !in 200..299) {
+                            throw Exception("HTTP ${res.httpCode}: ${res.rawErrorBody.take(200)}")
+                        }
+                        res.response.errorMessage?.let {
+                            throw embeddedApiError(ApiError(it, res.response.errorType, res.response.errorCode))
+                        }
+                        if (res.response.finishReason in setOf("length", "content_filter", "tool_calls", "function_call")) {
+                            throw Exception("记忆提取未完整完成，请调整输出上限后重试")
+                        }
+                        res.response.content.ifBlank { null }
+                    } else {
+                        val completionLimit = ReasoningControls.policy(config.modelName,
+                            ReasoningCapabilityCatalog.get(config.baseUrl, config.apiType, config.modelName)).usesMaxCompletionTokens
+                        val request = ChatCompletionRequest(
+                            model = config.modelName,
+                            messages = listOf(ChatMessage(role = "user", content = prompt)),
+                            temperature = null,
+                            max_tokens = if (completionLimit) null else 4096,
+                            max_completion_tokens = if (completionLimit) 4096 else null,
+                            stream = false
+                        )
+                        val response = awaitMemoryCall(RetrofitClient.getService(normalizeApiBaseUrl(config.baseUrl, config.apiType))
+                            .chatCompletion(RetrofitClient.formatApiKey(key), request), conversationId, config, "memory", prompt)
+                        if (!response.isSuccessful) {
+                            val err = response.errorBody()?.string()?.take(200).orEmpty()
+                            throw Exception("HTTP ${response.code()}: $err")
+                        }
+                        val body = response.body()
+                        body?.error?.let { throw embeddedApiError(it) }
+                        val choice = body?.choices?.firstOrNull()
+                        if (choice?.finish_reason in setOf("length", "content_filter", "tool_calls", "function_call")) {
+                            throw Exception("记忆提取未完整完成，请调整输出上限后重试")
+                        }
+                        choice?.message?.content?.ifBlank { null }
                     }
-                    val body = response.body()
-                    body?.error?.let { throw embeddedApiError(it) }
-                    val choice = body?.choices?.firstOrNull()
-                    if (choice?.finish_reason in setOf("length", "content_filter", "tool_calls", "function_call")) {
-                        throw Exception("记忆提取未完整完成，请调整输出上限后重试")
-                    }
-                    val text = choice?.message?.content?.ifBlank { null }
                     if (!text.isNullOrBlank()) {
                         recordKeySuccess(config, key)
                         return text
@@ -6703,24 +6922,50 @@ class AiRepository(
             val retryPolicy = personalizationManager.getRetryPolicy()
             for (attempt in 1..(com.aiassistant.domain.model.RetryPolicy.MAX_RETRIES + 1)) {
                 try {
-                    val response = awaitMemoryCall(RetrofitClient.getAnalysisService(normalizedUrl)
-                        .chatCompletion(RetrofitClient.formatApiKey(key), request), conversationId, config, requestKind, prompt)
-                    if (!response.isSuccessful) {
-                        val errBody = response.errorBody()?.string()?.take(300).orEmpty()
-                        throw Exception("HTTP ${response.code()}: $errBody")
+                    val content = if (OpenAiResponsesHelper.isResponsesApiType(config.apiType)) {
+                        val res = executeOpenAiResponsesAuxiliary(
+                            config = config.copy(baseUrl = normalizedUrl),
+                            key = key,
+                            messages = listOf(ChatMessage(role = "user", content = prompt)),
+                            maxOutputTokens = maxTokens,
+                            conversationId = conversationId,
+                            requestKind = requestKind,
+                            promptForEstimate = prompt,
+                            client = RetrofitClient.longAnalysisHttpClient
+                        )
+                        if (res.httpCode !in 200..299) {
+                            throw Exception("HTTP ${res.httpCode}: ${res.rawErrorBody.take(300)}")
+                        }
+                        res.response.errorMessage?.let {
+                            throw embeddedApiError(ApiError(it, res.response.errorType, res.response.errorCode))
+                        }
+                        if (requestKind == "story_analysis") check(res.response.finishReason == "stop") {
+                            "创作分析未完整结束，请调整输出上限后重试"
+                        }
+                        check(res.response.finishReason !in setOf("length", "content_filter", "tool_calls", "function_call")) {
+                            "时间线提取未完整结束，请调整输出上限后重试"
+                        }
+                        res.response.content.ifBlank { null }
+                    } else {
+                        val response = awaitMemoryCall(RetrofitClient.getAnalysisService(normalizedUrl)
+                            .chatCompletion(RetrofitClient.formatApiKey(key), request), conversationId, config, requestKind, prompt)
+                        if (!response.isSuccessful) {
+                            val errBody = response.errorBody()?.string()?.take(300).orEmpty()
+                            throw Exception("HTTP ${response.code()}: $errBody")
+                        }
+                        val body = response.body()
+                        if (body?.error != null) {
+                            throw embeddedApiError(body.error)
+                        }
+                        val choice = body?.choices?.firstOrNull()
+                        if (requestKind == "story_analysis") check(choice?.finish_reason == "stop") {
+                            "创作分析未完整结束，请调整输出上限后重试"
+                        }
+                        check(choice?.finish_reason !in setOf("length", "content_filter", "tool_calls", "function_call")) {
+                            "时间线提取未完整结束，请调整输出上限后重试"
+                        }
+                        choice?.message?.content?.ifBlank { null }
                     }
-                    val body = response.body()
-                    if (body?.error != null) {
-                        throw embeddedApiError(body.error)
-                    }
-                    val choice = body?.choices?.firstOrNull()
-                    if (requestKind == "story_analysis") check(choice?.finish_reason == "stop") {
-                        "创作分析未完整结束，请调整输出上限后重试"
-                    }
-                    check(choice?.finish_reason !in setOf("length", "content_filter", "tool_calls", "function_call")) {
-                        "时间线提取未完整结束，请调整输出上限后重试"
-                    }
-                    val content = choice?.message?.content?.ifBlank { null }
                     if (!content.isNullOrBlank()) {
                         recordKeySuccess(config, key)
                         return content
@@ -7933,6 +8178,25 @@ class AiRepository(
     }
 
     private suspend fun generateOpenAITitle(config: ApiConfig, prompt: String): String? = withScheduledTitleKey(config) { keyConfig ->
+        if (OpenAiResponsesHelper.isResponsesApiType(config.apiType)) {
+            val res = executeOpenAiResponsesAuxiliary(
+                config = config,
+                key = keyConfig.apiKey,
+                messages = listOf(ChatMessage(role = "user", content = prompt)),
+                maxOutputTokens = 2048,
+                conversationId = 0L,
+                requestKind = "title",
+                promptForEstimate = prompt,
+                client = RetrofitClient.restHttpClient
+            )
+            if (res.httpCode !in 200..299) {
+                throw ApiException(res.httpCode, "HTTP ${res.httpCode}", res.rawErrorBody.take(300))
+            }
+            res.response.errorMessage?.let {
+                throw embeddedApiError(ApiError(it, res.response.errorType, res.response.errorCode))
+            }
+            return@withScheduledTitleKey res.response.content.ifBlank { null }
+        }
         val request = ChatCompletionRequest(
             model = config.modelName,
             messages = listOf(ChatMessage(role = "user", content = prompt)),
@@ -7985,14 +8249,29 @@ class AiRepository(
         var firstMs = 0L
         var activeCall: Call? = null
         try {
+            val isResponses = OpenAiResponsesHelper.isResponsesApiType(config.apiType)
             val completionLimit = ReasoningControls.policy(config.modelName,
                 ReasoningCapabilityCatalog.get(config.baseUrl, config.apiType, config.modelName)).usesMaxCompletionTokens
-            val request = if (kind == "summary") buildSummaryCompletionRequest(config, config.modelName, prompt, maxTokens, stream = true)
-            else ChatCompletionRequest(model = config.modelName,
-                messages = listOf(ChatMessage(role = "user", content = prompt)), temperature = null,
-                max_tokens = if (completionLimit) null else maxTokens,
-                max_completion_tokens = if (completionLimit) maxTokens else null,
-                stream = true, stream_options = StreamOptions(include_usage = true))
+            val endpointPath = if (isResponses) "responses" else "chat/completions"
+            val requestJson = if (isResponses) {
+                OpenAiResponsesHelper.buildRequestJson(
+                    model = config.modelName,
+                    messages = listOf(ChatMessage(role = "user", content = prompt)),
+                    maxOutputTokens = maxTokens,
+                    temperature = null,
+                    topP = null,
+                    stream = true,
+                    gson = gson
+                )
+            } else {
+                val request = if (kind == "summary") buildSummaryCompletionRequest(config, config.modelName, prompt, maxTokens, stream = true)
+                else ChatCompletionRequest(model = config.modelName,
+                    messages = listOf(ChatMessage(role = "user", content = prompt)), temperature = null,
+                    max_tokens = if (completionLimit) null else maxTokens,
+                    max_completion_tokens = if (completionLimit) maxTokens else null,
+                    stream = true, stream_options = StreamOptions(include_usage = true))
+                gson.toJson(request)
+            }
             val owner = currentCoroutineContext()[Job]
             val cancellation = kotlinx.coroutines.CoroutineScope(currentCoroutineContext()).launch(
                 Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED
@@ -8000,9 +8279,10 @@ class AiRepository(
                 try { kotlinx.coroutines.awaitCancellation() } finally { activeCall?.cancel() }
             }
             try {
-                RetrofitClient.postJson(config.baseUrl, "chat/completions",
+                val responsesParser = if (isResponses) OpenAiResponsesStreamParser() else null
+                RetrofitClient.postJson(config.baseUrl, endpointPath,
                     headers = mapOf("Authorization" to RetrofitClient.formatApiKey(key), "Accept" to "text/event-stream"),
-                    json = gson.toJson(request), onCallCreated = { activeCall = it; if (owner?.isActive == false) it.cancel() },
+                    json = requestJson, onCallCreated = { activeCall = it; if (owner?.isActive == false) it.cancel() },
                     client = if (useShortTimeout) RetrofitClient.summaryHttpClient else RetrofitClient.streamHttpClient).use { response ->
                     if (!response.isSuccessful) {
                         val detail = response.body?.string()?.take(300).orEmpty()
@@ -8016,7 +8296,11 @@ class AiRepository(
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val line = reader.readLine() ?: break
-                            val chunk = parseOpenAiStreamLine(line.trim(), gson) ?: continue
+                            val chunk = if (responsesParser != null) {
+                                responsesParser.parseLine(line.trim())
+                            } else {
+                                parseOpenAiStreamLine(line.trim(), gson)
+                            } ?: continue
                             if (kind == "summary" && (!chunk.refusalDelta.isNullOrBlank() ||
                                     chunk.finishReason?.lowercase() in setOf("refusal", "content_filter", "safety", "blocked"))) {
                                 throw SummaryResponseRejected()
@@ -8124,6 +8408,46 @@ class AiRepository(
                         if (!text.isNullOrBlank()) {
                             recordKeySuccess(config, key)
                             return@withContext Result.success(text.trim())
+                        }
+                    } else if (OpenAiResponsesHelper.isResponsesApiType(config.apiType)) {
+                        val res = executeOpenAiResponsesAuxiliary(
+                            config = config.copy(baseUrl = normalizedUrl),
+                            key = cleanKey,
+                            messages = listOf(ChatMessage(role = "user", content = prompt)),
+                            maxOutputTokens = maxTokens,
+                            conversationId = 0L,
+                            requestKind = kind,
+                            promptForEstimate = prompt,
+                            client = RetrofitClient.longAnalysisHttpClient
+                        )
+                        if (res.httpCode in 200..299) {
+                            res.response.errorMessage?.let {
+                                throw embeddedApiError(ApiError(it, res.response.errorType, res.response.errorCode))
+                            }
+                            check(res.response.finishReason !in setOf("length", "content_filter", "tool_calls", "function_call")) {
+                                "辅助请求未完整结束，请调整输出上限后重试"
+                            }
+                            val text = res.response.content.ifBlank { null }
+                            if (!text.isNullOrBlank()) {
+                                recordKeySuccess(config, key)
+                                return@withContext Result.success(text.trim())
+                            }
+                        } else {
+                            val errBody = res.rawErrorBody.take(300)
+                            if (res.httpCode !in setOf(400, 405, 415, 501)) throw Exception("HTTP ${res.httpCode}: $errBody")
+                            Log.w(tag, "executeQuickCompletion (Responses) 非流式 HTTP ${res.httpCode}: $errBody，尝试流式通道备用")
+                        }
+
+                        val streamResult = executeStreamingCompletion(
+                            config = config.copy(baseUrl = normalizedUrl),
+                            key = cleanKey,
+                            prompt = prompt,
+                            maxTokens = maxTokens,
+                            kind = kind
+                        )
+                        if (!streamResult.isNullOrBlank()) {
+                            recordKeySuccess(config, key)
+                            return@withContext Result.success(streamResult.trim())
                         }
                     } else {
                         // 优先尝试标准非流式请求
@@ -9068,6 +9392,38 @@ class AiRepository(
                 if (!resp.isSuccessful) return@runCatching null
                 val text = resp.body()?.content?.filter { it.type == "text" }?.joinToString("\n") { it.text.orEmpty() }
                 checkedDualSummaryCompletion(text, finishReason = resp.body()?.stop_reason, expectDual = includeSegmentOutput)
+            } else if (OpenAiResponsesHelper.isResponsesApiType(config.apiType)) {
+                val msgs = mutableListOf<ChatMessage>()
+                prefixSystem?.takeIf { it.isNotBlank() }?.let { msgs += ChatMessage("system", it) }
+                prefixHistory.forEach { (r, c) -> msgs += ChatMessage(r, c) }
+                msgs += ChatMessage("user", tailInstruction)
+                val normalizedMsgs = normalizeChatMessagesRoleAlternation(msgs)
+                val openAiHints = PromptCacheHelper.resolveOpenAiCacheHints(
+                    baseUrl = config.baseUrl,
+                    provider = config.provider,
+                    modelName = modelName,
+                    conversationId = conversationId,
+                    enabled = true,
+                    ttl = personalizationManager.getPromptCacheTtl()
+                )
+                val res = executeOpenAiResponsesAuxiliary(
+                    config = config.copy(baseUrl = normalizedUrl, modelName = modelName),
+                    key = key,
+                    messages = normalizedMsgs,
+                    maxOutputTokens = completionTokens,
+                    conversationId = conversationId,
+                    requestKind = "summary",
+                    promptForEstimate = tailInstruction,
+                    client = RetrofitClient.summaryHttpClient,
+                    promptCacheKey = openAiHints.promptCacheKey
+                )
+                if (res.httpCode !in 200..299) return@runCatching null
+                checkedDualSummaryCompletion(
+                    res.response.content.ifBlank { null },
+                    res.response.refusal.ifBlank { null },
+                    res.response.finishReason,
+                    expectDual = includeSegmentOutput
+                )
             } else {
                 val msgs = mutableListOf<ChatMessage>()
                 prefixSystem?.takeIf { it.isNotBlank() }?.let { msgs += ChatMessage("system", it) }
@@ -9269,6 +9625,29 @@ class AiRepository(
                                 throw AuxiliaryOutputTruncatedException("精修结果达到长度上限被截断，请改选“指定段落”分批精修")
                             }
                             resp.body()?.content?.filter { it.type == "text" }?.joinToString("\n") { it.text.orEmpty() }?.trim().orEmpty()
+                        } else if (OpenAiResponsesHelper.isResponsesApiType(cfg.apiType)) {
+                            val msgs = buildList {
+                                systemPrompt?.takeIf { it.isNotBlank() }?.let { add(ChatMessage("system", it)) }
+                                add(ChatMessage("user", userPrompt))
+                            }
+                            val res = executeOpenAiResponsesAuxiliary(
+                                config = cfg.copy(baseUrl = normalizedUrl, modelName = model),
+                                key = key,
+                                messages = msgs,
+                                maxOutputTokens = boundedMaxTokens,
+                                conversationId = conversationId,
+                                requestKind = requestKind,
+                                promptForEstimate = userPrompt,
+                                client = if (useLongTimeout) RetrofitClient.longAnalysisHttpClient else RetrofitClient.summaryHttpClient
+                            )
+                            if (res.httpCode !in 200..299) error("HTTP ${res.httpCode}: ${res.rawErrorBody.take(240)}")
+                            res.response.errorMessage?.let {
+                                throw embeddedApiError(ApiError(it, res.response.errorType, res.response.errorCode))
+                            }
+                            if (res.response.finishReason == "length") {
+                                throw AuxiliaryOutputTruncatedException("精修结果达到长度上限被截断，请改选“指定段落”分批精修")
+                            }
+                            res.response.content.trim()
                         } else {
                             val msgs = buildList {
                                 systemPrompt?.takeIf { it.isNotBlank() }?.let { add(ChatMessage("system", it)) }

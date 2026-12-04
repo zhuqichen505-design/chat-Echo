@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,11 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aiassistant.domain.model.RoleplayScenario
 import com.aiassistant.ui.components.EchoConfirmDialog
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
+import com.aiassistant.ui.components.EchoUnifiedDropdownSelector
 import com.aiassistant.utils.RoleplaySmartParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -438,52 +443,42 @@ private fun SmartReadScenarioDialog(
 
                 // API 模型选择
                 if (apiConfigs.isNotEmpty()) {
-                    var selectorWidth by remember { mutableStateOf(0.dp) }
-                    val density = LocalDensity.current
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedCard(
-                            onClick = { if (!isAnalyzing) configMenuExpanded = true },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onSizeChanged { selectorWidth = with(density) { it.width.toDp() } }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.SmartToy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = selectedConfig?.let { "${it.name} (${com.aiassistant.domain.model.ModelDisplayName.format(selectedModelName.ifBlank { it.modelName })})" } ?: "选择分析模型",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                            }
+                    EchoUnifiedDropdownSelector(
+                        expanded = configMenuExpanded,
+                        onExpandedChange = { configMenuExpanded = it },
+                        enabled = !isAnalyzing,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        headerPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        maxMenuHeight = 280.dp,
+                        header = {
+                            Icon(Icons.Default.SmartToy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = selectedConfig?.let { "${it.name} (${com.aiassistant.domain.model.ModelDisplayName.format(selectedModelName.ifBlank { it.modelName })})" } ?: "选择分析模型",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        EchoGlassDropdownMenu(
-                            expanded = configMenuExpanded,
-                            onDismissRequest = { configMenuExpanded = false },
-                            modifier = if (selectorWidth > 0.dp) Modifier.width(selectorWidth) else Modifier
-                        ) {
-                            apiConfigs.forEach { cfg ->
-                                val modelsForCfg = visibleOptions.value.filter { it.apiConfigId == cfg.id }.map { it.modelName }.ifEmpty { listOf(cfg.modelName) }
-                                modelsForCfg.distinct().forEach { mName ->
-                                    DropdownMenuItem(
-                                        text = { Text("${cfg.name} · $mName") },
-                                        onClick = {
-                                            selectedConfig = cfg
-                                            selectedModelName = mName
-                                            configMenuExpanded = false
-                                        },
-                                        leadingIcon = {
-                                            if (selectedConfig?.id == cfg.id && selectedModelName == mName) {
-                                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                            }
-                                        }
+                    ) {
+                        apiConfigs.forEach { cfg ->
+                            val modelsForCfg = visibleOptions.value.filter { it.apiConfigId == cfg.id }.map { it.modelName }.ifEmpty { listOf(cfg.modelName) }
+                            modelsForCfg.distinct().forEach { mName ->
+                                val isSelected = selectedConfig?.id == cfg.id && selectedModelName == mName
+                                EchoUnifiedDropdownOptionRow(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedConfig = cfg
+                                        selectedModelName = mName
+                                        configMenuExpanded = false
+                                    }
+                                ) {
+                                    Text(
+                                        text = "${cfg.name} · $mName",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }

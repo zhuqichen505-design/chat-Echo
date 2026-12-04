@@ -1724,10 +1724,7 @@ internal fun MessageBubble(
                             .padding(top = 4.dp)
                             .defaultMinSize(minHeight = 34.dp)
                             .animateContentSize(com.aiassistant.ui.theme.EchoMotion.Spring.gentle())
-                            .clip(liveErrorsShape)
-                            .echoShapeClick(liveErrorsShape) {
-                                isLiveErrorsExpanded = !isLiveErrorsExpanded
-                            },
+                            .clip(liveErrorsShape),
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
                         contentColor = MaterialTheme.colorScheme.error,
                         shape = liveErrorsShape,
@@ -1738,6 +1735,7 @@ internal fun MessageBubble(
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
                             Row(
+                                modifier = Modifier.clickable { isLiveErrorsExpanded = !isLiveErrorsExpanded },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -1767,21 +1765,34 @@ internal fun MessageBubble(
                                 enter = thinkingPanelEnterTransition(isGenerating = isGenerating, reducedMotion = reducedMotion),
                                 exit = thinkingPanelExitTransition(isGenerating = isGenerating, reducedMotion = reducedMotion)
                             ) {
+                                val liveErrorsScrollState = rememberScrollState()
                                 Column(
-                                    modifier = Modifier.padding(top = 5.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    liveKeyErrors.forEach { errorLine ->
-                                        Text(
-                                            text = "• $errorLine",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.9f),
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = CHAT_LIVE_ERRORS_MAX_HEIGHT_DP.dp)
+                                            .verticalScroll(liveErrorsScrollState),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        liveKeyErrors.forEach { errorLine ->
+                                            Text(
+                                                text = "• $errorLine",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
+                                            )
+                                        }
                                     }
                                     Text(
-                                        text = "正在按 Key 顺序自动重试，可继续等待或点击停止按钮结束本次生成。",
+                                        text = if (liveErrorsScrollState.canScrollForward || liveErrorsScrollState.canScrollBackward) {
+                                            "可在上方区域滑动查看完整明细 · 正在按 Key 顺序自动重试"
+                                        } else {
+                                            "正在按 Key 顺序自动重试，可继续等待或点击停止按钮结束本次生成。"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1987,6 +1998,9 @@ internal fun MessageBubble(
                                         .fillMaxWidth()
                                         .padding(14.dp)
                                 ) {
+                                    val errorBodyScrollState = rememberScrollState()
+                                    val isErrorBodyScrollable = errorBodyScrollState.canScrollForward || errorBodyScrollState.canScrollBackward
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -2004,6 +2018,13 @@ internal fun MessageBubble(
                                             color = errorSemantic.main,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        if (isErrorBodyScrollable) {
+                                            Text(
+                                                text = "可滑动",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = errorSemantic.main.copy(alpha = 0.78f)
+                                            )
+                                        }
                                         IconButton(
                                             onClick = {
                                                 clipboardManager.setText(AnnotatedString(errorBody))
@@ -2024,10 +2045,17 @@ internal fun MessageBubble(
                                         modifier = Modifier.padding(vertical = 8.dp)
                                     )
 
-                                    MarkdownText(
-                                        content = errorBody,
-                                        color = errorSemantic.onContainer
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = CHAT_ERROR_CARD_BODY_MAX_HEIGHT_DP.dp)
+                                            .verticalScroll(errorBodyScrollState)
+                                    ) {
+                                        MarkdownText(
+                                            content = errorBody,
+                                            color = errorSemantic.onContainer
+                                        )
+                                    }
                                 }
                             }
                         }

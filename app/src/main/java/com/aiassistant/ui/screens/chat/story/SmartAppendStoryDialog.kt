@@ -109,6 +109,8 @@ import com.aiassistant.ui.components.EchoPillSlider
 import androidx.compose.runtime.CompositionLocalProvider
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
+import com.aiassistant.ui.components.EchoUnifiedDropdownSelector
 import com.aiassistant.ui.components.echoFilterChipBorder
 import com.aiassistant.ui.components.echoFilterChipColors
 import com.aiassistant.ui.components.rememberSmoothReorderState
@@ -223,17 +225,39 @@ fun SmartAppendStoryDialog(
                         Text("尚无启用的 API 配置，请先在设置中启用一个配置后再进行 AI 解析。",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     } else {
-                        Box {
-                            OutlinedButton(enabled = !isAnalyzing, onClick = { configMenu = true }) {
-                                Text("解析配置：${selectedConfig?.name.orEmpty()}")
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                        EchoUnifiedDropdownSelector(
+                            expanded = configMenu,
+                            onExpandedChange = { configMenu = it },
+                            enabled = !isAnalyzing,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            maxMenuHeight = 260.dp,
+                            header = {
+                                Text(
+                                    text = "解析配置：${selectedConfig?.name.orEmpty()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            DropdownMenu(expanded = configMenu, onDismissRequest = { configMenu = false }) {
-                                enabledConfigs.forEach { config ->
-                                    DropdownMenuItem(text = { Text(config.name.ifBlank { config.provider }) }, onClick = {
+                        ) {
+                            enabledConfigs.forEach { config ->
+                                val isSelected = selectedConfig?.id == config.id
+                                EchoUnifiedDropdownOptionRow(
+                                    selected = isSelected,
+                                    onClick = {
                                         selectedConfig = config
                                         configMenu = false
-                                    })
+                                    }
+                                ) {
+                                    Text(
+                                        text = config.name.ifBlank { config.provider },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                             }
                         }
