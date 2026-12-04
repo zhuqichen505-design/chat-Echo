@@ -359,11 +359,11 @@ internal fun chatTuningProfile(
     )
 }
 
-/** The current choice must remain visible even while the enabled-model list is refreshing. */
+/** Preserve API-config order from availableOptions; append currentOption only as trailing fallback if missing. */
 internal fun chatSettingsModelOptions(
     currentOption: ChatModelOption?,
     availableOptions: List<ChatModelOption>
-): List<ChatModelOption> = (listOfNotNull(currentOption) + availableOptions)
+): List<ChatModelOption> = (availableOptions + listOfNotNull(currentOption))
     .filter { it.modelName.isNotBlank() }
     .distinctBy { "${it.apiConfigId}:${it.modelName}" }
 

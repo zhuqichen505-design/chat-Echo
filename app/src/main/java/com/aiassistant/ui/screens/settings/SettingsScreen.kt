@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -59,6 +60,7 @@ import com.aiassistant.AiAssistantApp
 import com.aiassistant.BuildConfig
 import com.aiassistant.R
 import com.aiassistant.data.repository.AiRepository
+import com.aiassistant.data.repository.helpers.ApiConfigValidation
 import com.aiassistant.domain.model.ApiConfig
 import com.aiassistant.domain.model.NamedApiKey
 import com.aiassistant.domain.model.Conversation
@@ -93,6 +95,7 @@ import com.aiassistant.ui.components.echoHazePanel
 import com.aiassistant.ui.components.echoHazeSource
 import com.aiassistant.ui.components.echoShapeClick
 import com.aiassistant.ui.components.rememberEchoHazeState
+import com.aiassistant.ui.components.ReorderAutoScrollController
 import com.aiassistant.ui.components.rememberSmoothReorderState
 import com.aiassistant.ui.components.reorderItem
 import com.aiassistant.ui.components.reorderDragHandle
@@ -128,8 +131,8 @@ internal val CurrentFeatureHighlights = listOf(
     "M1 / M2 / M3 三级长期记忆与 FTS 全文检索：支持可选语义向量融合、四桶剧情分块、冲突软归档与召回轨迹观测",
     "对话与创作记忆严格隔离，支持时间线/设定全屏检索工作台与增量审阅",
     "无损三段式人格设定与高级采样参数抽屉，普通对话默认零侵入",
-    "多模型 API（兼容中转站方括号前缀模型名与结构化拉取报错诊断）、多 Key 自动轮询故障转移、深度思考档位切换与联网搜索",
-    "15 套独立工艺主题与实时缩微预览、内置开源中文字体、主题专属代码高亮与 6 种阅读排版，全面适配浅深色模式",
+    "多模型 API（兼容方括号前缀模型名、结构化拉取报错诊断、草稿默认停用保存、边缘拖拽跨屏排序与快捷直达列表）、多 Key 自动轮询故障转移、深度思考档位切换与联网搜索",
+    "12 套独立工艺主题与实时缩微预览、内置开源中文字体、主题专属代码高亮与 6 种阅读排版，全面适配浅深色模式",
     "全量 ZIP 与单对话 JSON 非破坏性增量备份、加密隐藏对话与安全恢复"
 )
 
@@ -249,12 +252,12 @@ internal val V254UserUpdates = listOf(
 )
 
 internal val CurrentVersionUserUpdates = listOf(
-    "API 模型列表兼容方括号前缀与后缀命名：统一模型名清洗规则，自动拉取、手动添加与保存全面支持中转站常见的 [渠道]模型名 与后缀方括号命名，同时继续拦截残缺 JSON 碎片与控制字符",
-    "API 模型拉取真实失败原因诊断：API 配置页不再笼统提示读取失败，改为直接展示 DNS 域名解析失败、连接超时、HTTPS/TLS 握手异常、连接被拒绝、HTTP 状态码、非 JSON 响应与模型清单为空等具体原因，并自动脱敏回显密钥",
-    "对话流式自动跟随与底部停靠修复：精确计入底部内容留白并区分程序化滚动与真实用户拖动，避免程序化滚动误关自动跟随；流式增量推出底部锚点时平滑拉回并补齐节流尾帧，减少卡顿与跳动",
-    "思考过程与实时报错面板展开防裁切：流式生成期间改为纯淡入淡出不做高度裁切动画，消除内容持续换行长高时顶部内容被反复裁切抽搐的问题；静态消息统一采用顶部锚定展开与收起",
-    "Room 数据库保持 v40（25 个实体）与便携备份格式不变，直接无缝覆盖升级",
-    "延续 v2.9.12 全部特性与工艺：15 套外观主题全维度微工艺深化与浅/深双色 WCAG AA 校验、消息底栏编辑/收藏优化与长按悬浮提示、悬浮窗 25dp 水滴光标与选区漂移自校准、双端原地 Diff 精修及全量默认关闭细节开关"
+    "主题体系精简与特色重构：下线归档「放映室」「声呐」「拾页」三套主题（保留仓库备份、不编入安装包），活跃主题精简为 12 套；从色板、字族、圆角、段落缩进与代码高亮五维重塑「毛边文库」「漆匣」「晨刊」辨识度",
+    "外观设置排版与字体升级为悬浮展开列表：「正文排版方式」与「正文字体」改为独立浮层下拉选择，向下展开时覆盖显示不挤压下方内容，字体列表直接预览真实字形",
+    "修复 API 配置顺序同步：API 配置管理的自定义拖拽顺序现完整传递至对话设置模型列表及全应用模型选择器，调整排序返回已打开对话后自动即时刷新",
+    "API 配置管理三大交互优化：卡片略微收紧上下与行间留白且保持排版美观；按住手柄拖至可视区域上下边缘自动带动页面平滑滚动以支持长距离跨屏调序；标题栏右侧改为可展开的「全部 API」快捷列表，点击直达编辑页",
+    "支持未完善 API 草稿保存：填写任意内容（哪怕仅填名称）即可保存并默认保持停用，补全有效接口地址、API Key 与默认模型后方可正常启用或设为默认",
+    "Room 数据库保持 v40（25 个实体）与便携备份格式不变，直接无缝覆盖升级；完整延续 v2.9.13 的方括号模型名兼容、结构化拉取报错诊断、流式贴底跟随与思考面板防裁切优化"
 )
 
 internal val V260UserUpdates = listOf(
@@ -553,6 +556,7 @@ val SettingsInnerShape: androidx.compose.ui.graphics.Shape
 fun SettingsGlassCard(
     hazeState: dev.chrisbanes.haze.HazeState? = null,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val glass = echoGlassPalette()
@@ -564,7 +568,7 @@ fun SettingsGlassCard(
         showBorder = true
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(contentPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
@@ -1000,10 +1004,13 @@ fun SettingsMenuItem(
 internal enum class DefaultApiSelectionAction {
     NoOp,
     SetDefaultDirectly,
-    PromptEnableAndSetDefault
+    PromptEnableAndSetDefault,
+    BlockedIncomplete
 }
 
 internal fun resolveDefaultApiSelectionAction(config: ApiConfig): DefaultApiSelectionAction = when {
+    !config.isEnabled && !ApiConfigValidation.isCompleteForEnabling(config) ->
+        DefaultApiSelectionAction.BlockedIncomplete
     !config.isEnabled -> DefaultApiSelectionAction.PromptEnableAndSetDefault
     config.isDefault -> DefaultApiSelectionAction.NoOp
     else -> DefaultApiSelectionAction.SetDefaultDirectly
@@ -1016,14 +1023,47 @@ fun ApiConfigTab(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     onNavigateToApiConfig: (Long) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val repository = AiAssistantApp.instance.repository
     val scope = rememberCoroutineScope()
     val configsFromDb by repository.getAllApiConfigs().collectAsState(initial = emptyList())
     var localConfigs by remember { mutableStateOf<List<ApiConfig>>(emptyList()) }
     var isDefaultPickerExpanded by rememberSaveable { mutableStateOf(false) }
+    var isApiQuickListExpanded by rememberSaveable { mutableStateOf(false) }
     var pendingEnableDefaultConfig by remember { mutableStateOf<ApiConfig?>(null) }
     val providerReorderState = rememberSmoothReorderState()
-    val providerItemSpacingPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val density = LocalDensity.current
+    val providerItemSpacingPx = with(density) { 8.dp.toPx() }
+    val scrollState = rememberScrollState()
+    val topInsetPx = with(density) { contentPadding.calculateTopPadding().toPx() }
+    val bottomInsetPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+    val hotZonePx = with(density) { 76.dp.toPx() }
+    val maxAutoScrollSpeedPxPerSec = with(density) { 460.dp.toPx() }
+    val listTopMarginPx = with(density) { 12.dp.toPx() }
+    var viewportTopInWindow by remember { mutableFloatStateOf(Float.NaN) }
+    var viewportBottomInWindow by remember { mutableFloatStateOf(Float.NaN) }
+    var listTopInWindow by remember { mutableFloatStateOf(Float.NaN) }
+    val autoScrollController = remember(
+        scrollState,
+        hotZonePx,
+        maxAutoScrollSpeedPxPerSec,
+        topInsetPx,
+        bottomInsetPx,
+        listTopMarginPx
+    ) {
+        ReorderAutoScrollController(
+            scrollableState = scrollState,
+            hotZonePx = hotZonePx,
+            maxSpeedPxPerSec = maxAutoScrollSpeedPxPerSec,
+            viewportTop = { viewportTopInWindow + topInsetPx },
+            viewportBottom = { viewportBottomInWindow - bottomInsetPx },
+            canScrollUp = {
+                scrollState.canScrollBackward &&
+                    (!listTopInWindow.isFinite() || listTopInWindow < viewportTopInWindow + topInsetPx + listTopMarginPx)
+            },
+            canScrollDown = { scrollState.canScrollForward }
+        )
+    }
     LaunchedEffect(configsFromDb, providerReorderState) {
         // 拖拽期间不使用数据库回流结果覆盖本地顺序，避免列表在手势中重排。
         if (!providerReorderState.isDragging || localConfigs.isEmpty()) localConfigs = configsFromDb
@@ -1041,18 +1081,36 @@ fun ApiConfigTab(
             DefaultApiSelectionAction.PromptEnableAndSetDefault -> {
                 pendingEnableDefaultConfig = target
             }
+            DefaultApiSelectionAction.BlockedIncomplete -> {
+                val missing = ApiConfigValidation.missingEnableRequirements(target).joinToString("、")
+                android.widget.Toast.makeText(
+                    context,
+                    "「${target.name}」尚未完善（缺少：$missing），请先编辑补全后再设为默认",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
     var defaultPickerAnchorWidthPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
+    val glass = echoGlassPalette()
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInWindow()
+                viewportTopInWindow = pos.y
+                viewportBottomInWindow = pos.y + coords.size.height
+            }
     ) {
-        item(key = "api_add_top") {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Button(
                 onClick = { onNavigateToApiConfig(0L) },
                 modifier = Modifier.fillMaxWidth()
@@ -1061,144 +1119,144 @@ fun ApiConfigTab(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("添加API配置")
             }
-        }
 
-        item(key = "api_default_selector") {
-            val defaultConfig = localConfigs.firstOrNull { it.isDefault } ?: localConfigs.firstOrNull()
-            val glass = echoGlassPalette()
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned { defaultPickerAnchorWidthPx = it.size.width }
-            ) {
-                SettingsGlassCard(hazeState = hazeState) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(SettingsInnerShape)
-                            .clickable(enabled = localConfigs.isNotEmpty()) {
-                                isDefaultPickerExpanded = !isDefaultPickerExpanded
-                            }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Tune,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("新对话默认 API", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                if (defaultConfig != null && !defaultConfig.isEnabled) {
-                                    EchoBadge(text = "已停用", type = EchoBadgeType.Neutral)
+            run {
+                val defaultConfig = localConfigs.firstOrNull { it.isDefault } ?: localConfigs.firstOrNull()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { defaultPickerAnchorWidthPx = it.size.width }
+                ) {
+                    SettingsGlassCard(hazeState = hazeState) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(SettingsInnerShape)
+                                .clickable(enabled = localConfigs.isNotEmpty()) {
+                                    isDefaultPickerExpanded = !isDefaultPickerExpanded
                                 }
-                            }
-                            Text(
-                                text = if (defaultConfig != null) {
-                                    val modelLabel = com.aiassistant.domain.model.ModelDisplayName.format(defaultConfig.modelName)
-                                    if (modelLabel.isNotBlank()) "当前默认：${defaultConfig.name} · $modelLabel"
-                                    else "当前默认：${defaultConfig.name}"
-                                } else {
-                                    "尚未设置默认 API 配置"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (localConfigs.isNotEmpty()) {
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
-                                imageVector = if (isDefaultPickerExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = if (isDefaultPickerExpanded) "收起默认 API 列表" else "展开默认 API 列表",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
                             )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("新对话默认 API", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    if (defaultConfig != null && !defaultConfig.isEnabled) {
+                                        EchoBadge(text = "已停用", type = EchoBadgeType.Neutral)
+                                    }
+                                }
+                                Text(
+                                    text = if (defaultConfig != null) {
+                                        val modelLabel = com.aiassistant.domain.model.ModelDisplayName.format(defaultConfig.modelName)
+                                        if (modelLabel.isNotBlank()) "当前默认：${defaultConfig.name} · $modelLabel"
+                                        else "当前默认：${defaultConfig.name}"
+                                    } else {
+                                        "尚未设置默认 API 配置"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (localConfigs.isNotEmpty()) {
+                                Icon(
+                                    imageVector = if (isDefaultPickerExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (isDefaultPickerExpanded) "收起默认 API 列表" else "展开默认 API 列表",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
-                }
 
-                EchoAnchoredDropdownPopup(
-                    expanded = isDefaultPickerExpanded && localConfigs.isNotEmpty(),
-                    onDismissRequest = { isDefaultPickerExpanded = false },
-                    anchorWidth = with(density) { defaultPickerAnchorWidthPx.toDp() }
-                ) {
-                    Text(
-                        text = "选择新对话默认 API",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
-                    HorizontalDivider(color = glass.outline.copy(alpha = 0.35f))
-                    localConfigs.forEach { cfg ->
-                        val isCurrentDefault = cfg.isDefault
-                        val itemAlpha = if (cfg.isEnabled) 1f else 0.62f
-                        Surface(
-                            onClick = { handleSetDefaultRequest(cfg) },
-                            shape = SettingsInnerShape,
-                            color = if (isCurrentDefault) glass.controlSelected.copy(alpha = 0.65f)
-                            else glass.control.copy(alpha = 0.55f),
-                            border = BorderStroke(
-                                width = if (isCurrentDefault) 1.2.dp else 0.8.dp,
-                                color = if (isCurrentDefault) glass.outlineSelected else glass.outline.copy(alpha = 0.45f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(itemAlpha)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    EchoAnchoredDropdownPopup(
+                        expanded = isDefaultPickerExpanded && localConfigs.isNotEmpty(),
+                        onDismissRequest = { isDefaultPickerExpanded = false },
+                        anchorWidth = with(density) { defaultPickerAnchorWidthPx.toDp() }
+                    ) {
+                        Text(
+                            text = "选择新对话默认 API",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                        HorizontalDivider(color = glass.outline.copy(alpha = 0.35f))
+                        localConfigs.forEach { cfg ->
+                            val isCurrentDefault = cfg.isDefault
+                            val itemAlpha = if (cfg.isEnabled) 1f else 0.62f
+                            Surface(
+                                onClick = { handleSetDefaultRequest(cfg) },
+                                shape = SettingsInnerShape,
+                                color = if (isCurrentDefault) glass.controlSelected.copy(alpha = 0.65f)
+                                else glass.control.copy(alpha = 0.55f),
+                                border = BorderStroke(
+                                    width = if (isCurrentDefault) 1.2.dp else 0.8.dp,
+                                    color = if (isCurrentDefault) glass.outlineSelected else glass.outline.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .alpha(itemAlpha)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(
-                                        text = cfg.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isCurrentDefault) FontWeight.Bold else FontWeight.Medium,
-                                        color = glass.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val detailText = listOfNotNull(
-                                        cfg.provider.takeIf { it.isNotBlank() },
-                                        com.aiassistant.domain.model.ModelDisplayName.format(cfg.modelName).takeIf { it.isNotBlank() }
-                                    ).joinToString(" · ")
-                                    if (detailText.isNotBlank()) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
                                         Text(
-                                            text = detailText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = glass.textSecondary,
+                                            text = cfg.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isCurrentDefault) FontWeight.Bold else FontWeight.Medium,
+                                            color = glass.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        val detailText = listOfNotNull(
+                                            cfg.provider.takeIf { it.isNotBlank() },
+                                            com.aiassistant.domain.model.ModelDisplayName.format(cfg.modelName).takeIf { it.isNotBlank() }
+                                        ).joinToString(" · ")
+                                        if (detailText.isNotBlank()) {
+                                            Text(
+                                                text = detailText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = glass.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
-                                }
-                                if (!cfg.isEnabled) {
-                                    EchoBadge(text = "未启用", type = EchoBadgeType.Neutral)
-                                }
-                                if (isCurrentDefault) {
-                                    EchoBadge(text = "默认", type = EchoBadgeType.Primary, icon = Icons.Default.Check)
+                                    if (!cfg.isEnabled) {
+                                        EchoBadge(
+                                            text = if (ApiConfigValidation.isCompleteForEnabling(cfg)) "未启用" else "待完善",
+                                            type = EchoBadgeType.Neutral
+                                        )
+                                    }
+                                    if (isCurrentDefault) {
+                                        EchoBadge(text = "默认", type = EchoBadgeType.Primary, icon = Icons.Default.Check)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1209,75 +1267,226 @@ fun ApiConfigTab(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
                 )
-                if (localConfigs.size > 1) {
-                    Text(
-                        text = "按住手柄上下拖动可调整排序",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                    )
-                }
-            }
-        }
-
-        itemsIndexed(localConfigs, key = { _, cfg -> cfg.id }) { _, config ->
-            val isDragActive = providerReorderState.isItemActive(config.id)
-            ApiConfigCard(
-                hazeState = hazeState,
-                config = config,
-                modifier = Modifier.reorderItem(
-                    state = providerReorderState,
-                    key = config.id,
-                    shape = SettingsPanelShape,
-                    spacingPx = providerItemSpacingPx
-                ),
-                reorderHandle = if (localConfigs.size > 1) {
-                    {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (isDragActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                                    else Color.Transparent
-                                )
-                                .reorderDragHandle(
-                                    state = providerReorderState,
-                                    key = { config.id },
-                                    keys = { localConfigs.map { it.id } },
-                                    onMove = { fromIdx, toIdx ->
-                                        if (fromIdx in localConfigs.indices && toIdx in localConfigs.indices && fromIdx != toIdx) {
-                                            val updated = localConfigs.toMutableList()
-                                            val moved = updated.removeAt(fromIdx)
-                                            updated.add(toIdx, moved)
-                                            localConfigs = updated
-                                            repository.saveApiConfigOrder(updated.map { it.id })
-                                        }
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
+                Box {
+                    Surface(
+                        onClick = { isApiQuickListExpanded = !isApiQuickListExpanded },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isApiQuickListExpanded) glass.controlSelected.copy(alpha = 0.72f)
+                        else glass.control.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            width = if (isApiQuickListExpanded) 1.1.dp else 0.8.dp,
+                            color = if (isApiQuickListExpanded) glass.outlineSelected else glass.outline.copy(alpha = 0.65f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.DragIndicator,
-                                contentDescription = "按住上下拖动调整模型供应商顺序",
-                                tint = if (isDragActive) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                modifier = Modifier.size(18.dp)
+                                imageVector = Icons.AutoMirrored.Filled.List,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "全部 API (${localConfigs.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = glass.textPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Icon(
+                                imageVector = if (isApiQuickListExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (isApiQuickListExpanded) "收起 API 列表" else "展开 API 列表",
+                                tint = glass.textSecondary,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                } else null,
-                onEdit = { onNavigateToApiConfig(it.id) },
-                onDelete = {
-                    scope.launch {
-                        repository.deleteApiConfig(config)
-                    }
-                },
-                onToggleEnabled = { enabled ->
-                    scope.launch {
-                        repository.setApiConfigEnabled(config.id, enabled)
+
+                    EchoAnchoredDropdownPopup(
+                        expanded = isApiQuickListExpanded,
+                        onDismissRequest = { isApiQuickListExpanded = false },
+                        anchorWidth = 264.dp,
+                        maxHeight = 360.dp
+                    ) {
+                        Text(
+                            text = "已配置的 API（共 ${localConfigs.size} 项）",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                        HorizontalDivider(color = glass.outline.copy(alpha = 0.35f))
+                        if (localConfigs.isEmpty()) {
+                            Text(
+                                text = "暂无已配置的 API",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = glass.textSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                            )
+                        } else {
+                            localConfigs.forEachIndexed { index, cfg ->
+                                val itemAlpha = if (cfg.isEnabled) 1f else 0.66f
+                                Surface(
+                                    onClick = {
+                                        isApiQuickListExpanded = false
+                                        onNavigateToApiConfig(cfg.id)
+                                    },
+                                    shape = SettingsInnerShape,
+                                    color = glass.control.copy(alpha = 0.55f),
+                                    border = BorderStroke(0.8.dp, glass.outline.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .alpha(itemAlpha)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${index + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = glass.textSecondary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
+                                            Text(
+                                                text = cfg.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = glass.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val subtitle = listOfNotNull(
+                                                cfg.provider.takeIf { it.isNotBlank() },
+                                                com.aiassistant.domain.model.ModelDisplayName.format(cfg.modelName)
+                                                    .takeIf { it.isNotBlank() }
+                                            ).joinToString(" · ").ifBlank { "待完善配置" }
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = glass.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        val cfgComplete = ApiConfigValidation.isCompleteForEnabling(cfg)
+                                        if (cfg.isDefault) {
+                                            EchoBadge(text = "默认", type = EchoBadgeType.Primary)
+                                        } else if (!cfgComplete) {
+                                            EchoBadge(text = "待完善", type = EchoBadgeType.Neutral)
+                                        } else if (!cfg.isEnabled) {
+                                            EchoBadge(text = "已停用", type = EchoBadgeType.Neutral)
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = glass.textSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        listTopInWindow = coords.positionInWindow().y
+                    },
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                localConfigs.forEach { config ->
+                    key(config.id) {
+                        val isDragActive = providerReorderState.isItemActive(config.id)
+                        ApiConfigCard(
+                            hazeState = hazeState,
+                            config = config,
+                            modifier = Modifier.reorderItem(
+                                state = providerReorderState,
+                                key = config.id,
+                                shape = SettingsPanelShape,
+                                spacingPx = providerItemSpacingPx
+                            ),
+                            reorderHandle = if (localConfigs.size > 1) {
+                                {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(
+                                                if (isDragActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                                else Color.Transparent
+                                            )
+                                            .reorderDragHandle(
+                                                state = providerReorderState,
+                                                key = { config.id },
+                                                keys = { localConfigs.map { it.id } },
+                                                onMove = { fromIdx, toIdx ->
+                                                    if (fromIdx in localConfigs.indices && toIdx in localConfigs.indices && fromIdx != toIdx) {
+                                                        val updated = localConfigs.toMutableList()
+                                                        val moved = updated.removeAt(fromIdx)
+                                                        updated.add(toIdx, moved)
+                                                        localConfigs = updated
+                                                        repository.saveApiConfigOrder(updated.map { it.id })
+                                                    }
+                                                },
+                                                autoScroll = autoScrollController
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DragIndicator,
+                                            contentDescription = "按住上下拖动调整模型供应商顺序",
+                                            tint = if (isDragActive) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            } else null,
+                            onEdit = { onNavigateToApiConfig(it.id) },
+                            onDelete = {
+                                scope.launch {
+                                    repository.deleteApiConfig(config)
+                                }
+                            },
+                            onToggleEnabled = { enabled ->
+                                if (enabled && !ApiConfigValidation.isCompleteForEnabling(config)) {
+                                    val missing = ApiConfigValidation.missingEnableRequirements(config).joinToString("、")
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "需补全${missing}后才可启用",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    scope.launch {
+                                        val ok = repository.setApiConfigEnabled(config.id, enabled)
+                                        if (enabled && !ok) {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "请先完善接口地址、API Key 和默认模型后再启用",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1290,8 +1499,16 @@ fun ApiConfigTab(
                 pendingEnableDefaultConfig = null
                 isDefaultPickerExpanded = false
                 scope.launch {
-                    repository.setApiConfigEnabled(target.id, true)
-                    repository.setDefaultConfig(target.id)
+                    val enabled = repository.setApiConfigEnabled(target.id, true)
+                    if (enabled) {
+                        repository.setDefaultConfig(target.id)
+                    } else {
+                        android.widget.Toast.makeText(
+                            context,
+                            "请先完善接口地址、API Key 和默认模型后再启用",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             },
             onDismiss = { pendingEnableDefaultConfig = null }
@@ -1310,9 +1527,16 @@ fun ApiConfigCard(
     onToggleEnabled: (Boolean) -> Unit
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
+    val isComplete = remember(config.baseUrl, config.apiType, config.apiKey, config.modelName) {
+        ApiConfigValidation.isCompleteForEnabling(config)
+    }
     val contentAlpha = if (config.isEnabled) 1f else 0.62f
 
-    SettingsGlassCard(hazeState = hazeState, modifier = modifier) {
+    SettingsGlassCard(
+        hazeState = hazeState,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // 第一行：名称 + 状态徽章 + EchoSwitch（§5.1：消除单行 4 控件挤压，S-4）
             Row(
@@ -1340,7 +1564,10 @@ fun ApiConfigCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         EchoBadge(text = "默认", type = EchoBadgeType.Primary)
                     }
-                    if (!config.isEnabled) {
+                    if (!isComplete) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        EchoBadge(text = "待完善", type = EchoBadgeType.Neutral)
+                    } else if (!config.isEnabled) {
                         Spacer(modifier = Modifier.width(8.dp))
                         EchoBadge(text = "已停用", type = EchoBadgeType.Neutral)
                     }
@@ -1348,11 +1575,12 @@ fun ApiConfigCard(
 
                 EchoSwitch(
                     checked = config.isEnabled,
-                    onCheckedChange = onToggleEnabled
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier.width(48.dp).height(36.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             // 第二行：提供商 + 模型 + 操作按钮（EchoIconButton compact 右对齐，§5.1）
             Row(
@@ -1361,6 +1589,11 @@ fun ApiConfigCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val formattedModel = com.aiassistant.domain.model.ModelDisplayName.format(config.modelName)
+                val secondLinePlaceholder = if (config.provider.isBlank() && formattedModel.isBlank()) {
+                    "尚未完善连接与模型信息"
+                } else {
+                    formattedModel
+                }
                 if (config.provider.isNotBlank()) {
                     Text(
                         text = config.provider,
@@ -1377,7 +1610,7 @@ fun ApiConfigCard(
                     )
                 }
                 Text(
-                    text = formattedModel,
+                    text = secondLinePlaceholder,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1385,7 +1618,7 @@ fun ApiConfigCard(
                     modifier = Modifier.weight(1f)
                 )
 
-                // 操作行：编辑 / 删除（36dp compact，右对齐；默认 API 统一由顶部下拉列表切换）
+                // 操作行：编辑 / 删除（36dp×32dp compact，右对齐；默认 API 统一由顶部下拉列表切换）
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1394,12 +1627,14 @@ fun ApiConfigCard(
                         icon = Icons.Default.Edit,
                         contentDescription = "编辑",
                         onClick = { onEdit(config) },
+                        modifier = Modifier.width(36.dp).height(32.dp),
                         compact = true
                     )
                     EchoIconButton(
                         icon = Icons.Default.Delete,
                         contentDescription = "删除",
                         onClick = { showDeleteDialog = true },
+                        modifier = Modifier.width(36.dp).height(32.dp),
                         compact = true,
                         colors = IconButtonDefaults.iconButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
@@ -1426,7 +1661,7 @@ fun ApiConfigCard(
                     if (item.name.isNotBlank()) "密钥备注: ${item.name}$statusText" else if (!item.isEnabled) "密钥已停用" else null
                 }
                 if (keySummary != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = keySummary,
                         style = MaterialTheme.typography.labelSmall,

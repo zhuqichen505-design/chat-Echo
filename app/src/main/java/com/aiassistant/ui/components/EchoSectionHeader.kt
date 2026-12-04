@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -102,27 +101,6 @@ fun EchoSectionHeader(
                         )
                     }
                 }
-                EchoHeaderStyle.TelemetryHud -> {
-                    Row(
-                        modifier = Modifier.padding(end = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(Modifier.size(6.dp).clip(CutCornerShape(2.dp)).background(primary))
-                        Text(
-                            text = "::",
-                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
-                            color = secondary
-                        )
-                    }
-                }
-                EchoHeaderStyle.FolioChapter -> {
-                    Text(
-                        text = "§ ",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = primary
-                    )
-                }
                 EchoHeaderStyle.NewspaperMasthead -> {
                     // 晨刊专属：报刊双线刊标
                     Column(
@@ -144,13 +122,6 @@ fun EchoSectionHeader(
                     ) {
                         Box(Modifier.fillMaxWidth().height(2.dp).background(primary.copy(alpha = 0.82f)))
                     }
-                }
-                EchoHeaderStyle.CinemaSlate -> {
-                    Text(
-                        text = "▸ ",
-                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
-                        color = secondary
-                    )
                 }
                 EchoHeaderStyle.NauticalLog -> {
                     // 夜航专属：矢量黄铜四芒星

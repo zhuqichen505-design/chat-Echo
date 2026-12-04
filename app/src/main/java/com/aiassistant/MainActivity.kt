@@ -282,7 +282,7 @@ fun AiAssistantNavigation(
 
             // 新建角色扮演会话
             composable("roleplay_new_session") {
-                val apiConfigs by AiAssistantApp.instance.database.apiConfigDao().getAllConfigs().collectAsState(initial = emptyList())
+                val apiConfigs by AiAssistantApp.instance.repository.getAllApiConfigs().collectAsState(initial = emptyList())
                 NewRoleplaySessionScreen(
                     viewModel = roleplayViewModel,
                     apiConfigs = apiConfigs,

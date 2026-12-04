@@ -1286,8 +1286,6 @@ internal fun ChatHeaderTitle(
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val titlePrefix = when (themeStyle.headerStyle) {
         com.aiassistant.ui.theme.EchoHeaderStyle.BlueprintSpec -> "// "
-        com.aiassistant.ui.theme.EchoHeaderStyle.TelemetryHud -> ":: "
-        com.aiassistant.ui.theme.EchoHeaderStyle.FolioChapter -> "§ "
         com.aiassistant.ui.theme.EchoHeaderStyle.NauticalLog -> "◇ "
         com.aiassistant.ui.theme.EchoHeaderStyle.CatalogueBar -> "▪ "
         com.aiassistant.ui.theme.EchoHeaderStyle.BookPlate -> "— "
@@ -1314,9 +1312,6 @@ internal fun ChatHeaderTitle(
                 com.aiassistant.ui.theme.EchoHeaderStyle.SwissEditorial -> {
                     Box(Modifier.padding(end = 6.dp).size(width = 3.dp, height = 14.dp).background(primaryColor))
                 }
-                com.aiassistant.ui.theme.EchoHeaderStyle.CinemaSlate -> {
-                    Box(Modifier.padding(end = 6.dp).size(6.dp).clip(CircleShape).background(primaryColor))
-                }
                 com.aiassistant.ui.theme.EchoHeaderStyle.AiryHorizon -> {
                     Box(Modifier.padding(end = 6.dp).size(5.dp).clip(CircleShape).background(secondaryColor))
                 }
@@ -1340,8 +1335,7 @@ internal fun ChatHeaderTitle(
                 Text(
                     text = titlePrefix,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = if (themeStyle.headerStyle == com.aiassistant.ui.theme.EchoHeaderStyle.BlueprintSpec ||
-                            themeStyle.headerStyle == com.aiassistant.ui.theme.EchoHeaderStyle.TelemetryHud
+                        fontFamily = if (themeStyle.headerStyle == com.aiassistant.ui.theme.EchoHeaderStyle.BlueprintSpec
                         ) FontFamily.Monospace else MaterialTheme.typography.titleMedium.fontFamily,
                         fontWeight = FontWeight.Bold
                     ),

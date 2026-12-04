@@ -6,7 +6,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
@@ -89,12 +88,12 @@ internal fun codeSyntaxPaletteFor(style: EchoCodeSyntaxStyle, isDark: Boolean): 
             italicStrings = true
         )
         EchoCodeSyntaxStyle.Literary -> CodeSyntaxPalette(
-            keyword = Color(0xFFF0B09A),
-            string = Color(0xFFC8D69E),
-            number = Color(0xFFE5C496),
-            comment = Color(0xFFC2AE95),
-            type = Color(0xFFEBD6B8),
-            default = Color(0xFFF7EAD4)
+            keyword = Color(0xFFECC288),
+            string = Color(0xFFB9D296),
+            number = Color(0xFFEEA68E),
+            comment = Color(0xFFBEA98E),
+            type = Color(0xFFEED6B2),
+            default = Color(0xFFF5E8D0)
         )
         EchoCodeSyntaxStyle.Botanical -> CodeSyntaxPalette(
             keyword = Color(0xFFA4D2E6),
@@ -103,22 +102,6 @@ internal fun codeSyntaxPaletteFor(style: EchoCodeSyntaxStyle, isDark: Boolean): 
             comment = Color(0xFFA4B8B8),
             type = Color(0xFFC2DCDA),
             default = Color(0xFFE8F1EF)
-        )
-        EchoCodeSyntaxStyle.Folio -> CodeSyntaxPalette(
-            keyword = Color(0xFFEDBCC6),
-            string = Color(0xFFAED4C6),
-            number = Color(0xFFE4C696),
-            comment = Color(0xFFBEA993),
-            type = Color(0xFFE4D2B8),
-            default = Color(0xFFF0E6D4)
-        )
-        EchoCodeSyntaxStyle.Sonar -> CodeSyntaxPalette(
-            keyword = Color(0xFF63F5D2),
-            string = Color(0xFFC0DF96),
-            number = Color(0xFFF6CF7E),
-            comment = Color(0xFF93B3A8),
-            type = Color(0xFF82D7E8),
-            default = Color(0xFFD8EAE3)
         )
         EchoCodeSyntaxStyle.Bauhaus -> CodeSyntaxPalette(
             keyword = Color(0xFFFF8A7D),
@@ -145,28 +128,20 @@ internal fun codeSyntaxPaletteFor(style: EchoCodeSyntaxStyle, isDark: Boolean): 
             default = Color(0xFFE5F0FA)
         )
         EchoCodeSyntaxStyle.Lacquer -> CodeSyntaxPalette(
-            keyword = Color(0xFFEAC278),
-            string = Color(0xFFF49D8C),
-            number = Color(0xFFF6D698),
-            comment = Color(0xFFBCA996),
-            type = Color(0xFF92CCC2),
-            default = Color(0xFFF3E8D8)
+            keyword = Color(0xFFF2CA70),
+            string = Color(0xFFF89484),
+            number = Color(0xFFF8D896),
+            comment = Color(0xFFC0A9A6),
+            type = Color(0xFF86D6C8),
+            default = Color(0xFFF7ECE2)
         )
         EchoCodeSyntaxStyle.Editorial -> CodeSyntaxPalette(
-            keyword = Color(0xFFEA8474),
-            string = Color(0xFFD4CA90),
-            number = Color(0xFFE8B47E),
-            comment = Color(0xFFB3AA99),
-            type = Color(0xFFAEC6CA),
-            default = Color(0xFFEFE7D7)
-        )
-        EchoCodeSyntaxStyle.Cinema -> CodeSyntaxPalette(
-            keyword = Color(0xFFE87E72),
-            string = Color(0xFFD6C496),
-            number = Color(0xFFF2B880),
-            comment = Color(0xFFA8A194),
-            type = Color(0xFF98BBD0),
-            default = Color(0xFFF3EDDF)
+            keyword = Color(0xFF7DD2E6),
+            string = Color(0xFFECC07A),
+            number = Color(0xFFC8BFF0),
+            comment = Color(0xFFA5B4C0),
+            type = Color(0xFF96DBE8),
+            default = Color(0xFFE6ECEF)
         )
     } else when (style) {
         EchoCodeSyntaxStyle.Glass -> CodeSyntaxPalette(
@@ -211,12 +186,12 @@ internal fun codeSyntaxPaletteFor(style: EchoCodeSyntaxStyle, isDark: Boolean): 
             italicStrings = true
         )
         EchoCodeSyntaxStyle.Literary -> CodeSyntaxPalette(
-            keyword = Color(0xFF7A3122),
-            string = Color(0xFF3F4E2E),
-            number = Color(0xFF6E4722),
-            comment = Color(0xFF564738),
-            type = Color(0xFF4E3B2B),
-            default = Color(0xFF30261D)
+            keyword = Color(0xFF5C3614),
+            string = Color(0xFF354B20),
+            number = Color(0xFF7A341C),
+            comment = Color(0xFF564532),
+            type = Color(0xFF4C3A22),
+            default = Color(0xFF2B2014)
         )
         EchoCodeSyntaxStyle.Botanical -> CodeSyntaxPalette(
             keyword = Color(0xFF284C5E),
@@ -225,22 +200,6 @@ internal fun codeSyntaxPaletteFor(style: EchoCodeSyntaxStyle, isDark: Boolean): 
             comment = Color(0xFF4B5C5E),
             type = Color(0xFF3A5255),
             default = Color(0xFF243033)
-        )
-        EchoCodeSyntaxStyle.Folio -> CodeSyntaxPalette(
-            keyword = Color(0xFF65283A),
-            string = Color(0xFF2A504C),
-            number = Color(0xFF6A4E28),
-            comment = Color(0xFF574E42),
-            type = Color(0xFF4D3A2C),
-            default = Color(0xFF2A2622)
-        )
-        EchoCodeSyntaxStyle.Sonar -> CodeSyntaxPalette(
-            keyword = Color(0xFF006454),
-            string = Color(0xFF3E562C),
-            number = Color(0xFF7A4E14),
-            comment = Color(0xFF3E564F),
-            type = Color(0xFF1B5263),
-            default = Color(0xFF102420)
         )
         EchoCodeSyntaxStyle.Bauhaus -> CodeSyntaxPalette(
             keyword = Color(0xFFA82C20),
@@ -267,28 +226,20 @@ internal fun codeSyntaxPaletteFor(style: EchoCodeSyntaxStyle, isDark: Boolean): 
             default = Color(0xFF112236)
         )
         EchoCodeSyntaxStyle.Lacquer -> CodeSyntaxPalette(
-            keyword = Color(0xFF882018),
-            string = Color(0xFF6A4810),
-            number = Color(0xFF7A3818),
-            comment = Color(0xFF524338),
-            type = Color(0xFF224552),
-            default = Color(0xFF231915)
+            keyword = Color(0xFF8E1716),
+            string = Color(0xFF6E4904),
+            number = Color(0xFF7E2C18),
+            comment = Color(0xFF594142),
+            type = Color(0xFF12564C),
+            default = Color(0xFF241516)
         )
         EchoCodeSyntaxStyle.Editorial -> CodeSyntaxPalette(
-            keyword = Color(0xFF8E2B1E),
-            string = Color(0xFF274248),
-            number = Color(0xFF5C5422),
-            comment = Color(0xFF524B3E),
-            type = Color(0xFF2E474E),
-            default = Color(0xFF1A1916)
-        )
-        EchoCodeSyntaxStyle.Cinema -> CodeSyntaxPalette(
-            keyword = Color(0xFF861E2A),
-            string = Color(0xFF5A441C),
-            number = Color(0xFF7A3820),
-            comment = Color(0xFF444A56),
-            type = Color(0xFF27485A),
-            default = Color(0xFF15181E)
+            keyword = Color(0xFF124554),
+            string = Color(0xFF6B3D0E),
+            number = Color(0xFF433869),
+            comment = Color(0xFF435059),
+            type = Color(0xFF1E4B5A),
+            default = Color(0xFF14191D)
         )
     }
 
@@ -296,13 +247,10 @@ internal fun formatCodeBlockHeaderLabel(language: String, syntaxStyle: EchoCodeS
     val lang = language.ifBlank { "code" }
     return when (syntaxStyle) {
         EchoCodeSyntaxStyle.Blueprint -> "// ${lang.uppercase()}"
-        EchoCodeSyntaxStyle.Sonar -> "[${lang.uppercase()}]"
-        EchoCodeSyntaxStyle.Cinema -> "REEL // ${lang.uppercase()}"
         EchoCodeSyntaxStyle.Archival -> "CAT · $lang"
         EchoCodeSyntaxStyle.Nautical -> "LOG · $lang"
         EchoCodeSyntaxStyle.Editorial -> "PRESS · $lang"
         EchoCodeSyntaxStyle.Mono -> "00 / ${lang.uppercase()}"
-        EchoCodeSyntaxStyle.Folio -> "§ $lang"
         EchoCodeSyntaxStyle.Literary -> "— $lang —"
         EchoCodeSyntaxStyle.Lacquer -> "◆ $lang"
         EchoCodeSyntaxStyle.Celadon -> "○ $lang"
@@ -333,8 +281,8 @@ fun CodeBlock(
         formatCodeBlockHeaderLabel(language, syntaxStyle)
     }
     val useMonoHeader = syntaxStyle in listOf(
-        EchoCodeSyntaxStyle.Blueprint, EchoCodeSyntaxStyle.Sonar, EchoCodeSyntaxStyle.Cinema,
-        EchoCodeSyntaxStyle.Archival, EchoCodeSyntaxStyle.Nautical, EchoCodeSyntaxStyle.Editorial,
+        EchoCodeSyntaxStyle.Blueprint, EchoCodeSyntaxStyle.Archival,
+        EchoCodeSyntaxStyle.Nautical, EchoCodeSyntaxStyle.Editorial,
         EchoCodeSyntaxStyle.Mono
     )
     val shape = EchoGlassSubPanelShape
@@ -373,14 +321,8 @@ fun CodeBlock(
                                 Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.tertiary))
                             }
                         }
-                        EchoCodeSyntaxStyle.Sonar -> {
-                            Box(Modifier.size(6.dp).clip(CutCornerShape(2.dp)).background(MaterialTheme.colorScheme.primary))
-                        }
                         EchoCodeSyntaxStyle.Blueprint -> {
                             Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary))
-                        }
-                        EchoCodeSyntaxStyle.Cinema -> {
-                            Box(Modifier.size(width = 3.dp, height = 10.dp).background(MaterialTheme.colorScheme.secondary))
                         }
                         else -> Unit
                     }

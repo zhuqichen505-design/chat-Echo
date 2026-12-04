@@ -1,6 +1,7 @@
 package com.aiassistant
 
 import com.aiassistant.ui.components.SmoothReorderState
+import com.aiassistant.ui.components.computeDragAutoScrollSpeedPxPerSec
 import com.aiassistant.ui.components.computeReorderTargetIndex
 import com.aiassistant.ui.components.reorderSlotOffset
 import com.aiassistant.ui.components.slotTravelDistance
@@ -247,6 +248,60 @@ class SmoothReorderTest {
         state.onAnimateSwap(fromKey = "k0", toKey = "k1", fromIndex = 0, toIndex = 1)
         assertEquals(0f, state.getItemOffsetY("k0"), 0.001f)
         assertEquals(0f, state.getItemOffsetY("k1"), 0.001f)
+    }
+
+    @Test
+    fun testComputeDragAutoScrollSpeedZonesAndClamping() {
+        val top = 100f
+        val bottom = 900f
+        val hotZone = 80f
+        val maxSpeed = 500f
+
+        // 中间安全区不触发自动滚动
+        assertEquals(0f, computeDragAutoScrollSpeedPxPerSec(500f, top, bottom, hotZone, maxSpeed), 0.001f)
+        assertEquals(0f, computeDragAutoScrollSpeedPxPerSec(180f, top, bottom, hotZone, maxSpeed), 0.001f)
+        assertEquals(0f, computeDragAutoScrollSpeedPxPerSec(820f, top, bottom, hotZone, maxSpeed), 0.001f)
+
+        // 接近顶部边缘触发负向速度（向上滚），越贴近边缘速度越快并钳制在 -maxSpeed
+        val nearTop = computeDragAutoScrollSpeedPxPerSec(140f, top, bottom, hotZone, maxSpeed)
+        val atTop = computeDragAutoScrollSpeedPxPerSec(100f, top, bottom, hotZone, maxSpeed)
+        val aboveTop = computeDragAutoScrollSpeedPxPerSec(40f, top, bottom, hotZone, maxSpeed)
+        assertTrue(nearTop < 0f && atTop < nearTop)
+        assertEquals(-maxSpeed, atTop, 0.001f)
+        assertEquals(-maxSpeed, aboveTop, 0.001f)
+
+        // 接近底部边缘触发正向速度（向下滚），越贴近边缘速度越快并钳制在 +maxSpeed
+        val nearBottom = computeDragAutoScrollSpeedPxPerSec(860f, top, bottom, hotZone, maxSpeed)
+        val atBottom = computeDragAutoScrollSpeedPxPerSec(900f, top, bottom, hotZone, maxSpeed)
+        val belowBottom = computeDragAutoScrollSpeedPxPerSec(960f, top, bottom, hotZone, maxSpeed)
+        assertTrue(nearBottom > 0f && atBottom > nearBottom)
+        assertEquals(maxSpeed, atBottom, 0.001f)
+        assertEquals(maxSpeed, belowBottom, 0.001f)
+
+        // 自由小窗高度较矮时热区自动收缩不重叠，未完成测量的 NaN 视口安全返回 0
+        assertEquals(0f, computeDragAutoScrollSpeedPxPerSec(150f, 100f, 200f, 80f, maxSpeed), 0.001f)
+        assertEquals(0f, computeDragAutoScrollSpeedPxPerSec(Float.NaN, top, bottom, hotZone, maxSpeed), 0.001f)
+        assertEquals(0f, computeDragAutoScrollSpeedPxPerSec(500f, Float.NaN, bottom, hotZone, maxSpeed), 0.001f)
+    }
+
+    @Test
+    fun testAutoScrollAccumulatedDeltaCrossesOffscreenSlotsSmoothly() {
+        val state = SmoothReorderState(testScope)
+        val keys = (0 until 12).map { "api_$it" }
+        state.setItemSpacing(8f)
+        keys.forEach { state.setItemHeight(it, 92f) }
+
+        state.onDragStart(keys, "api_0")
+        // 模拟手指拖至屏幕底边缘（+260px）后，由边缘自动滚动持续叠加 740px
+        state.onDragDelta(deltaY = 260f, keys = keys)
+        repeat(37) {
+            state.onDragDelta(deltaY = 20f, keys = keys)
+        }
+        assertEquals(10, state.targetIndex)
+
+        var moved: Pair<Int, Int>? = null
+        state.onDragFinish(keys) { from, to -> moved = from to to }
+        assertEquals(0 to 10, moved)
     }
 
     @Test

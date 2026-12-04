@@ -11,41 +11,41 @@ import com.aiassistant.utils.EchoAppearancePreset
  * including controls, menus and dialogs, rather than only replacing its accent color.
  */
 enum class EchoSurfacePattern {
-    None, SkyCurrents, SonarGrid, CeladonCrackle, BlueprintDraft, LacquerFrame, IndexCatalogue, NewsRegister, FilmScanline,
-    NauticalChart, SwissGrid, LetterColumns, BauhausGeometry, DeckleEdge, FolioMarginalia
+    None, SkyCurrents, CeladonCrackle, BlueprintDraft, LacquerFrame, IndexCatalogue, NewsRegister,
+    NauticalChart, SwissGrid, LetterColumns, BauhausGeometry, DeckleEdge
 }
 
 /** 卡片、弹窗与气泡共享的细部边框工艺，避免主题停留在单一换色。 */
 enum class EchoFrameOrnament {
-    None, SkyHorizon, CeramicRim, BlueprintBrackets, LacquerDoubleFrame, IndexTab, CropMarks, ReelPerforation,
-    VoyageCompass, SwissRule, DeckleSpine, LetterSlip, FolioMargin, SonarReticle, BauhausBlock
+    None, SkyHorizon, CeramicRim, BlueprintBrackets, LacquerDoubleFrame, IndexTab, CropMarks,
+    VoyageCompass, SwissRule, DeckleSpine, LetterSlip, BauhausBlock
 }
 
 enum class EchoHeaderStyle {
-    Default, AiryHorizon, NauticalLog, CatalogueBar, SwissEditorial, BookPlate, VerseSlip, FolioChapter,
-    TelemetryHud, BauhausBar, CeladonSeal, BlueprintSpec, LacquerPlaque, NewspaperMasthead, CinemaSlate
+    Default, AiryHorizon, NauticalLog, CatalogueBar, SwissEditorial, BookPlate, VerseSlip,
+    BauhausBar, CeladonSeal, BlueprintSpec, LacquerPlaque, NewspaperMasthead
 }
 
 enum class EchoDividerStyle {
-    Default, DoubleRule, DashedTick, HeavyEditorial, LiteraryOrnament, CatalogRule, FilmTrack,
-    HorizonFade, VersePause, RadarPulse, CeramicWave, GiltDoubleRule, NauticalRhumb, FolioSectionRule, BauhausTriad
+    Default, DoubleRule, DashedTick, HeavyEditorial, LiteraryOrnament, CatalogRule,
+    HorizonFade, VersePause, CeramicWave, GiltDoubleRule, NauticalRhumb, BauhausTriad
 }
 
 enum class EchoMarkdownHeadingStyle {
-    Default, EditorialRule, TechnicalPrefix, LiteraryChapter, GeometricBlock, CinemaCue,
-    AiryHorizon, NauticalHeading, CatalogHeading, VerseHeading, FolioChapter, TelemetryHud, CeladonSeal, LacquerPlaque,
+    Default, EditorialRule, TechnicalPrefix, LiteraryChapter, GeometricBlock,
+    AiryHorizon, NauticalHeading, CatalogHeading, VerseHeading, CeladonSeal, LacquerPlaque,
     SwissHeading
 }
 
 enum class EchoMessageMetaStyle {
-    Default, TimecodeSubtitle, Marginalia, Telemetry, CatalogueStamp, Logbook,
+    Default, CatalogueStamp, Logbook,
     SwissStamp, Colophon, VerseNote, GeometricTag, SealMark, PlaqueStamp, PressDateline,
     AiryNote, DraftStamp
 }
 
 /** 各主题专属代码块语法高亮与标头色系，消除跨主题违和感并保障墨白单色纯净。 */
 enum class EchoCodeSyntaxStyle {
-    Glass, Sky, Nautical, Archival, Mono, Literary, Botanical, Folio, Sonar, Bauhaus, Celadon, Blueprint, Lacquer, Editorial, Cinema
+    Glass, Sky, Nautical, Archival, Mono, Literary, Botanical, Bauhaus, Celadon, Blueprint, Lacquer, Editorial
 }
 
 data class EchoThemeStyle(
@@ -158,34 +158,6 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             messageMetaStyle = EchoMessageMetaStyle.VerseNote,
             codeSyntaxStyle = EchoCodeSyntaxStyle.Botanical
         )
-        EchoAppearancePreset.FOLIO -> EchoThemeStyle(
-            panelCornerRadius = 4.dp,
-            controlCornerRadius = 4.dp,
-            dialogCornerRadius = 8.dp,
-            flatSurfaces = true,
-            paperMaterial = EchoPaperMaterial.Folio,
-            surfacePattern = EchoSurfacePattern.FolioMarginalia,
-            frameOrnament = EchoFrameOrnament.FolioMargin,
-            headerStyle = EchoHeaderStyle.FolioChapter,
-            dividerStyle = EchoDividerStyle.FolioSectionRule,
-            markdownHeadingStyle = EchoMarkdownHeadingStyle.FolioChapter,
-            messageMetaStyle = EchoMessageMetaStyle.Marginalia,
-            codeSyntaxStyle = EchoCodeSyntaxStyle.Folio
-        )
-        EchoAppearancePreset.SONAR -> EchoThemeStyle(
-            panelCornerRadius = 12.dp,
-            controlCornerRadius = 8.dp,
-            dialogCornerRadius = 16.dp,
-            flatSurfaces = true,
-            surfacePattern = EchoSurfacePattern.SonarGrid,
-            frameOrnament = EchoFrameOrnament.SonarReticle,
-            cutCorners = true,
-            headerStyle = EchoHeaderStyle.TelemetryHud,
-            dividerStyle = EchoDividerStyle.RadarPulse,
-            markdownHeadingStyle = EchoMarkdownHeadingStyle.TelemetryHud,
-            messageMetaStyle = EchoMessageMetaStyle.Telemetry,
-            codeSyntaxStyle = EchoCodeSyntaxStyle.Sonar
-        )
         EchoAppearancePreset.BAUHAUS -> EchoThemeStyle(
             panelCornerRadius = 3.dp,
             controlCornerRadius = 3.dp,
@@ -231,9 +203,9 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             codeSyntaxStyle = EchoCodeSyntaxStyle.Blueprint
         )
         EchoAppearancePreset.LACQUER -> EchoThemeStyle(
-            panelCornerRadius = 10.dp,
+            panelCornerRadius = 12.dp,
             controlCornerRadius = 8.dp,
-            dialogCornerRadius = 14.dp,
+            dialogCornerRadius = 16.dp,
             flatSurfaces = true,
             paperMaterial = EchoPaperMaterial.Lacquer,
             surfacePattern = EchoSurfacePattern.LacquerFrame,
@@ -260,22 +232,6 @@ internal fun echoThemeStyleFor(appearancePreset: String): EchoThemeStyle =
             markdownHeadingStyle = EchoMarkdownHeadingStyle.EditorialRule,
             messageMetaStyle = EchoMessageMetaStyle.PressDateline,
             codeSyntaxStyle = EchoCodeSyntaxStyle.Editorial
-        )
-        EchoAppearancePreset.SCREENING -> EchoThemeStyle(
-            panelCornerRadius = 8.dp,
-            controlCornerRadius = 5.dp,
-            dialogCornerRadius = 10.dp,
-            flatSurfaces = true,
-            paperMaterial = EchoPaperMaterial.ProjectorGrain,
-            surfacePattern = EchoSurfacePattern.FilmScanline,
-            frameOrnament = EchoFrameOrnament.ReelPerforation,
-            accentUserBubble = true,
-            strongOutline = true,
-            headerStyle = EchoHeaderStyle.CinemaSlate,
-            dividerStyle = EchoDividerStyle.FilmTrack,
-            markdownHeadingStyle = EchoMarkdownHeadingStyle.CinemaCue,
-            messageMetaStyle = EchoMessageMetaStyle.TimecodeSubtitle,
-            codeSyntaxStyle = EchoCodeSyntaxStyle.Cinema
         )
         else -> EchoThemeStyle()
     }

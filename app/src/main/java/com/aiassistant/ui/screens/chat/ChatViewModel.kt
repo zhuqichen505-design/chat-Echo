@@ -521,10 +521,12 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
             // 重复估算上下文（越用越卡的残留根因）。同一 ViewModel 的会话流固定，去重后行为与
             // 单份订阅完全等价。
             observeMessages()
+            observeApiConfigChanges()
         }
     }
 
     private var messagesCollectJob: Job? = null
+    private var apiConfigsCollectJob: Job? = null
 
     private fun observeMessages() {
         if (messagesCollectJob?.isActive == true) return
@@ -538,33 +540,56 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         }
     }
 
+    private fun observeApiConfigChanges() {
+        if (apiConfigsCollectJob?.isActive == true) return
+        apiConfigsCollectJob = viewModelScope.launch {
+            repository.getAllApiConfigs().drop(1).collect { configs ->
+                val conv = conversation ?: return@collect
+                val latestBoundConfig = configs.firstOrNull { it.id == conv.apiConfigId }
+                if (latestBoundConfig != null) {
+                    apiConfig = latestBoundConfig
+                    _isModelConfigInvalid.value = false
+                }
+                refreshAvailableModels(applyInitialSelection = false)
+            }
+        }
+    }
+
     private fun loadAvailableModels() {
         viewModelScope.launch {
-            val conv = conversation ?: return@launch
-            var currentConfig = apiConfig
-            if (currentConfig == null) {
-                currentConfig = repository.getDefaultApiConfig()?.takeIf { it.isEnabled }
-                    ?: repository.getAllApiConfigs().first().firstOrNull { it.isEnabled }
-                if (currentConfig != null) {
-                    apiConfig = currentConfig
-                }
-            }
-            val fallbackOption = currentConfig?.takeIf { it.isEnabled }?.let { cfg ->
-                ChatModelOption(
-                    apiConfigId = cfg.id,
-                    configName = cfg.name,
-                    provider = cfg.provider,
-                    apiType = cfg.apiType,
-                    modelName = conv.modelName.ifBlank { cfg.modelName },
-                    capability = "auto"
-                )
-            }
-            val visibleOptions = repository.getAllVisibleChatModelOptions()
-            val options = (visibleOptions + listOfNotNull(fallbackOption))
-                .filter { it.modelName.isNotBlank() }
-                .distinctBy { "${it.apiConfigId}:${it.modelName}" }
+            refreshAvailableModels(applyInitialSelection = true)
+        }
+    }
 
-            _availableModelOptions.value = options
+    private suspend fun refreshAvailableModels(applyInitialSelection: Boolean) {
+        val conv = conversation ?: return
+        var currentConfig = apiConfig
+        if (currentConfig == null) {
+            currentConfig = repository.getDefaultApiConfig()?.takeIf { it.isEnabled }
+                ?: repository.getAllApiConfigs().first().firstOrNull { it.isEnabled }
+            if (currentConfig != null) {
+                apiConfig = currentConfig
+            }
+        }
+        val activeConfigId = _currentModelOption.value?.apiConfigId?.takeIf { it > 0L } ?: conv.apiConfigId
+        val activeModelName = _currentModelOption.value?.modelName?.takeIf { it.isNotBlank() } ?: conv.modelName
+        val fallbackOption = currentConfig?.takeIf { it.isEnabled }?.let { cfg ->
+            ChatModelOption(
+                apiConfigId = cfg.id,
+                configName = cfg.name,
+                provider = cfg.provider,
+                apiType = cfg.apiType,
+                modelName = activeModelName.ifBlank { cfg.modelName },
+                capability = "auto"
+            )
+        }
+        val visibleOptions = repository.getAllVisibleChatModelOptions()
+        val options = (visibleOptions + listOfNotNull(fallbackOption))
+            .filter { it.modelName.isNotBlank() }
+            .distinctBy { "${it.apiConfigId}:${it.modelName}" }
+
+        _availableModelOptions.value = options
+        if (applyInitialSelection || _currentModelOption.value == null) {
             val selected = options.firstOrNull {
                 it.apiConfigId == conv.apiConfigId && it.modelName == conv.modelName
             } ?: options.firstOrNull {
@@ -572,6 +597,13 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
             } ?: options.firstOrNull()
 
             selected?.let { applyCurrentModelOption(it, persist = false) }
+        } else {
+            val updatedCurrent = options.firstOrNull {
+                it.apiConfigId == activeConfigId && it.modelName == activeModelName
+            }
+            if (updatedCurrent != null) {
+                _currentModelOption.value = updatedCurrent
+            }
         }
     }
 

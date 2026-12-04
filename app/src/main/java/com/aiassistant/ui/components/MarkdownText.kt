@@ -13,7 +13,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -28,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -606,19 +604,16 @@ private fun MarkdownContent(
                         index++
                     }
 
-                    // 引用（15 套主题独立引用工艺 + 修复多行引用竖线自适应全高）
+                    // 引用（12 套主题独立引用工艺 + 多行引用竖线自适应全高）
                     line.startsWith("> ") -> {
                         val themeStyle = LocalEchoThemeStyle.current
                         val hStyle = themeStyle.markdownHeadingStyle
                         val primary = MaterialTheme.colorScheme.primary
                         val secondary = MaterialTheme.colorScheme.secondary
                         val tertiary = MaterialTheme.colorScheme.tertiary
-                        val isScreeningQuote = hStyle == EchoMarkdownHeadingStyle.CinemaCue
                         val isDoubleQuote = hStyle == EchoMarkdownHeadingStyle.EditorialRule ||
-                            hStyle == EchoMarkdownHeadingStyle.LacquerPlaque ||
-                            hStyle == EchoMarkdownHeadingStyle.FolioChapter
-                        val isTechQuote = hStyle == EchoMarkdownHeadingStyle.TechnicalPrefix ||
-                            hStyle == EchoMarkdownHeadingStyle.TelemetryHud
+                            hStyle == EchoMarkdownHeadingStyle.LacquerPlaque
+                        val isTechQuote = hStyle == EchoMarkdownHeadingStyle.TechnicalPrefix
                         val isBauhausQuote = hStyle == EchoMarkdownHeadingStyle.GeometricBlock
                         val isSwissQuote = hStyle == EchoMarkdownHeadingStyle.SwissHeading
                         val isSoftQuote = hStyle == EchoMarkdownHeadingStyle.VerseHeading ||
@@ -628,7 +623,7 @@ private fun MarkdownContent(
                             hStyle == EchoMarkdownHeadingStyle.NauticalHeading ||
                             hStyle == EchoMarkdownHeadingStyle.CatalogHeading
                         val isSharpQuote = isBauhausQuote || isSwissQuote || themeStyle.cutCorners || themeStyle.panelCornerRadius <= 4.dp
-                        val hasCardContainer = isScreeningQuote || isTechQuote || isSwissQuote || isBauhausQuote ||
+                        val hasCardContainer = isTechQuote || isSwissQuote || isBauhausQuote ||
                             hStyle == EchoMarkdownHeadingStyle.Default || hStyle == EchoMarkdownHeadingStyle.CatalogHeading
                         val containerShape = EchoGlassSubPanelShape
                         val barCorner = if (isSharpQuote || isDoubleQuote) 0.dp else 999.dp
@@ -657,15 +652,14 @@ private fun MarkdownContent(
                                                 .clip(containerShape)
                                                 .background(
                                                     when {
-                                                        isScreeningQuote -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.54f)
                                                         hStyle == EchoMarkdownHeadingStyle.Default -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.16f)
                                                         else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.36f)
                                                     }
                                                 )
                                                 .then(
-                                                    if (isTechQuote || isScreeningQuote) Modifier.border(
+                                                    if (isTechQuote) Modifier.border(
                                                         0.8.dp,
-                                                        (if (isScreeningQuote) secondary else primary).copy(alpha = 0.28f),
+                                                        primary.copy(alpha = 0.28f),
                                                         containerShape
                                                     ) else Modifier
                                                 )
@@ -748,10 +742,10 @@ private fun MarkdownContent(
                                     else -> {
                                         Box(
                                             modifier = Modifier
-                                                .width(if (isSharpQuote) 3.5.dp else if (isScreeningQuote) 2.6.dp else if (isSoftQuote) 2.dp else 2.8.dp)
+                                                .width(if (isSharpQuote) 3.5.dp else if (isSoftQuote) 2.dp else 2.8.dp)
                                                 .fillMaxHeight()
                                                 .background(
-                                                    (if (isScreeningQuote || hStyle == EchoMarkdownHeadingStyle.NauticalHeading) secondary else primary).copy(alpha = 0.72f),
+                                                    (if (hStyle == EchoMarkdownHeadingStyle.NauticalHeading) secondary else primary).copy(alpha = 0.72f),
                                                     RoundedCornerShape(barCorner)
                                                 )
                                         )
@@ -765,18 +759,11 @@ private fun MarkdownContent(
                                         color = primary.copy(alpha = 0.62f),
                                         modifier = Modifier.padding(end = 3.dp)
                                     )
-                                } else if (hStyle == EchoMarkdownHeadingStyle.FolioChapter) {
-                                    Text(
-                                        text = "¶",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = primary.copy(alpha = 0.68f),
-                                        modifier = Modifier.padding(end = 4.dp, top = 2.dp)
-                                    )
                                 }
                                 InlineMarkdownText(
                                     text = parseInlineMarkdown(line.removePrefix("> ")),
                                     style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontStyle = if (isSharpQuote || isScreeningQuote || isTechQuote || isBookQuote && hStyle == EchoMarkdownHeadingStyle.CatalogHeading) FontStyle.Normal else FontStyle.Italic
+                                        fontStyle = if (isSharpQuote || isTechQuote || isBookQuote && hStyle == EchoMarkdownHeadingStyle.CatalogHeading) FontStyle.Normal else FontStyle.Italic
                                     ),
                                     color = color.copy(alpha = 0.86f),
                                     endCursorColor = if (isLastLine) endCursorColor else null,
@@ -893,11 +880,9 @@ private fun hasUnclosedInlineFormatting(text: String): Boolean {
 internal fun paperParagraphStyle(style: TextStyle, material: EchoPaperMaterial): TextStyle = when (material) {
     EchoPaperMaterial.Deckle -> style.copy(textAlign = TextAlign.Justify, textIndent = TextIndent(firstLine = 2.em))
     EchoPaperMaterial.Cotton -> style.copy(textAlign = TextAlign.Justify, textIndent = TextIndent.None)
-    EchoPaperMaterial.Folio -> style.copy(textAlign = TextAlign.Justify, textIndent = TextIndent(firstLine = .8.em))
     EchoPaperMaterial.Celadon -> style.copy(textAlign = TextAlign.Start, textIndent = TextIndent.None)
-    EchoPaperMaterial.Lacquer -> style.copy(textAlign = TextAlign.Justify, textIndent = TextIndent(firstLine = 1.2.em))
-    EchoPaperMaterial.Newsprint -> style.copy(textAlign = TextAlign.Justify, textIndent = TextIndent(firstLine = 1.6.em))
-    EchoPaperMaterial.ProjectorGrain -> style.copy(textAlign = TextAlign.Start, textIndent = TextIndent.None)
+    EchoPaperMaterial.Lacquer -> style.copy(textAlign = TextAlign.Start, textIndent = TextIndent.None)
+    EchoPaperMaterial.Newsprint -> style.copy(textAlign = TextAlign.Start, textIndent = TextIndent.None)
     EchoPaperMaterial.SkyMist -> style.copy(textAlign = TextAlign.Start, textIndent = TextIndent.None)
     EchoPaperMaterial.IndexStock -> style.copy(textAlign = TextAlign.Justify, textIndent = TextIndent.None)
     EchoPaperMaterial.NauticalVellum -> style.copy(textAlign = TextAlign.Start, textIndent = TextIndent.None)
@@ -1013,20 +998,6 @@ private fun renderHeadingText(
                         color = primary
                     )
                 }
-                EchoMarkdownHeadingStyle.TelemetryHud -> {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(if (headingLevel <= 2) 7.dp else 5.dp)
-                            .clip(CutCornerShape(2.5.dp))
-                            .background(primary)
-                    )
-                    Text(
-                        text = if (headingLevel == 1) ":: " else "> ",
-                        style = finalStyle.copy(fontFamily = FontFamily.Monospace),
-                        color = secondary
-                    )
-                }
                 EchoMarkdownHeadingStyle.CatalogHeading -> {
                     if (headingLevel == 1) {
                         Box(
@@ -1076,13 +1047,6 @@ private fun renderHeadingText(
                             Box(Modifier.size(width = 0.8.dp, height = 15.dp).background(secondary.copy(alpha = 0.45f)))
                         }
                     }
-                }
-                EchoMarkdownHeadingStyle.FolioChapter -> {
-                    Text(
-                        text = if (headingLevel <= 2) "§ " else "¶ ",
-                        style = finalStyle,
-                        color = primary
-                    )
                 }
                 EchoMarkdownHeadingStyle.CeladonSeal -> {
                     Box(
@@ -1162,21 +1126,6 @@ private fun renderHeadingText(
                         }
                     }
                 }
-                EchoMarkdownHeadingStyle.CinemaCue -> {
-                    if (headingLevel <= 2) {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 5.dp)
-                                .size(width = 3.dp, height = 15.dp)
-                                .background(secondary)
-                        )
-                        Text(
-                            text = "▸ ",
-                            style = finalStyle.copy(fontFamily = FontFamily.Monospace),
-                            color = primary
-                        )
-                    }
-                }
                 EchoMarkdownHeadingStyle.LiteraryChapter -> {
                     if (headingLevel <= 2) {
                         Box(
@@ -1217,21 +1166,6 @@ private fun renderHeadingText(
                         drawLine(primary.copy(alpha = 0.65f), Offset(size.width, 0f), Offset(size.width, size.height), 0.9.dp.toPx())
                     }
                 }
-                EchoMarkdownHeadingStyle.TelemetryHud -> {
-                    Spacer(Modifier.height(3.dp))
-                    Canvas(Modifier.fillMaxWidth(if (headingLevel == 1) 0.72f else 0.45f).height(2.dp)) {
-                        val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 3.dp.toPx()), 0f)
-                        drawLine(primary.copy(alpha = 0.48f), Offset(0f, 1.dp.toPx()), Offset(size.width, 1.dp.toPx()), 1.dp.toPx(), pathEffect = dash)
-                    }
-                }
-                EchoMarkdownHeadingStyle.CinemaCue -> {
-                    Spacer(Modifier.height(3.dp))
-                    if (headingLevel == 1) {
-                        EchoThemedDivider(color = secondary.copy(alpha = 0.48f))
-                    } else {
-                        Box(Modifier.fillMaxWidth(0.45f).height(0.8.dp).background(secondary.copy(alpha = 0.36f)))
-                    }
-                }
                 EchoMarkdownHeadingStyle.AiryHorizon -> {
                     Spacer(Modifier.height(3.dp))
                     Box(
@@ -1260,15 +1194,6 @@ private fun renderHeadingText(
                 EchoMarkdownHeadingStyle.NauticalHeading -> {
                     Spacer(Modifier.height(3.dp))
                     EchoThemedDivider(color = secondary.copy(alpha = 0.46f))
-                }
-                EchoMarkdownHeadingStyle.FolioChapter -> {
-                    Spacer(Modifier.height(3.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
-                        Box(Modifier.fillMaxWidth(if (headingLevel == 1) 0.54f else 0.36f).height(0.8.dp).background(primary.copy(alpha = 0.36f)))
-                        if (headingLevel == 1) {
-                            Box(Modifier.fillMaxWidth(0.32f).height(0.55.dp).background(secondary.copy(alpha = 0.32f)))
-                        }
-                    }
                 }
                 EchoMarkdownHeadingStyle.CeladonSeal -> {
                     Spacer(Modifier.height(3.dp))

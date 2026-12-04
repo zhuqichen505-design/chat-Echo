@@ -746,14 +746,15 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2913() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2914() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("方括号") && it.contains("[渠道]模型名") })
-        assertTrue(updates.any { it.contains("DNS") && it.contains("HTTP 状态码") && it.contains("脱敏") })
-        assertTrue(updates.any { it.contains("流式自动跟随") && it.contains("底部内容留白") })
-        assertTrue(updates.any { it.contains("思考过程") && it.contains("顶部锚定") })
+        assertTrue(updates.any { it.contains("12 套") && it.contains("毛边文库") && it.contains("漆匣") && it.contains("晨刊") })
+        assertTrue(updates.any { it.contains("正文排版方式") && it.contains("正文字体") && it.contains("浮层") })
+        assertTrue(updates.any { it.contains("API 配置顺序") && it.contains("模型列表") })
+        assertTrue(updates.any { it.contains("边缘自动带动页面") || (it.contains("边缘") && it.contains("全部 API")) })
+        assertTrue(updates.any { it.contains("草稿") && it.contains("默认保持停用") })
         assertTrue(updates.any { it.contains("v40") })
 
         assertTrue(highlights.size >= 11)
@@ -761,8 +762,8 @@ class ApiChatExperienceUpgradesTest {
         assertTrue(highlights.any { it.contains("原地 Diff 改写") })
         assertTrue(highlights.any { it.contains("EPUB 3") })
         assertTrue(highlights.any { it.contains("前缀缓存") })
-        assertTrue(highlights.any { it.contains("15 套独立工艺主题") && it.contains("实时缩微预览") })
-        assertTrue(highlights.any { it.contains("方括号前缀模型名") && it.contains("结构化拉取报错诊断") })
+        assertTrue(highlights.any { it.contains("12 套独立工艺主题") && it.contains("实时缩微预览") })
+        assertTrue(highlights.any { it.contains("草稿默认停用保存") && it.contains("边缘拖拽跨屏排序") })
     }
 
     @Test

@@ -202,7 +202,7 @@ fun ScrollableMarkdownTable(
     val themeStyle = LocalEchoThemeStyle.current
     val syntax = themeStyle.codeSyntaxStyle
     val isBooktabs = syntax in listOf(
-        EchoCodeSyntaxStyle.Editorial, EchoCodeSyntaxStyle.Literary, EchoCodeSyntaxStyle.Folio,
+        EchoCodeSyntaxStyle.Editorial, EchoCodeSyntaxStyle.Literary,
         EchoCodeSyntaxStyle.Botanical, EchoCodeSyntaxStyle.Lacquer, EchoCodeSyntaxStyle.Mono
     )
     val rows = remember(table) {
@@ -281,13 +281,13 @@ fun TableRow(
     val themeStyle = LocalEchoThemeStyle.current
     val syntax = themeStyle.codeSyntaxStyle
     val isBooktabs = syntax in listOf(
-        EchoCodeSyntaxStyle.Editorial, EchoCodeSyntaxStyle.Literary, EchoCodeSyntaxStyle.Folio,
+        EchoCodeSyntaxStyle.Editorial, EchoCodeSyntaxStyle.Literary,
         EchoCodeSyntaxStyle.Botanical, EchoCodeSyntaxStyle.Lacquer, EchoCodeSyntaxStyle.Mono
     )
     val isMonoInvertedHeader = isHeader && syntax == EchoCodeSyntaxStyle.Mono
-    val isTechnical = syntax in listOf(EchoCodeSyntaxStyle.Blueprint, EchoCodeSyntaxStyle.Sonar, EchoCodeSyntaxStyle.Cinema, EchoCodeSyntaxStyle.Archival)
+    val isTechnical = syntax in listOf(EchoCodeSyntaxStyle.Blueprint, EchoCodeSyntaxStyle.Archival)
     val borderColor = when {
-        syntax == EchoCodeSyntaxStyle.Blueprint || syntax == EchoCodeSyntaxStyle.Sonar ->
+        syntax == EchoCodeSyntaxStyle.Blueprint ->
             MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
         themeStyle.strongOutline -> MaterialTheme.colorScheme.outline.copy(alpha = 0.62f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f)

@@ -233,32 +233,6 @@ internal fun echoTypographyFor(appearancePreset: String): Typography =
             bodySmall = Typography.bodySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 21.sp),
             labelSmall = Typography.labelSmall.copy(letterSpacing = .45.sp)
         )
-        EchoAppearancePreset.FOLIO -> Typography.copy(
-            displayLarge = Typography.displayLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All),
-            displayMedium = Typography.displayMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All),
-            displaySmall = Typography.displaySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All),
-            headlineLarge = Typography.headlineLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Normal),
-            headlineMedium = Typography.headlineMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Normal),
-            headlineSmall = Typography.headlineSmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Normal),
-            titleLarge = Typography.titleLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp),
-            titleMedium = Typography.titleMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, letterSpacing = .3.sp),
-            bodyLarge = Typography.bodyLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 30.sp, letterSpacing = .2.sp),
-            bodyMedium = Typography.bodyMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 26.sp, letterSpacing = .15.sp),
-            bodySmall = Typography.bodySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 21.sp),
-            labelSmall = Typography.labelSmall.copy(letterSpacing = .35.sp)
-        )
-        EchoAppearancePreset.SONAR -> Typography.copy(
-            headlineLarge = Typography.headlineLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = .5.sp),
-            headlineMedium = Typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = .5.sp),
-            headlineSmall = Typography.headlineSmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = .4.sp),
-            titleLarge = Typography.titleLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = .4.sp),
-            titleMedium = Typography.titleMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = .3.sp),
-            labelLarge = Typography.labelLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = .6.sp),
-            labelMedium = Typography.labelMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = .7.sp),
-            labelSmall = Typography.labelSmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = .6.sp),
-            bodyLarge = Typography.bodyLarge.copy(lineHeight = 26.sp),
-            bodyMedium = Typography.bodyMedium.copy(lineHeight = 22.sp)
-        )
         EchoAppearancePreset.BAUHAUS -> Typography.copy(
             displayLarge = Typography.displayLarge.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Black),
             displayMedium = Typography.displayMedium.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Black),
@@ -302,55 +276,38 @@ internal fun echoTypographyFor(appearancePreset: String): Typography =
             bodyMedium = Typography.bodyMedium.copy(lineHeight = 22.sp, letterSpacing = .15.sp)
         )
         EchoAppearancePreset.LACQUER -> Typography.copy(
-            displayLarge = Typography.displayLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, letterSpacing = .4.sp),
-            displayMedium = Typography.displayMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, letterSpacing = .35.sp),
-            displaySmall = Typography.displaySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, letterSpacing = .3.sp),
-            headlineLarge = Typography.headlineLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp),
-            headlineMedium = Typography.headlineMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .45.sp),
-            headlineSmall = Typography.headlineSmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .4.sp),
-            titleLarge = Typography.titleLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp),
-            titleMedium = Typography.titleMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .4.sp),
-            titleSmall = Typography.titleSmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .3.sp),
-            bodyLarge = Typography.bodyLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 29.sp, letterSpacing = .2.sp),
-            bodyMedium = Typography.bodyMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 25.sp, letterSpacing = .15.sp),
-            bodySmall = Typography.bodySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 20.sp),
-            labelLarge = Typography.labelLarge.copy(letterSpacing = .35.sp),
-            labelMedium = Typography.labelMedium.copy(letterSpacing = .45.sp),
-            labelSmall = Typography.labelSmall.copy(letterSpacing = .35.sp)
+            displayLarge = Typography.displayLarge.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, letterSpacing = .5.sp),
+            displayMedium = Typography.displayMedium.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, letterSpacing = .45.sp),
+            displaySmall = Typography.displaySmall.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, letterSpacing = .4.sp),
+            headlineLarge = Typography.headlineLarge.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .55.sp),
+            headlineMedium = Typography.headlineMedium.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp),
+            headlineSmall = Typography.headlineSmall.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .45.sp),
+            titleLarge = Typography.titleLarge.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .65.sp),
+            titleMedium = Typography.titleMedium.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .45.sp),
+            titleSmall = Typography.titleSmall.copy(fontFamily = ClassicalSlenderFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .35.sp),
+            bodyLarge = Typography.bodyLarge.copy(lineHeight = 27.sp, letterSpacing = .25.sp),
+            bodyMedium = Typography.bodyMedium.copy(lineHeight = 23.sp, letterSpacing = .2.sp),
+            bodySmall = Typography.bodySmall.copy(lineHeight = 19.sp),
+            labelLarge = Typography.labelLarge.copy(letterSpacing = .4.sp),
+            labelMedium = Typography.labelMedium.copy(letterSpacing = .5.sp),
+            labelSmall = Typography.labelSmall.copy(letterSpacing = .4.sp)
         )
         EchoAppearancePreset.EDITION -> Typography.copy(
-            displayLarge = Typography.displayLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .2.sp),
-            displayMedium = Typography.displayMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .2.sp),
-            displaySmall = Typography.displaySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .15.sp),
+            displayLarge = Typography.displayLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .2.sp),
+            displayMedium = Typography.displayMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .2.sp),
+            displaySmall = Typography.displaySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .15.sp),
             headlineLarge = Typography.headlineLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .3.sp),
             headlineMedium = Typography.headlineMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .25.sp),
             headlineSmall = Typography.headlineSmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp),
-            titleLarge = Typography.titleLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .3.sp),
-            titleMedium = Typography.titleMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .25.sp),
-            titleSmall = Typography.titleSmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Medium, letterSpacing = .2.sp),
-            bodyLarge = Typography.bodyLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 28.sp, letterSpacing = .2.sp),
-            bodyMedium = Typography.bodyMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 24.sp, letterSpacing = .2.sp),
-            bodySmall = Typography.bodySmall.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 19.sp, letterSpacing = .15.sp),
-            labelLarge = Typography.labelLarge.copy(letterSpacing = .2.sp),
+            titleLarge = Typography.titleLarge.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .25.sp),
+            titleMedium = Typography.titleMedium.copy(fontFamily = PaperFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp),
+            titleSmall = Typography.titleSmall.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .15.sp),
+            bodyLarge = Typography.bodyLarge.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 26.sp, letterSpacing = .15.sp),
+            bodyMedium = Typography.bodyMedium.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 22.sp, letterSpacing = .15.sp),
+            bodySmall = Typography.bodySmall.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, lineHeight = 18.sp, letterSpacing = .15.sp),
+            labelLarge = Typography.labelLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = .35.sp),
             labelMedium = Typography.labelMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = .6.sp),
             labelSmall = Typography.labelSmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = .5.sp)
-        )
-        EchoAppearancePreset.SCREENING -> Typography.copy(
-            displayLarge = Typography.displayLarge.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .45.sp),
-            displayMedium = Typography.displayMedium.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .4.sp),
-            displaySmall = Typography.displaySmall.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .35.sp),
-            headlineLarge = Typography.headlineLarge.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .6.sp),
-            headlineMedium = Typography.headlineMedium.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .5.sp),
-            headlineSmall = Typography.headlineSmall.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .4.sp),
-            titleLarge = Typography.titleLarge.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.Bold, letterSpacing = .45.sp),
-            titleMedium = Typography.titleMedium.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .35.sp),
-            titleSmall = Typography.titleSmall.copy(fontFamily = CrispSansFontFamily, fontSynthesis = FontSynthesis.All, fontWeight = FontWeight.SemiBold, letterSpacing = .3.sp),
-            bodyLarge = Typography.bodyLarge.copy(lineHeight = 27.sp, letterSpacing = .25.sp),
-            bodyMedium = Typography.bodyMedium.copy(lineHeight = 23.sp, letterSpacing = .2.sp),
-            bodySmall = Typography.bodySmall.copy(lineHeight = 18.sp, letterSpacing = .2.sp),
-            labelLarge = Typography.labelLarge.copy(fontFamily = FontFamily.Monospace, letterSpacing = .5.sp),
-            labelMedium = Typography.labelMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = .7.sp),
-            labelSmall = Typography.labelSmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = .6.sp)
         )
         else -> Typography
     }

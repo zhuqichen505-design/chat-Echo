@@ -57,8 +57,11 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -94,6 +97,7 @@ import com.aiassistant.ui.components.modelMarkColorFor
 import com.aiassistant.ui.components.echoSwitchColors
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoAnchoredDropdownPopup
 import com.aiassistant.ui.components.readableTextColorFor
 import com.aiassistant.ui.components.rememberReadableBackdropColors
 import com.aiassistant.ui.components.echoFilterChipBorder
@@ -520,16 +524,13 @@ fun AppearanceTab(
                         AppearancePresetOption(EchoAppearancePreset.NIGHT_VOYAGE, "夜航", "航海图经纬与大圆航向弧、黄铜四芒星、铆钉日志与航程分隔"),
                         AppearancePresetOption(EchoAppearancePreset.INDEX, "索引", "目录卡朱红双栏与中央归档孔、穿孔挂签气泡、衬线标题与等宽标签"),
                         AppearancePresetOption(EchoAppearancePreset.MONO, "墨白", "瑞士四栏网格、纯粹黑白语法与反色表头、厚重版式线与直角秩序"),
-                        AppearancePresetOption(EchoAppearancePreset.DECKLE, "毛边文库", "双层毛边页缘与线装针脚孔眼、书叶菱饰章尾、暖纸铅墨与 2em 缩进"),
+                        AppearancePresetOption(EchoAppearancePreset.DECKLE, "毛边文库", "暖黄古籍毛边纸、胡桃棕墨与橄榄书签、线装针脚与全篇宋体 2em 缩进"),
                         AppearancePresetOption(EchoAppearancePreset.COTTON, "棉纸诗笺", "乌丝栏花笺与折角回钩、小薇清雅诗题、三点诗节分隔与留白呼吸"),
-                        AppearancePresetOption(EchoAppearancePreset.FOLIO, "拾页", "书行双栏朱墨批注与行首节刻、典籍双柱分隔、页边环结与校勘排版"),
-                        AppearancePresetOption(EchoAppearancePreset.SONAR, "声呐", "雷达扫描扇区与回波光点、45°切角高亮斜边、脉冲分隔与荧光遥测"),
                         AppearancePresetOption(EchoAppearancePreset.BAUHAUS, "构型", "红蓝黄三原色几何轴与三色引文柱、粗描边、实体硬阴影与方正版式"),
                         AppearancePresetOption(EchoAppearancePreset.CELADON, "青瓷", "天青金丝铁线冰裂釉、玉釉渐隐高光与暖金唇边、小薇宋题与涟漪玉环"),
                         AppearancePresetOption(EchoAppearancePreset.BLUEPRINT, "蓝图", "双轴工程标尺与右下 CAD 图签格、红铅基准点、斜刻尺寸线与等宽标注"),
-                        AppearancePresetOption(EchoAppearancePreset.LACQUER, "漆匣", "丝缎大漆四角回纹页框、描金双框与菱扣匾额、朱金双线与典籍排版"),
-                        AppearancePresetOption(EchoAppearancePreset.EDITION, "晨刊", "新闻纸分栏与十字套准靶、双线刊头与引语双眉、宋体正文与书本表"),
-                        AppearancePresetOption(EchoAppearancePreset.SCREENING, "放映室", "银盐/暗房胶片齿孔与片门角标、斜纹场记板气泡、字幕条与时间码")
+                        AppearancePresetOption(EchoAppearancePreset.LACQUER, "漆匣", "淡朱砂绢帛/黑漆描金双境、朱金四角回纹双框、小薇匾额标题与圆润器形"),
+                        AppearancePresetOption(EchoAppearancePreset.EDITION, "晨刊", "冷灰新闻纸与铅墨青印、三栏分栏与十字套准靶、宋体刊头配晰黑正文")
                     )
                     presets.forEach { preset ->
                         val selected = settings.appearancePreset == preset.id
@@ -571,8 +572,8 @@ fun AppearanceTab(
 
         item {
             SettingsGlassCard(hazeState = hazeState) {
-                Text("创作阅读页", style = MaterialTheme.typography.titleMedium)
-                Text("独立选择故事正文排版。分栏上下文在宽屏并排显示，窄屏折叠为资料面板。", style = MaterialTheme.typography.bodySmall,
+                Text("正文排版方式", style = MaterialTheme.typography.titleMedium)
+                Text("独立选择故事与对话的正文排版。分栏上下文在宽屏并排显示，窄屏折叠为资料面板。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val readingStyleOptions = listOf(
                     Triple(EchoStoryReadingStyle.IMMERSIVE, "沉浸叙事", "宽松行距，对话改为左侧细引线"),
@@ -582,26 +583,20 @@ fun AppearanceTab(
                     Triple(EchoStoryReadingStyle.COMPACT, "紧凑速览", "收紧行距与段落留白，一屏多览"),
                     Triple(EchoStoryReadingStyle.SCRIPT, "剧本分镜", "行动与对白横线分镜，台词脉络分明")
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    readingStyleOptions.forEach { (value, label, _) ->
-                        FilterChip(selected = settings.storyReadingStyle == value,
-                            onClick = { saveVisualPreference("创作阅读页已切换为$label") { it.copy(storyReadingStyle = value) } },
-                            label = { Text(label) }, colors = echoFilterChipColors(),
-                            border = echoFilterChipBorder(settings.storyReadingStyle == value))
+                AppearanceAnchoredDropdownSelector(
+                    dropdownTitle = "选择正文排版方式",
+                    options = readingStyleOptions,
+                    selectedValue = settings.storyReadingStyle,
+                    glass = glass,
+                    onSelected = { value, label ->
+                        saveVisualPreference("正文排版方式已切换为$label") { it.copy(storyReadingStyle = value) }
                     }
-                }
-                readingStyleOptions.firstOrNull { it.first == settings.storyReadingStyle }?.let { (_, label, desc) ->
-                    Text(
-                        "$label：$desc",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                )
                 HomeLayoutSwitch("阅读排版也用于普通对话", "普通对话可使用沉浸、书页、剧本等排版布局。", settings.applyReadingStyleToChats) { enabled ->
                     saveVisualPreference("普通对话阅读排版已更新") { it.copy(applyReadingStyleToChats = enabled) }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("创作正文字体", style = MaterialTheme.typography.titleSmall)
+                Text("正文字体", style = MaterialTheme.typography.titleSmall)
                 Text("默认跟随手机系统字体，其余 7 款均内置完整中文字库；设置与操作按钮保持界面字体。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val storyFontOptions = listOf(
@@ -614,25 +609,28 @@ fun AppearanceTab(
                     Triple(EchoStoryFont.TYPEWRITER, "稿纸等宽", "内置霞鹜文楷等宽，中文楷韵与英文等宽兼备"),
                     Triple(EchoStoryFont.CALLIGRAPHY, "随笔手写", "内置龙藏手写体，自然灵动的中文笔迹风味")
                 )
-                FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    storyFontOptions.forEach { (value, label, _) ->
-                        FilterChip(
-                            selected = settings.storyFont == value,
-                            onClick = { saveVisualPreference("创作正文字体已切换为$label") { it.copy(storyFont = value) } },
-                            label = { Text(label, softWrap = false) },
-                            colors = echoFilterChipColors(),
-                            border = echoFilterChipBorder(settings.storyFont == value)
+                AppearanceAnchoredDropdownSelector(
+                    dropdownTitle = "选择正文字体",
+                    options = storyFontOptions,
+                    selectedValue = settings.storyFont,
+                    glass = glass,
+                    optionTitleStyle = { value, base ->
+                        val spec = com.aiassistant.ui.screens.chat.readingFontSpec(value)
+                        base.copy(
+                            fontFamily = spec.family,
+                            fontWeight = spec.weight ?: base.fontWeight,
+                            fontSynthesis = FontSynthesis.All,
+                            letterSpacing = if (spec.letterSpacingBonusSp != 0f) {
+                                ((if (base.letterSpacing.isSpecified) base.letterSpacing.value else 0f) + spec.letterSpacingBonusSp).sp
+                            } else {
+                                base.letterSpacing
+                            }
                         )
+                    },
+                    onSelected = { value, label ->
+                        saveVisualPreference("正文字体已切换为$label") { it.copy(storyFont = value) }
                     }
-                }
-                storyFontOptions.firstOrNull { it.first == settings.storyFont }?.let { (_, label, desc) ->
-                    Text(
-                        "$label：$desc",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                )
                 val activeReadingLabel = readingStyleOptions.firstOrNull { it.first == settings.storyReadingStyle }?.second ?: "沉浸叙事"
                 val activeFontLabel = storyFontOptions.firstOrNull { it.first == settings.storyFont }?.second ?: "默认字体"
                 StoryReadingPreviewCard(
@@ -1201,6 +1199,163 @@ fun AppearanceTab(
 }
 
 @Composable
+private fun AppearanceAnchoredDropdownSelector(
+    dropdownTitle: String,
+    options: List<Triple<String, String, String>>,
+    selectedValue: String,
+    glass: com.aiassistant.ui.components.EchoGlassPalette,
+    optionTitleStyle: ((value: String, base: androidx.compose.ui.text.TextStyle) -> androidx.compose.ui.text.TextStyle)? = null,
+    onSelected: (value: String, label: String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val current = options.firstOrNull { it.first == selectedValue } ?: options.firstOrNull()
+    val baseTitleStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { anchorWidthPx = it.size.width }
+    ) {
+        Surface(
+            onClick = { expanded = !expanded },
+            shape = SettingsInnerShape,
+            color = glass.control,
+            border = BorderStroke(
+                width = if (expanded) 1.3.dp else 0.9.dp,
+                color = if (expanded) glass.outlineSelected else glass.outline
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    val triggerStyle = if (current != null && optionTitleStyle != null) {
+                        optionTitleStyle(current.first, baseTitleStyle)
+                    } else {
+                        baseTitleStyle
+                    }
+                    Text(
+                        text = current?.second ?: "",
+                        style = triggerStyle,
+                        color = glass.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!current?.third.isNullOrBlank()) {
+                        Text(
+                            text = current!!.third,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glass.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "收起选项列表" else "展开选项列表",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        EchoAnchoredDropdownPopup(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            anchorWidth = with(density) { anchorWidthPx.toDp() },
+            maxHeight = 320.dp
+        ) {
+            Text(
+                text = dropdownTitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+            HorizontalDivider(color = glass.outline.copy(alpha = 0.35f))
+            options.forEach { (value, label, desc) ->
+                val isSelected = value == selectedValue
+                val itemStyle = if (optionTitleStyle != null) {
+                    optionTitleStyle(
+                        value,
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    )
+                } else {
+                    MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+                Surface(
+                    onClick = {
+                        expanded = false
+                        if (!isSelected) {
+                            onSelected(value, label)
+                        }
+                    },
+                    shape = SettingsInnerShape,
+                    color = if (isSelected) glass.controlSelected.copy(alpha = 0.65f)
+                    else glass.control.copy(alpha = 0.55f),
+                    border = BorderStroke(
+                        width = if (isSelected) 1.2.dp else 0.8.dp,
+                        color = if (isSelected) glass.outlineSelected else glass.outline.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = itemStyle,
+                                color = glass.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = glass.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "已选中",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StoryReadingPreviewCard(
     readingStyle: String,
     readingStyleLabel: String,
@@ -1538,19 +1693,6 @@ private fun ThemePresetMiniPreview(
                     drawCircle(colors.primary.copy(alpha = .80f), 1.dp.toPx(), Offset(w * .5f, h - 5.dp.toPx()))
                     drawCircle(colors.primary.copy(alpha = .65f), 1.dp.toPx(), Offset(w * .5f + 3.dp.toPx(), h - 5.dp.toPx()))
                 }
-                EchoFrameOrnament.FolioMargin -> {
-                    drawLine(colors.primary.copy(alpha = .65f), Offset(7.dp.toPx(), 2.dp.toPx()), Offset(7.dp.toPx(), h - 2.dp.toPx()), 1.dp.toPx())
-                    drawLine(colors.secondary.copy(alpha = .45f), Offset(9.2.dp.toPx(), 2.dp.toPx()), Offset(9.2.dp.toPx(), h - 2.dp.toPx()), .55.dp.toPx())
-                    drawCircle(colors.primary, 1.4.dp.toPx(), Offset(7.dp.toPx(), 7.dp.toPx()))
-                }
-                EchoFrameOrnament.SonarReticle -> {
-                    var gx = 10.dp.toPx()
-                    while (gx < w) { drawLine(colors.primary.copy(alpha = .16f), Offset(gx, 0f), Offset(gx, h), .5.dp.toPx()); gx += 10.dp.toPx() }
-                    var gy = 10.dp.toPx()
-                    while (gy < h) { drawLine(colors.primary.copy(alpha = .16f), Offset(0f, gy), Offset(w, gy), .5.dp.toPx()); gy += 10.dp.toPx() }
-                    drawCircle(colors.primary.copy(alpha = .48f), 7.dp.toPx(), Offset(w - 10.dp.toPx(), 10.dp.toPx()), style = Stroke(width = .7.dp.toPx()))
-                    drawCircle(colors.secondary, 1.6.dp.toPx(), Offset(w - 10.dp.toPx(), 10.dp.toPx()))
-                }
                 EchoFrameOrnament.BauhausBlock -> {
                     drawRect(colors.primary, Offset(0f, 0f), Size(18.dp.toPx(), 3.2.dp.toPx()))
                     drawRect(colors.secondary, Offset(18.dp.toPx(), 0f), Size(9.dp.toPx(), 3.2.dp.toPx()))
@@ -1597,14 +1739,6 @@ private fun ThemePresetMiniPreview(
                     drawLine(colors.primary, Offset(w - p, p), Offset(w - p, p + arm), .9.dp.toPx())
                     drawLine(colors.onBackground.copy(alpha = .55f), Offset(6.dp.toPx(), 6.5.dp.toPx()), Offset(w - 6.dp.toPx(), 6.5.dp.toPx()), 1.dp.toPx())
                     drawLine(colors.primary.copy(alpha = .60f), Offset(6.dp.toPx(), 8.5.dp.toPx()), Offset(w - 6.dp.toPx(), 8.5.dp.toPx()), .55.dp.toPx())
-                }
-                EchoFrameOrnament.ReelPerforation -> {
-                    var hx = 4.dp.toPx()
-                    while (hx + 4.dp.toPx() <= w - 3.dp.toPx()) {
-                        drawRoundRect(colors.secondary.copy(alpha = .55f), Offset(hx, 2.5.dp.toPx()), Size(4.dp.toPx(), 1.8.dp.toPx()), CornerRadius(1.dp.toPx()), style = Stroke(width = .6.dp.toPx()))
-                        drawRoundRect(colors.secondary.copy(alpha = .55f), Offset(hx, h - 4.3.dp.toPx()), Size(4.dp.toPx(), 1.8.dp.toPx()), CornerRadius(1.dp.toPx()), style = Stroke(width = .6.dp.toPx()))
-                        hx += 8.dp.toPx()
-                    }
                 }
             }
             // 2. 微缩对话内容块（右对齐用户气泡 + 左侧两行回复墨线）

@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,7 +30,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -108,28 +105,6 @@ fun EchoThemedDivider(
                 drawCircle(primary.copy(alpha = .62f), dotR, Offset(cx - dotGap, cy))
                 drawCircle(primary.copy(alpha = .82f), dotR * 1.1f, Offset(cx, cy))
                 drawCircle(primary.copy(alpha = .62f), dotR, Offset(cx + dotGap, cy))
-            }
-        }
-        EchoDividerStyle.RadarPulse -> {
-            Canvas(modifier = modifier.fillMaxWidth().height(9.dp)) {
-                val cy = size.height * .5f
-                val cx = size.width * .5f
-                val pulseHalf = 8.dp.toPx()
-                val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                if (cx > pulseHalf + 4.dp.toPx()) {
-                    drawLine(color, Offset(0f, cy), Offset(cx - pulseHalf, cy), .8.dp.toPx(), pathEffect = dash)
-                    drawLine(color, Offset(cx + pulseHalf, cy), Offset(size.width, cy), .8.dp.toPx(), pathEffect = dash)
-                }
-                val p = Path().apply {
-                    moveTo(cx - pulseHalf, cy)
-                    lineTo(cx - 3.2.dp.toPx(), cy)
-                    lineTo(cx - 1.2.dp.toPx(), cy - 3.2.dp.toPx())
-                    lineTo(cx + 1.2.dp.toPx(), cy + 3.2.dp.toPx())
-                    lineTo(cx + 3.2.dp.toPx(), cy)
-                    lineTo(cx + pulseHalf, cy)
-                }
-                drawPath(p, color = primary.copy(alpha = .82f), style = Stroke(width = 1.05.dp.toPx()))
-                drawCircle(secondary.copy(alpha = .78f), 1.1.dp.toPx(), Offset(cx - 1.2.dp.toPx(), cy - 3.2.dp.toPx()))
             }
         }
         EchoDividerStyle.CeramicWave -> {
@@ -268,22 +243,6 @@ fun EchoThemedDivider(
                 drawCircle(secondary.copy(alpha = 0.58f), 1.dp.toPx(), Offset(cx + 6.5.dp.toPx(), cy))
             }
         }
-        EchoDividerStyle.FolioSectionRule -> {
-            // 拾页专属：校勘细双翼线 + 中央朱墨双柱节标与古金点
-            Canvas(modifier = modifier.fillMaxWidth().height(9.dp)) {
-                val cy = size.height * 0.5f
-                val cx = size.width * 0.5f
-                val gap = 10.dp.toPx()
-                if (cx > gap) {
-                    drawLine(color, Offset(0f, cy), Offset(cx - gap, cy), 0.7.dp.toPx())
-                    drawLine(color, Offset(cx + gap, cy), Offset(size.width, cy), 0.7.dp.toPx())
-                }
-                drawLine(primary.copy(alpha = .75f), Offset(cx - 1.5.dp.toPx(), cy - 3.dp.toPx()), Offset(cx - 1.5.dp.toPx(), cy + 3.dp.toPx()), 1.dp.toPx())
-                drawLine(primary.copy(alpha = .75f), Offset(cx + 1.5.dp.toPx(), cy - 3.dp.toPx()), Offset(cx + 1.5.dp.toPx(), cy + 3.dp.toPx()), 1.dp.toPx())
-                drawCircle(secondary.copy(alpha = .70f), 1.1.dp.toPx(), Offset(cx - 5.5.dp.toPx(), cy))
-                drawCircle(secondary.copy(alpha = .70f), 1.1.dp.toPx(), Offset(cx + 5.5.dp.toPx(), cy))
-            }
-        }
         EchoDividerStyle.NauticalRhumb -> {
             // 夜航专属：航程虚线 + 四分经度铜刻 + 中央镂空罗盘菱星
             Canvas(modifier = modifier.fillMaxWidth().height(9.dp)) {
@@ -319,32 +278,11 @@ fun EchoThemedDivider(
                 drawLine(primary.copy(alpha = 0.78f), Offset(0f, bottomY - 3.5.dp.toPx()), Offset(16.dp.toPx(), bottomY - 3.5.dp.toPx()), 0.8.dp.toPx())
             }
         }
-        EchoDividerStyle.FilmTrack -> {
-            Canvas(modifier = modifier.fillMaxWidth().height(7.dp)) {
-                val cy = size.height * 0.5f
-                drawLine(color, Offset(0f, cy), Offset(size.width, cy), 0.8.dp.toPx())
-                val step = 12.dp.toPx()
-                var x = 6.dp.toPx()
-                var idx = 0
-                while (x < size.width - 4.dp.toPx()) {
-                    val isMajor = idx % 4 == 0
-                    val tickHalf = if (isMajor) 2.6.dp.toPx() else 1.5.dp.toPx()
-                    drawLine(
-                        if (isMajor) primary.copy(alpha = 0.62f) else secondary.copy(alpha = 0.48f),
-                        Offset(x, cy - tickHalf),
-                        Offset(x, cy + tickHalf),
-                        if (isMajor) 1.dp.toPx() else 0.8.dp.toPx()
-                    )
-                    x += step
-                    idx++
-                }
-            }
-        }
     }
 }
 
 /**
- * 首页顶部品牌字标与主题版头：根据主题风格呈现双线报头、胶片场记、蓝图图签等版式细节。
+ * 首页顶部品牌字标与主题版头：根据主题风格呈现双线报头、蓝图图签、描金匾额等版式细节。
  */
 @Composable
 fun EchoThemedWordmark(
@@ -380,48 +318,6 @@ fun EchoThemedWordmark(
                 Box(Modifier.fillMaxWidth(0.80f).height(0.6.dp).background(primary.copy(alpha = 0.68f)))
             }
         }
-        EchoHeaderStyle.CinemaSlate -> {
-            Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    // 经典场记板斜纹顶条
-                    Canvas(Modifier.size(width = 48.dp, height = 4.dp)) {
-                        clipRect {
-                            drawRect(primary.copy(alpha = .82f))
-                            val band = 5.dp.toPx()
-                            var sx = -band
-                            while (sx < size.width + band) {
-                                val p = Path().apply {
-                                    moveTo(sx, size.height)
-                                    lineTo(sx + band * .55f, 0f)
-                                    lineTo(sx + band, 0f)
-                                    lineTo(sx + band * .45f, size.height)
-                                    close()
-                                }
-                                drawPath(p, color = secondary)
-                                sx += band * 1.4f
-                            }
-                        }
-                    }
-                    Text(
-                        text = "ECHO",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 3.sp),
-                        color = onBg
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(0.8.dp, secondary.copy(alpha = 0.58f))
-                ) {
-                    Text(
-                        text = "REEL · $sectionLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = secondary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
         EchoHeaderStyle.BlueprintSpec -> {
             Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -442,30 +338,6 @@ fun EchoThemedWordmark(
                     drawLine(primary.copy(alpha = 0.62f), Offset(0f, cy), Offset(size.width, cy), 0.8.dp.toPx())
                     drawLine(primary.copy(alpha = 0.78f), Offset(0f, 0f), Offset(0f, size.height), 0.9.dp.toPx())
                     drawLine(primary.copy(alpha = 0.78f), Offset(size.width, 0f), Offset(size.width, size.height), 0.9.dp.toPx())
-                }
-            }
-        }
-        EchoHeaderStyle.TelemetryHud -> {
-            Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Canvas(Modifier.size(13.dp)) {
-                        drawCircle(primary.copy(alpha = .45f), size.minDimension * .46f, center, style = Stroke(width = .9.dp.toPx()))
-                        drawCircle(primary, size.minDimension * .20f, center)
-                    }
-                    Text(
-                        text = "ECHO :: RADAR",
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp),
-                        color = onBg
-                    )
-                    Text(
-                        text = sectionLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = secondary
-                    )
-                }
-                Canvas(Modifier.width(92.dp).height(2.dp)) {
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx()), 0f)
-                    drawLine(primary.copy(alpha = .48f), Offset(0f, 1.dp.toPx()), Offset(size.width, 1.dp.toPx()), .8.dp.toPx(), pathEffect = dash)
                 }
             }
         }
@@ -544,26 +416,6 @@ fun EchoThemedWordmark(
                 }
                 Text(
                     text = "LOG · $sectionLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = muted
-                )
-            }
-        }
-        EchoHeaderStyle.FolioChapter -> {
-            Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.width(1.dp).height(14.dp).background(primary.copy(alpha = 0.55f)))
-                    Text("§", style = MaterialTheme.typography.titleMedium, color = primary)
-                    Box(Modifier.width(1.dp).height(14.dp).background(secondary.copy(alpha = 0.45f)))
-                }
-                Text(
-                    text = "ECHO",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp),
-                    color = onBg
-                )
-                Box(Modifier.size(3.dp).clip(CircleShape).background(secondary))
-                Text(
-                    text = sectionLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = muted
                 )
@@ -737,12 +589,6 @@ fun EchoThemedWordmark(
 }
 
 internal fun formatThemedMessageClock(timestamp: Long, metaStyle: EchoMessageMetaStyle): String = when (metaStyle) {
-    EchoMessageMetaStyle.TimecodeSubtitle ->
-        "TC " + SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestamp))
-    EchoMessageMetaStyle.Marginalia ->
-        "¶ " + SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
-    EchoMessageMetaStyle.Telemetry ->
-        "[" + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp)) + "]"
     EchoMessageMetaStyle.DraftStamp ->
         "DWG " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
     EchoMessageMetaStyle.AiryNote ->
@@ -769,17 +615,8 @@ internal fun formatThemedMessageClock(timestamp: Long, metaStyle: EchoMessageMet
         SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
 }
 
-internal fun formatThemedDuration(ms: Long, metaStyle: EchoMessageMetaStyle): String {
-    if (metaStyle == EchoMessageMetaStyle.TimecodeSubtitle) {
-        val totalTenths = (ms.coerceAtLeast(0L) / 100L)
-        val mins = (totalTenths / 600L).coerceAtMost(99L)
-        val secs = (totalTenths % 600L) / 10L
-        val tenths = totalTenths % 10L
-        return String.format(Locale.US, "%02d:%02d.%d", mins, secs, tenths)
-    }
-    return when {
-        ms < 1000 -> "${ms}ms"
-        ms < 60000 -> "${ms / 1000}s"
-        else -> "${ms / 60000}m${(ms % 60000) / 1000}s"
-    }
+internal fun formatThemedDuration(ms: Long, @Suppress("UNUSED_PARAMETER") metaStyle: EchoMessageMetaStyle): String = when {
+    ms < 1000 -> "${ms}ms"
+    ms < 60000 -> "${ms / 1000}s"
+    else -> "${ms / 60000}m${(ms % 60000) / 1000}s"
 }

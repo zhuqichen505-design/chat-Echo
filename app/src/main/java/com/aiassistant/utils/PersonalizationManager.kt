@@ -3,7 +3,7 @@ package com.aiassistant.utils
 import android.content.Context
 import androidx.core.content.edit
 
-/** 用户可选的应用视觉预设。值写入 SharedPreferences，未知值始终回退到 existing。 */
+/** 用户可选的应用视觉预设。值写入 SharedPreferences，未知值（含已归档主题）始终回退到 existing。 */
 object EchoAppearancePreset {
     const val EXISTING = "existing"
     const val CLEAR_SKY = "clear_sky"
@@ -12,18 +12,15 @@ object EchoAppearancePreset {
     const val MONO = "mono"
     const val DECKLE = "deckle"
     const val COTTON = "cotton"
-    const val FOLIO = "folio"
-    const val SONAR = "sonar"
     const val BAUHAUS = "bauhaus"
     const val CELADON = "celadon"
     const val BLUEPRINT = "blueprint"
     const val LACQUER = "lacquer"
     const val EDITION = "edition"
-    const val SCREENING = "screening"
 
     val values = listOf(
-        EXISTING, CLEAR_SKY, NIGHT_VOYAGE, INDEX, MONO, DECKLE, COTTON, FOLIO, SONAR, BAUHAUS,
-        CELADON, BLUEPRINT, LACQUER, EDITION, SCREENING
+        EXISTING, CLEAR_SKY, NIGHT_VOYAGE, INDEX, MONO, DECKLE, COTTON, BAUHAUS,
+        CELADON, BLUEPRINT, LACQUER, EDITION
     )
 
     fun sanitize(value: String?): String = value?.takeIf { it in values } ?: EXISTING

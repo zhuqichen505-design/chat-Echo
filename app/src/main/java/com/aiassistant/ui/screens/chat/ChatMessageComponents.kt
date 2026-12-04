@@ -605,16 +605,13 @@ internal fun MessageBubble(
         themeStyle.frameOrnament == EchoFrameOrnament.SkyHorizon -> if (isUser) 22.dp else 20.dp
         themeStyle.frameOrnament == EchoFrameOrnament.CeramicRim -> 20.dp
         themeStyle.frameOrnament == EchoFrameOrnament.BlueprintBrackets -> 2.dp
-        themeStyle.frameOrnament == EchoFrameOrnament.LacquerDoubleFrame -> 10.dp
+        themeStyle.frameOrnament == EchoFrameOrnament.LacquerDoubleFrame -> 12.dp
         themeStyle.frameOrnament == EchoFrameOrnament.IndexTab -> if (isUser) 6.dp else 4.dp
         themeStyle.frameOrnament == EchoFrameOrnament.CropMarks -> 2.dp
-        themeStyle.frameOrnament == EchoFrameOrnament.ReelPerforation -> if (isUser) 9.dp else 7.dp
         themeStyle.frameOrnament == EchoFrameOrnament.VoyageCompass -> if (isUser) 12.dp else 10.dp
         themeStyle.frameOrnament == EchoFrameOrnament.SwissRule -> 4.dp
         themeStyle.frameOrnament == EchoFrameOrnament.DeckleSpine -> if (isUser) 6.dp else 4.dp
         themeStyle.frameOrnament == EchoFrameOrnament.LetterSlip -> if (isUser) 8.dp else 6.dp
-        themeStyle.frameOrnament == EchoFrameOrnament.FolioMargin -> 4.dp
-        themeStyle.frameOrnament == EchoFrameOrnament.SonarReticle -> if (isUser) 10.dp else 8.dp
         themeStyle.frameOrnament == EchoFrameOrnament.BauhausBlock -> if (isUser) 3.dp else 2.dp
         themeStyle.cutCorners -> if (isUser) 10.dp else 8.dp
         themeStyle.hardShadow -> if (isUser) 3.dp else 2.dp
@@ -627,11 +624,9 @@ internal fun MessageBubble(
         themeStyle.frameOrnament == EchoFrameOrnament.CeramicRim ->
             if (isUser) RoundedCornerShape(20.dp, 6.dp, 20.dp, 20.dp) else RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp)
         themeStyle.frameOrnament == EchoFrameOrnament.BlueprintBrackets -> RoundedCornerShape(2.dp)
-        themeStyle.frameOrnament == EchoFrameOrnament.LacquerDoubleFrame -> RoundedCornerShape(10.dp)
+        themeStyle.frameOrnament == EchoFrameOrnament.LacquerDoubleFrame -> RoundedCornerShape(12.dp)
         themeStyle.frameOrnament == EchoFrameOrnament.IndexTab -> RoundedCornerShape(if (isUser) 6.dp else 4.dp)
         themeStyle.frameOrnament == EchoFrameOrnament.CropMarks -> RoundedCornerShape(2.dp)
-        themeStyle.frameOrnament == EchoFrameOrnament.ReelPerforation ->
-            RoundedCornerShape(if (isUser) 9.dp else 7.dp)
         themeStyle.frameOrnament == EchoFrameOrnament.VoyageCompass ->
             RoundedCornerShape(if (isUser) 12.dp else 10.dp)
         themeStyle.frameOrnament == EchoFrameOrnament.SwissRule -> RoundedCornerShape(4.dp)
@@ -639,9 +634,6 @@ internal fun MessageBubble(
             RoundedCornerShape(if (isUser) 6.dp else 4.dp)
         themeStyle.frameOrnament == EchoFrameOrnament.LetterSlip ->
             RoundedCornerShape(if (isUser) 8.dp else 6.dp)
-        themeStyle.frameOrnament == EchoFrameOrnament.FolioMargin -> RoundedCornerShape(4.dp)
-        themeStyle.frameOrnament == EchoFrameOrnament.SonarReticle ->
-            CutCornerShape(if (isUser) 10.dp else 8.dp)
         themeStyle.frameOrnament == EchoFrameOrnament.BauhausBlock ->
             RoundedCornerShape(if (isUser) 3.dp else 2.dp)
         themeStyle.cutCorners -> CutCornerShape(if (isUser) 10.dp else 8.dp)
@@ -851,43 +843,16 @@ internal fun MessageBubble(
                 } else if (isUser) {
                     Modifier.padding(
                         start = 14.dp,
-                        top = if (themeStyle.frameOrnament == EchoFrameOrnament.ReelPerforation ||
-                            themeStyle.frameOrnament == EchoFrameOrnament.IndexTab
-                        ) 13.dp else 10.dp,
+                        top = if (themeStyle.frameOrnament == EchoFrameOrnament.IndexTab) 13.dp else 10.dp,
                         end = 14.dp,
                         bottom = 10.dp
                     )
                 } else {
-                    val marginalia = themeStyle.messageMetaStyle == EchoMessageMetaStyle.Marginalia
-                    val marginColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
-                    val marginSecondary = MaterialTheme.colorScheme.secondary.copy(alpha = 0.26f)
                     val extraHPad = readingMetrics.horizontalExtraPaddingDp.dp
                     Modifier
                         .fillMaxWidth()
-                        .then(
-                            if (marginalia) Modifier.drawBehind {
-                                drawLine(
-                                    color = marginColor,
-                                    start = Offset(2.dp.toPx(), 4.dp.toPx()),
-                                    end = Offset(2.dp.toPx(), size.height - 4.dp.toPx()),
-                                    strokeWidth = 1.dp.toPx()
-                                )
-                                drawLine(
-                                    color = marginSecondary,
-                                    start = Offset(4.4.dp.toPx(), 4.dp.toPx()),
-                                    end = Offset(4.4.dp.toPx(), size.height - 4.dp.toPx()),
-                                    strokeWidth = 0.55.dp.toPx()
-                                )
-                                drawCircle(
-                                    color = marginColor.copy(alpha = 0.78f),
-                                    radius = 1.6.dp.toPx(),
-                                    center = Offset(2.dp.toPx(), 5.5.dp.toPx()),
-                                    style = Stroke(width = 0.75.dp.toPx())
-                                )
-                            } else Modifier
-                        )
                         .padding(
-                            start = (if (marginalia) 11.dp else 4.dp) + extraHPad,
+                            start = 4.dp + extraHPad,
                             top = 4.dp,
                             end = 4.dp + extraHPad,
                             bottom = 4.dp
@@ -2150,8 +2115,6 @@ internal fun MessageFooter(
     val responseTimeInThinkingBubble = thinkingTokensInThinkingBubble
     val themeStyle = LocalEchoThemeStyle.current
     val metaStyle = themeStyle.messageMetaStyle
-    val isCinemaSubtitle = metaStyle == EchoMessageMetaStyle.TimecodeSubtitle
-    val isTelemetryChip = metaStyle == EchoMessageMetaStyle.Telemetry
     val isDraftStamp = metaStyle == EchoMessageMetaStyle.DraftStamp
     val isBoxedStamp = metaStyle in listOf(
         EchoMessageMetaStyle.CatalogueStamp,
@@ -2165,14 +2128,13 @@ internal fun MessageFooter(
         modifier = modifier.padding(top = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 左侧元数据：时间戳、Token 等支持水平横向滚动；按主题适配字幕条/遥测框/蓝图图签/印章微框
+        // 左侧元数据：时间戳、Token 等支持水平横向滚动；按主题适配蓝图图签/印章微框
         val metaRowContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .then(
                     when {
-                        isCinemaSubtitle -> Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        isTelemetryChip || isDraftStamp -> Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        isDraftStamp -> Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                         isBoxedStamp -> Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                         else -> Modifier
                     }
@@ -2244,24 +2206,6 @@ internal fun MessageFooter(
             contentAlignment = if (endAlignMetadata) Alignment.CenterEnd else Alignment.CenterStart
         ) {
             when {
-                isCinemaSubtitle -> {
-                    Surface(
-                        shape = EchoGlassControlShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f))
-                    ) {
-                        metaRowContent()
-                    }
-                }
-                isTelemetryChip -> {
-                    Surface(
-                        shape = CutCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.50f),
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
-                    ) {
-                        metaRowContent()
-                    }
-                }
                 isDraftStamp -> {
                     val accent = MaterialTheme.colorScheme.secondary
                     Surface(

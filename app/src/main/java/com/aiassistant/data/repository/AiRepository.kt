@@ -393,17 +393,7 @@ class AiRepository(
         apiConfigDao.getAllConfigs(),
         apiConfigOrderTrigger
     ) { configs: List<ApiConfig>, _: Int ->
-        val order = personalizationManager.getApiConfigOrder()
-        if (order.isEmpty()) {
-            configs
-        } else {
-            val orderMap = order.withIndex().associate { it.value to it.index }
-            configs.sortedWith(
-                compareBy<ApiConfig> { orderMap[it.id] ?: Int.MAX_VALUE }
-                    .thenByDescending { it.isDefault }
-                    .thenBy { it.name }
-            )
-        }
+        sortApiConfigsByOrder(configs, personalizationManager.getApiConfigOrder())
     }
 
     fun saveApiConfigOrder(order: List<Long>) {
@@ -424,28 +414,46 @@ class AiRepository(
     suspend fun getDefaultApiConfig(): ApiConfig? {
         val defaultCfg = apiConfigDao.getDefaultConfig()
         if (defaultCfg != null && defaultCfg.isEnabled) return defaultCfg
-        return apiConfigDao.getEnabledConfigs().first().firstOrNull()
+        return getEnabledApiConfigs().first().firstOrNull()
     }
 
-    fun getEnabledApiConfigs(): Flow<List<ApiConfig>> = apiConfigDao.getEnabledConfigs()
+    fun getEnabledApiConfigs(): Flow<List<ApiConfig>> =
+        getAllApiConfigs().map { configs -> configs.filter { it.isEnabled } }
 
-    suspend fun setApiConfigEnabled(id: Long, isEnabled: Boolean) {
+    suspend fun setApiConfigEnabled(id: Long, isEnabled: Boolean): Boolean {
+        if (isEnabled) {
+            val target = getDecryptedConfig(id) ?: return false
+            if (!ApiConfigValidation.isCompleteForEnabling(target)) {
+                return false
+            }
+        }
         apiConfigDao.setConfigEnabled(id, isEnabled)
+        return true
     }
 
     suspend fun saveApiConfig(config: ApiConfig): Long {
+        val rawApiKey = config.apiKey.trim()
         // 检查apiKey是否已经加密（以 enc:v1: 标头为准）
-        val apiKeyToSave = if (isAlreadyEncrypted(config.apiKey)) {
+        val apiKeyToSave = if (isAlreadyEncrypted(rawApiKey)) {
             // 如果key已经带有 enc:v1: 密文标头，保持原密文
-            config.apiKey
+            rawApiKey
         } else {
-            // 否则加密并打上 enc:v1: 标头
-            cryptoManager.encrypt(config.apiKey)
+            // 否则加密并打上 enc:v1: 标头（空串保持为空，避免空白串被加密成伪非空密文）
+            cryptoManager.encrypt(rawApiKey)
         }
 
-        // 自动补全URL
+        // 合法地址自动规范化；草稿配置的地址尚未填写或暂未成形时保留去空白原文以便落库
         val normalizedConfig = config.copy(apiKey = apiKeyToSave)
-        val finalConfig = normalizeUrl(normalizedConfig)
+        val normalizedUrlConfig = normalizeUrlOrTrim(normalizedConfig)
+        val canEnable = ApiConfigValidation.isCompleteForEnabling(
+            baseUrl = normalizedUrlConfig.baseUrl,
+            apiType = normalizedUrlConfig.apiType,
+            apiKey = rawApiKey,
+            modelName = normalizedUrlConfig.modelName
+        )
+        val finalConfig = normalizedUrlConfig.copy(
+            isEnabled = normalizedUrlConfig.isEnabled && canEnable
+        )
 
         return if (config.id == 0L) {
             val existing = apiConfigDao.getConfigByIdentity(
@@ -473,9 +481,12 @@ class AiRepository(
         }
     }
 
-    // 保存和发送共用地址规则，显式服务路径不能再次追加 /v1。
-    private fun normalizeUrl(config: ApiConfig): ApiConfig =
-        config.copy(baseUrl = normalizeApiBaseUrl(config.baseUrl, config.apiType))
+    // 保存和发送共用地址规则，显式服务路径不能再次追加 /v1；未填写完整的草稿保留去空白原文。
+    private fun normalizeUrlOrTrim(config: ApiConfig): ApiConfig =
+        config.copy(
+            baseUrl = runCatching { normalizeApiBaseUrl(config.baseUrl, config.apiType) }
+                .getOrElse { config.baseUrl.trim() }
+        )
 
     // 检查是否已经加密
     private fun isAlreadyEncrypted(value: String): Boolean {
@@ -8722,7 +8733,7 @@ class AiRepository(
         selectedModelDao.getEnabledModelsByConfig(apiConfigId)
 
     suspend fun getAllVisibleChatModelOptions(): List<ChatModelOption> = withContext(Dispatchers.IO) {
-        val configs = apiConfigDao.getAllConfigs().first().filter { it.isEnabled }
+        val configs = getAllApiConfigs().first().filter { it.isEnabled }
         configs.flatMap { config ->
             val savedModels = selectedModelDao.getModelsByConfig(config.id).first()
             val selectedModels = savedModels.filter { it.isEnabled }
@@ -9216,7 +9227,7 @@ class AiRepository(
                 val conv = conversationDao.getConversationById(conversationId)
                 targetConfig = conv?.apiConfigId?.let { getDecryptedConfig(it) }?.takeIf { it.isEnabled }
                     ?: getDefaultApiConfig()
-                    ?: apiConfigDao.getAllConfigs().first().firstOrNull { it.isEnabled }
+                    ?: getEnabledApiConfigs().first().firstOrNull()
                 targetModel = conv?.modelName?.takeIf { it.isNotBlank() } ?: targetConfig?.modelName
             }
             val cfg = targetConfig ?: error("未找到可用的 API 配置")
@@ -9613,4 +9624,17 @@ class AiRepository(
             results.toList()
         }
     }
+}
+
+internal fun sortApiConfigsByOrder(
+    configs: List<ApiConfig>,
+    order: List<Long>
+): List<ApiConfig> {
+    if (order.isEmpty()) return configs
+    val orderMap = order.withIndex().associate { it.value to it.index }
+    return configs.sortedWith(
+        compareBy<ApiConfig> { orderMap[it.id] ?: Int.MAX_VALUE }
+            .thenByDescending { it.isDefault }
+            .thenBy { it.name }
+    )
 }

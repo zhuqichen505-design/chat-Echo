@@ -1,7 +1,7 @@
 # Echo UI 与主题设计流程及规范
 
-> **最后同步日期**：2026-12-02
-> **同步基线**：Echo v2.9.12/247（全量 15 套主题微工艺深化与对话消息底栏交互图标升级）
+> **最后同步日期**：2026-12-04
+> **同步基线**：Echo v2.9.14/249（主题精简与差异化、设置悬浮下拉与 API 管理体验升级）
 > **权威状态**：本文档是 Echo 项目 UI 与主题设计的单一事实规范；源码实现与本文档发生冲突时，以仓库实际代码和用户最新指令为准，并**必须立即回写更新本文档**。
 
 ---
@@ -95,28 +95,28 @@
 
 ---
 
-## 3. 多维主题架构与 15 套主题矩阵
+## 3. 多维主题架构与 12 套主题矩阵
 
-Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑造完整视觉体验：
+Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑造完整视觉体验（已归档备用的「放映室 `screening`」「声呐 `sonar`」「拾页 `folio`」完整源码定义保存于仓库 `design/archived-themes/`，不参与 `app/src/main` 编译与 APK 打包；读取旧存档 ID 时由 `EchoAppearancePreset.sanitize()` 安全回退至 `existing`）：
 
 1. **双模式 ColorScheme**（`Theme.kt`）
 2. **形态几何与轮廓策略**（`EchoThemeStyle.kt`：`panelCornerRadius`、`controlCornerRadius`、`dialogCornerRadius`、`flatSurfaces`、`cutCorners`、`hardShadow`、`strongOutline`、`accentUserBubble`）
-3. **纸质/材质纹理 (`EchoPaperMaterial`)**：`None`, `Deckle`, `Cotton`, `Folio`, `Celadon`, `Lacquer`, `Newsprint`, `ProjectorGrain`, `SkyMist`, `IndexStock`, `NauticalVellum`（`EchoPaperTexture.kt` 固定随机种子生成 Tileable `ShaderBrush`，`paperBrushCache` 容量 24）
-4. **页面级底纹 (`EchoSurfacePattern`)**：15 套互异——`None`, `SkyCurrents`, `SonarGrid`, `CeladonCrackle`, `BlueprintDraft`, `LacquerFrame`, `IndexCatalogue`, `NewsRegister`, `FilmScanline`, `NauticalChart`, `SwissGrid`, `LetterColumns`, `BauhausGeometry`, `DeckleEdge`, `FolioMarginalia`
-5. **容器边框工艺 (`EchoFrameOrnament`)**：15 套互异——`None`, `SkyHorizon`, `CeramicRim`, `BlueprintBrackets`, `LacquerDoubleFrame`, `IndexTab`, `CropMarks`, `ReelPerforation`, `VoyageCompass`, `SwissRule`, `DeckleSpine`, `LetterSlip`, `FolioMargin`, `SonarReticle`, `BauhausBlock`
-6. **首页与分区版头 (`EchoHeaderStyle`)**：15 套互异——`Default`, `AiryHorizon`, `NauticalLog`, `CatalogueBar`, `SwissEditorial`, `BookPlate`, `VerseSlip`, `FolioChapter`, `TelemetryHud`, `BauhausBar`, `CeladonSeal`, `BlueprintSpec`, `LacquerPlaque`, `NewspaperMasthead`, `CinemaSlate`（含 `EchoSectionHeader` 15 套独立前导微标）
-7. **结构分隔线 (`EchoDividerStyle`)**：15 套互异——`Default`, `DoubleRule`, `DashedTick`, `HeavyEditorial`, `LiteraryOrnament`, `CatalogRule`, `FilmTrack`, `HorizonFade`, `VersePause`, `RadarPulse`, `CeramicWave`, `GiltDoubleRule`, `NauticalRhumb`, `FolioSectionRule`, `BauhausTriad`
-8. **Markdown 标题饰样与引用块 (`EchoMarkdownHeadingStyle`)**：15 套互异——`Default`, `EditorialRule`, `TechnicalPrefix`, `LiteraryChapter`, `GeometricBlock`, `CinemaCue`, `AiryHorizon`, `NauticalHeading`, `CatalogHeading`, `VerseHeading`, `FolioChapter`, `TelemetryHud`, `CeladonSeal`, `LacquerPlaque`, `SwissHeading`（引用块自适应全高且按主题分流）
-9. **消息元数据与计时格式 (`EchoMessageMetaStyle`)**：15 套互异——`Default`, `TimecodeSubtitle`, `Marginalia`, `Telemetry`, `CatalogueStamp`, `Logbook`, `SwissStamp`, `Colophon`, `VerseNote`, `GeometricTag`, `SealMark`, `PlaqueStamp`, `PressDateline`, `AiryNote`, `DraftStamp`
-10. **代码块语法高亮与表格版式 (`EchoCodeSyntaxStyle`)**：15 套主题协调语法调色板（浅/深双模式核心语义色对比度均 ≥ 4.5:1，墨白严格纯黑白灰 R==G==B）+ 主题语言标头 + 书本表/网格表/反色表头分流
-11. **界面排版韵律 (`Type.kt` -> `echoTypographyFor`)**：结合内置 `PaperFontFamily`（思源宋体）、`ClassicalSlenderFontFamily`（站酷小薇体：棉纸诗笺/青瓷）、`CrispSansFontFamily`（霞鹜新晰黑：晴空/墨白/构型/放映室）与等宽标签塑造字体差异
-12. **段落缩进、对话气泡与实时微缩预览 (`MarkdownText.kt`、`ChatMessageComponents.kt`、`SettingsAppearanceTab.kt`)**：首行缩进 `em` / 两端对齐 / 段落间距 + 用户气泡专属方向圆角与边饰 + 设置页实时响应浅深模式的微缩材质预览卡（`ThemePresetMiniPreview`）
+3. **纸质/材质纹理 (`EchoPaperMaterial`)**：`None`, `Deckle`, `Cotton`, `Celadon`, `Lacquer`, `Newsprint`, `SkyMist`, `IndexStock`, `NauticalVellum`（`EchoPaperTexture.kt` 固定随机种子生成 Tileable `ShaderBrush`，`paperBrushCache` 容量 24）
+4. **页面级底纹 (`EchoSurfacePattern`)**：12 套互异——`None`, `SkyCurrents`, `CeladonCrackle`, `BlueprintDraft`, `LacquerFrame`, `IndexCatalogue`, `NewsRegister`, `NauticalChart`, `SwissGrid`, `LetterColumns`, `BauhausGeometry`, `DeckleEdge`
+5. **容器边框工艺 (`EchoFrameOrnament`)**：12 套互异——`None`, `SkyHorizon`, `CeramicRim`, `BlueprintBrackets`, `LacquerDoubleFrame`, `IndexTab`, `CropMarks`, `VoyageCompass`, `SwissRule`, `DeckleSpine`, `LetterSlip`, `BauhausBlock`
+6. **首页与分区版头 (`EchoHeaderStyle`)**：12 套互异——`Default`, `AiryHorizon`, `NauticalLog`, `CatalogueBar`, `SwissEditorial`, `BookPlate`, `VerseSlip`, `BauhausBar`, `CeladonSeal`, `BlueprintSpec`, `LacquerPlaque`, `NewspaperMasthead`（含 `EchoSectionHeader` 12 套独立前导微标）
+7. **结构分隔线 (`EchoDividerStyle`)**：12 套互异——`Default`, `DoubleRule`, `DashedTick`, `HeavyEditorial`, `LiteraryOrnament`, `CatalogRule`, `HorizonFade`, `VersePause`, `CeramicWave`, `GiltDoubleRule`, `NauticalRhumb`, `BauhausTriad`
+8. **Markdown 标题饰样与引用块 (`EchoMarkdownHeadingStyle`)**：12 套互异——`Default`, `EditorialRule`, `TechnicalPrefix`, `LiteraryChapter`, `GeometricBlock`, `AiryHorizon`, `NauticalHeading`, `CatalogHeading`, `VerseHeading`, `CeladonSeal`, `LacquerPlaque`, `SwissHeading`（引用块自适应全高且按主题分流）
+9. **消息元数据与计时格式 (`EchoMessageMetaStyle`)**：12 套互异——`Default`, `CatalogueStamp`, `Logbook`, `SwissStamp`, `Colophon`, `VerseNote`, `GeometricTag`, `SealMark`, `PlaqueStamp`, `PressDateline`, `AiryNote`, `DraftStamp`
+10. **代码块语法高亮与表格版式 (`EchoCodeSyntaxStyle`)**：12 套主题协调语法调色板（浅/深双模式核心语义色对比度均 ≥ 4.5:1，墨白严格纯黑白灰 R==G==B）+ 主题语言标头 + 书本表/网格表/反色表头分流
+11. **界面排版韵律 (`Type.kt` -> `echoTypographyFor`)**：结合内置 `PaperFontFamily`（思源宋体：毛边文库全文、晨刊粗体刊头、索引标题）、`ClassicalSlenderFontFamily`（站酷小薇体：棉纸诗笺/青瓷/漆匣标题）、`CrispSansFontFamily`（霞鹜新晰黑：晴空/墨白/构型标题与晴空/晨刊正文）、系统无衬线（漆匣正文）与等宽标签塑造字体差异
+12. **段落缩进、对话气泡与实时微缩预览 (`MarkdownText.kt`、`ChatMessageComponents.kt`、`SettingsAppearanceTab.kt`)**：毛边文库保留 2.0em 典籍首行缩进与两端对齐，漆匣与晨刊取消首行缩进采用左对齐以强化三者区隔 + 用户气泡专属方向圆角与边饰 + 设置页实时响应浅深模式的微缩材质预览卡（`ThemePresetMiniPreview`）
 
 ### 3.1 主题差异化红线
-- **全维唯一约束**：全部 **15 套主题**在 `surfacePattern`、`frameOrnament`、`headerStyle`、`dividerStyle`、`markdownHeadingStyle`、`messageMetaStyle` 与 `codeSyntaxStyle` 七个维度上**必须各自互异**，由 `UiPolishRegressionTest.allFifteenPresetsHaveUniqueStructuralChromeAndSyntaxPalettes` 自动守护。
+- **全维唯一约束**：全部 **12 套活跃主题**在 `surfacePattern`、`frameOrnament`、`headerStyle`、`dividerStyle`、`markdownHeadingStyle`、`messageMetaStyle` 与 `codeSyntaxStyle` 七个维度上**必须各自互异**，由 `UiPolishRegressionTest.allTwelvePresetsHaveUniqueStructuralChromeAndReadableSyntaxPalettes` 自动守护。
 - **反干扰约束**：所有 `echoPaperTexture`、`echoThemeFrameOrnament` 与 `echoThemeHardShadow` 均运行在 `drawBehind` / `drawWithContent` 绘制层，**严禁拦截触控点击或文本划选**；纹理保持固定确定性种子与低对比度，保证长文阅读不刺眼。
 
-### 3.2 现行 15 套主题预设对照表
+### 3.2 现行 12 套活跃主题预设对照表
 
 | ID (`EchoAppearancePreset`) | 名称 | 圆角 (面板/控件/弹窗 dp) | 材质 (`PaperMaterial`) | 底纹 (`SurfacePattern`) | 框饰 (`FrameOrnament`) | 版头 (`HeaderStyle`) | 特殊标志 |
 |---|---|---|---|---|---|---|---|
@@ -125,16 +125,15 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 | `night_voyage` | 夜航 | 12 / 8 / 16 | `NauticalVellum` | `NauticalChart` | `VoyageCompass` | `NauticalLog` | 大圆航向弧 + 黄铜四芒星 + 航程分隔 `NauticalRhumb` |
 | `index` | 索引 | 6 / 4 / 8 | `IndexStock` | `IndexCatalogue` | `IndexTab` | `CatalogueBar` | `strongOutline` + 朱红双栏 + 中央归档圆孔 + 挂签 |
 | `mono` | 墨白 | 4 / 3 / 6 | `None` | `SwissGrid` | `SwissRule` | `SwissEditorial` | `isMonochrome` + 纯黑白代码高亮 + 反色表头 + `SwissHeading` |
-| `deckle` | 毛边文库 | 6 / 6 / 12 | `Deckle` | `DeckleEdge` | `DeckleSpine` | `BookPlate` | 2em 缩进 + 双层毛边 + 针脚孔眼 + 书叶菱饰章尾 |
+| `deckle` | 毛边文库 | 6 / 6 / 12 | `Deckle` | `DeckleEdge` | `DeckleSpine` | `BookPlate` | 暖旧羊皮书页 + 鞍褐/苔绿 + 全书宋 + 2em 典籍缩进 + 双层毛边与针脚孔眼 |
 | `cotton` | 棉纸诗笺 | 8 / 8 / 14 | `Cotton` | `LetterColumns` | `LetterSlip` | `VerseSlip` | 乌丝栏折角回钩 + 小薇诗题 + 四端折饰 + 三点诗节 |
-| `folio` | 拾页 | 4 / 4 / 8 | `Folio` | `FolioMarginalia` | `FolioMargin` | `FolioChapter` | 0.8em 缩进 + 双栏朱墨批注 + 节刻 + 双柱分隔 `FolioSectionRule` |
-| `sonar` | 声呐 | 12 / 8 / 16 | `None` | `SonarGrid` | `SonarReticle` | `TelemetryHud` | `cutCorners` 45° 高亮切角 + 静态扫描扇区与回波点 + 荧光代码 |
 | `bauhaus` | 构型 | 3 / 3 / 4 | `None` | `BauhausGeometry` | `BauhausBlock` | `BauhausBar` | `hardShadow` + `strongOutline` + 三色引文柱 + `BauhausTriad` |
 | `celadon` | 青瓷 | 20 / 14 / 24 | `Celadon` | `CeladonCrackle` | `CeramicRim` | `CeladonSeal` | 金丝铁线冰裂 + 小薇宋题 + 渐隐玉釉/暖金双唇 + 涟漪玉环 |
 | `blueprint` | 蓝图 | 2 / 2 / 4 | `None` | `BlueprintDraft` | `BlueprintBrackets` | `BlueprintSpec` | 双轴标尺 + 右下 CAD 图签格 + 红铅基准点 + `DraftStamp` |
-| `lacquer` | 漆匣 | 10 / 8 / 14 | `Lacquer` | `LacquerFrame` | `LacquerDoubleFrame` | `LacquerPlaque` | 1.2em 缩进 + 四角完整回纹 + 描金菱扣匾额 + 金朱双线 |
-| `edition` | 晨刊 | 2 / 2 / 4 | `Newsprint` | `NewsRegister` | `CropMarks` | `NewspaperMasthead` | `strongOutline` + 1.6em 缩进 + 十字套准靶 `⊕` + 书本表 |
-| `screening` | 放映室 | 8 / 5 / 10 | `ProjectorGrain` | `FilmScanline` | `ReelPerforation` | `CinemaSlate` | `strongOutline` + 银盐/暗房齿孔片门 + 裁切斜纹场记 + TC 时间码 |
+| `lacquer` | 漆匣 | 12 / 8 / 16 | `Lacquer` | `LacquerFrame` | `LacquerDoubleFrame` | `LacquerPlaque` | 绯红绢底/黑曜深漆 + 朱红/镏金/碧玉 + 小薇标头配无衬线正文 + 无首行缩进 + 四角回纹 |
+| `edition` | 晨刊 | 2 / 2 / 4 | `Newsprint` | `NewsRegister` | `CropMarks` | `NewspaperMasthead` | 冷灰蓝新闻纸/深夜印厂灰蓝 + 油墨青灰/赭石 + 粗宋刊头配晰黑正文与等宽电讯标 + 无缩进 + `⊕` 套准靶 |
+
+> 已归档备用主题（不打包进 APK，源码备份位于 `design/archived-themes/`）：`screening`（放映室）、`sonar`（声呐）、`folio`（拾页）。
 
 ---
 
@@ -143,8 +142,8 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 ### 4.1 液态玻璃 vs 实体材质双轨渲染
 - `EchoGlassCard` 与 `Modifier.echoHazePanel` 根据 `LocalEchoThemeStyle.current.flatSurfaces` 自动分流：
   - `flatSurfaces == false`（经典主题）：启用 Haze 实时模糊、半透明叠色、45° 折射高光与渐变微光描边；
-  - `flatSurfaces == true`（14 套风格主题）：转为不透明纸质/实体表面，叠加 `echoThemeHardShadow`、`echoPaperTexture()`、自适应描边（`strongOutline` 时 `1.6.dp`）与 `echoThemeFrameOrnament()`。
-- **下拉菜单防斑块与独立浮层规范**：`EchoGlassDropdownMenu` 与 `EchoAnchoredDropdownPopup` 必须保持不透明自绘 `Popup`（`surfaceTint` 5% 合成 `surface`），`tonalElevation = 0.dp`、`shadowElevation = 0.dp`，消除半透明菜单透字与黑边；列表型选择器（如 API 配置页「新对话默认 API」）必须以 `EchoAnchoredDropdownPopup` 独立浮层贴合触发卡片下方展开，**禁止**以页内 `AnimatedVisibility` 挤压并下推页面下方内容。
+  - `flatSurfaces == true`（11 套风格主题）：转为不透明纸质/实体表面，叠加 `echoThemeHardShadow`、`echoPaperTexture()`、自适应描边（`strongOutline` 时 `1.6.dp`）与 `echoThemeFrameOrnament()`。
+- **下拉菜单防斑块与独立浮层规范**：`EchoGlassDropdownMenu` 与 `EchoAnchoredDropdownPopup` 必须保持不透明自绘 `Popup`（`surfaceTint` 5% 合成 `surface`），`tonalElevation = 0.dp`、`shadowElevation = 0.dp`，消除半透明菜单透字与黑边；列表型选择器（如 API 配置页「新对话默认 API」「全部 API」快捷入口、外观设置「正文排版方式」「正文字体」）必须以 `EchoAnchoredDropdownPopup` 独立浮层贴合触发控件下方展开，**禁止**以页内 `AnimatedVisibility` 挤压并下推页面下方内容。
 
 ### 4.2 全局几何与输入框手柄联动
 - 全局形状令牌：`EchoGlassDialogShape`、`EchoGlassPagePanelShape`、`EchoGlassControlShape`、`EchoGlassInputShape`、`EchoGlassSubPanelShape`、`EchoGlassCompactPanelShape`、`EchoGlassIconButtonShape`。
@@ -158,10 +157,10 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 ### 4.3 宽屏自适应与布局解耦（`EchoAdaptiveLayout.kt`）
 - 窗口断点：`Compact`（< 600dp）、`Medium`（600–839dp）、`Expanded`（≥ 840dp）。
 - `echoContentInset(base, maxContentWidth)` 在大屏对称收拢内容列宽：设置页 / 首页 / 历史页默认 `720.dp`，对话消息列与输入栏上限为 `900.dp`。
-- **首页布局与主题完全解耦**：`EchoHomeLayoutStyle`（`FOCUS` 聚焦对话 / `WORKBENCH` 侧栏工作台）独立于 15 套配色预设与阅读设置，仅控制导航与会话列表排布。
+- **首页布局与主题完全解耦**：`EchoHomeLayoutStyle`（`FOCUS` 聚焦对话 / `WORKBENCH` 侧栏工作台）独立于 12 套配色预设与阅读设置，仅控制导航与会话列表排布。
 
 ### 4.4 创作阅读页与正文字体独立规范
-创作阅读排版（`EchoStoryReadingStyle`）与创作正文字体（`EchoStoryFont`）**独立于 15 套主题预设**，支持通过 `applyReadingStyleToChats` 与 `applyReadingFontToChats` 各自控制是否应用到普通对话，**设置页与操作控件永不继承正文字体层**：
+创作阅读排版（`EchoStoryReadingStyle`）与创作正文字体（`EchoStoryFont`）**独立于 12 套主题预设**，支持通过 `applyReadingStyleToChats` 与 `applyReadingFontToChats` 各自控制是否应用到普通对话，**设置页与操作控件永不继承正文字体层**：
 - **6 种创作阅读页 (`EchoStoryReadingStyle`)**：
   - `immersive`（沉浸叙事）：1.95x 行高，用户消息去气泡改为左侧细引线
   - `plain`（简洁正文）：1.65x 行高，标准气泡
@@ -185,6 +184,7 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 - **稳定身份**：必须使用业务稳定 ID（如配置 ID、Key UUID、模型名、消息 ID），严禁使用列表下标作 Key；外部列表容器必须配合 `key(itemId)` 使用。
 - **精确间距**：容器外围不得额外叠加未计入 `spacingPx` 的 `padding(vertical = ...)`；`reorderItem(..., spacingPx = ...)` 必须与父布局 `Arrangement.spacedBy(...)` 的真实像素值严格一致。
 - **视觉反馈与落座补偿**：仅激活拖拽项获得 `getItemLift(key)` 的缩放与投影；松手瞬间先按拖拽项实测高度同步抵消受影响非拖拽项的让位偏移，再并行播放落座与抬升回落动画，杜绝松手后双倍跳动与闪回。
+- **边缘自动滚动（`ReorderAutoScrollController`）**：长列表（如 `ApiConfigTab`）通过 `reorderDragHandle(..., autoScroll = ...)` 接入基于帧时钟的边缘热区自动滚动（`computeDragAutoScrollSpeedPxPerSec`），滚动实际消耗像素实时同步叠加至 `onDragDelta`，确保拖拽卡片跨屏长距离移动时持续跟手不中断且松手落座精准。
 
 ---
 
@@ -235,3 +235,4 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 | 2026-11-26 | 增补内置 14 款纯色背景粉彩/深色调校红线（§2.3）；新增 `EchoAnchoredDropdownPopup` 独立浮层选择器规范（§4.1）；将创作正文字体默认项改为 `system`（默认字体）并内置 5 款开源中文字体（`echo_literary/xiaowei/xihei/typewriter/calligraphy_regular.ttf`）与真实缩微排版预览卡 `StoryReadingPreviewCard`（§4.4）。 | v2.9.4/239 基线 + 10 项体验与视觉优化（未发版） |
 | 2026-11-29 | 全面重排创作模式 UI 与工作台排版：重构 `StoryUnifiedSettingsDialog` 为 6 分区居中 760dp 版心卡片化布局（写作/章节/人物/设定/时间线/工具），新增创作专属横滑状态条 `StoryStudioHudStrip` 与双端通用原地 Diff 精修弹窗 `InPlaceDiffRefineDialog`，升级 `StoryContextPanel` 与 `PlotActionDialog`（移除裸 Emoji 与硬编码 `14.sp`，统一 `EchoGlassCard`/`EchoSectionHeader`/`EchoTokens`/15 套主题自适应语义色）；普通对话默认零视觉侵入。 | API 对话体验全面升级（P0+P1+P2，未发版） |
 | 2026-12-02 | 全量 15 套主题逐个深度优化特点与微工艺（7 维全互异、15 套代码高亮与表格/引用块适配、小薇与晰黑字体接入、实时缩微材质预览卡），并同步升级对话消息底栏（用户/模型底栏交换收藏与编辑入口、统一铅笔图标、新增「铅笔 + 重新生成箭头」复合矢量符号 `EchoEditRegenerateIcon`、全底栏纯符号按键支持长按悬浮提示 `FooterTooltipActionButton`）。 | Echo v2.9.12/247 |
+| 2026-12-04 | 归档下线「放映室」「声呐」「拾页」三套主题至 `design/archived-themes/`（不编入 APK，旧值安全回落 `existing`），活跃主题精简为 12 套（7 维仍 100% 互异）；重设「毛边文库 / 漆匣 / 晨刊」浅深双模式色板、字族体系、圆角、段落缩进与代码高亮实现高辨识度区隔；外观设置「正文排版方式」与「正文字体」改为 `EchoAnchoredDropdownPopup` 悬浮展开列表；API 配置卡片略微收紧上下与行间留白、接入 `ReorderAutoScrollController` 边缘拖拽自动滚动并在标题栏右侧新增可展开的「全部 API」快捷入口。 | Echo v2.9.14/249 |

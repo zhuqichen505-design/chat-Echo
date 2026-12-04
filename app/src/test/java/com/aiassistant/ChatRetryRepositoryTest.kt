@@ -2637,4 +2637,139 @@ class ChatRetryRepositoryTest {
             } finally { Dispatchers.resetMain() }
         }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
+    @Test fun apiConfigOrderPropagatesToVisibleModelsAndOpenChatViewModel() = runBlocking {
+        newSingleThreadContext("api-order-propagation-main").use { main ->
+            Dispatchers.setMain(main)
+            try {
+                Fixture().use { f ->
+                    f.enableViewModel()
+                    val idA = f.db.apiConfigDao().insertConfig(
+                        ApiConfig(
+                            name = "Alpha",
+                            provider = "Alpha",
+                            apiType = "openai",
+                            baseUrl = "https://alpha.example.test/v1",
+                            apiKey = "enc:v1:alpha",
+                            modelName = "alpha-1",
+                            isEnabled = true
+                        )
+                    )
+                    val idB = f.db.apiConfigDao().insertConfig(
+                        ApiConfig(
+                            name = "Beta",
+                            provider = "Beta",
+                            apiType = "openai",
+                            baseUrl = "https://beta.example.test/v1",
+                            apiKey = "enc:v1:beta",
+                            modelName = "beta-1",
+                            isEnabled = true
+                        )
+                    )
+                    val idC = f.db.apiConfigDao().insertConfig(
+                        ApiConfig(
+                            name = "Gamma",
+                            provider = "Gamma",
+                            apiType = "openai",
+                            baseUrl = "https://gamma.example.test/v1",
+                            apiKey = "enc:v1:gamma",
+                            modelName = "gamma-1",
+                            isEnabled = true
+                        )
+                    )
+                    f.repository.replaceSelectedModels(idA, listOf("alpha-1", "alpha-2"), setOf("alpha-1", "alpha-2"))
+                    f.repository.replaceSelectedModels(idB, listOf("beta-1"), setOf("beta-1"))
+                    f.repository.replaceSelectedModels(idC, listOf("gamma-1"), setOf("gamma-1"))
+
+                    f.repository.saveApiConfigOrder(listOf(idC, idA, idB))
+                    assertEquals(listOf(idC, idA, idB), f.repository.getEnabledApiConfigs().first().map { it.id })
+                    assertEquals(
+                        listOf("gamma-1", "alpha-1", "alpha-2", "beta-1"),
+                        f.repository.getAllVisibleChatModelOptions().map { it.modelName }
+                    )
+
+                    val convId = f.db.conversationDao().insertConversation(
+                        Conversation(title = "order check", apiConfigId = idA, modelName = "alpha-1")
+                    )
+                    val vm = ChatViewModel(convId)
+                    try {
+                        withTimeout(5000) {
+                            while (vm.availableModelOptions.value.map { it.modelName } != listOf("gamma-1", "alpha-1", "alpha-2", "beta-1")) {
+                                delay(10)
+                            }
+                        }
+                        // 运行中调整 API 配置顺序，已打开的对话页模型列表必须自动跟随更新
+                        f.repository.saveApiConfigOrder(listOf(idB, idC, idA))
+                        withTimeout(5000) {
+                            while (vm.availableModelOptions.value.map { it.modelName } != listOf("beta-1", "gamma-1", "alpha-1", "alpha-2")) {
+                                delay(10)
+                            }
+                        }
+                        val settingsChoices = com.aiassistant.ui.screens.chat.chatSettingsModelOptions(
+                            vm.currentModelOption.value,
+                            vm.availableModelOptions.value
+                        )
+                        assertEquals(
+                            listOf("beta-1", "gamma-1", "alpha-1", "alpha-2"),
+                            settingsChoices.map { it.modelName }
+                        )
+                    } finally {
+                        vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
+    @Test fun draftApiConfigSavesDisabledAndBlocksEnableUntilComplete() = runBlocking {
+        Fixture().use { f ->
+            // 仅填写名称（尝试传 isEnabled = true）也必须安全落库并强制默认不启用
+            val draftId = f.repository.saveApiConfig(
+                ApiConfig(
+                    name = "仅填名称草稿",
+                    provider = "",
+                    baseUrl = "",
+                    apiKey = "",
+                    apiType = "openai",
+                    modelName = "",
+                    isEnabled = true
+                )
+            )
+            assertTrue(draftId > 0L)
+            val savedDraft = f.repository.getApiConfigById(draftId)
+            assertNotNull(savedDraft)
+            assertEquals("仅填名称草稿", savedDraft!!.name)
+            assertFalse("未完善草稿保存后必须默认不启用", savedDraft.isEnabled)
+            assertTrue("未启用草稿不应进入对话模型列表", f.repository.getAllVisibleChatModelOptions().isEmpty())
+
+            // 未满足原有条件时尝试启用必须被拦截
+            assertFalse(f.repository.setApiConfigEnabled(draftId, true))
+            assertFalse(f.repository.getApiConfigById(draftId)!!.isEnabled)
+
+            // 仅填写了无效地址和模型、缺少 API Key 依然不得启用
+            f.repository.saveApiConfig(
+                savedDraft.copy(
+                    baseUrl = "https://draft.example.test/v1",
+                    modelName = "draft-model",
+                    isEnabled = true
+                )
+            )
+            assertFalse(f.repository.getApiConfigById(draftId)!!.isEnabled)
+            assertFalse(f.repository.setApiConfigEnabled(draftId, true))
+
+            // 补全有效地址、Key 与模型后，可正常启用并进入可用模型列表
+            val updated = f.repository.getApiConfigById(draftId)!!.copy(
+                apiKey = "enc:v1:synthetic-completed-key",
+                isEnabled = false
+            )
+            f.repository.saveApiConfig(updated)
+            assertTrue(f.repository.setApiConfigEnabled(draftId, true))
+            val enabledCfg = f.repository.getApiConfigById(draftId)!!
+            assertTrue(enabledCfg.isEnabled)
+            assertEquals(listOf("draft-model"), f.repository.getAllVisibleChatModelOptions().map { it.modelName })
+        }
+    }
 }

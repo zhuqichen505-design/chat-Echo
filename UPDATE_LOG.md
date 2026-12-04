@@ -1,5 +1,43 @@
 # 维护记录
 
+## 2026-12-04 · 发布 Echo 2.9.14（主题精简与差异化、设置悬浮下拉与 API 管理 8 项体验优化）
+
+版本由 2.9.13/248 递增至 2.9.14/249（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+改动：
+1. **归档下线「放映室」「声呐」「拾页」三套主题（保留仓库备份、不编入 APK）**：
+   - 将 `screening`（放映室）、`sonar`（声呐）及定位重叠的 `folio`（拾页）完整源码定义归档至 `design/archived-themes/`（`README.md` 与 `archived_themes_reference.kt`，位于 Gradle `app/src/main` 之外，不参与 APK 编译打包）。
+   - 从 `PersonalizationManager.kt`（活跃主题精简为 12 套，旧存档 ID 经 `EchoAppearancePreset.sanitize()` 安全回落 `existing`）、`EchoThemeStyle.kt`、`Theme.kt`、`Type.kt`、`EchoPaperTexture.kt`、`EchoThemeChrome.kt`、`EchoSectionHeader.kt`、`SyntaxHighlighter.kt`、`MarkdownTableBlock.kt`、`MarkdownText.kt`、`ChatContextComponents.kt`、`ChatMessageComponents.kt`、`SettingsAppearanceTab.kt` 与 `SettingsScreen.kt`（`CurrentFeatureHighlights`）中清理对应活跃分支。
+2. **「毛边文库 / 漆匣 / 晨刊」视觉与排版特色重构**：
+   - `Theme.kt`、`Type.kt`、`EchoThemeStyle.kt`、`EchoPaperTexture.kt`、`MarkdownText.kt` 与 `SyntaxHighlighter.kt` 从浅/深色板、字体家族、圆角阶梯、段落缩进与代码高亮五维拉大区隔：
+     - **毛边文库 (`deckle`)**：暖旧羊皮书页（`#F2E6CC` / `#1F1811`）+ 鞍褐/苔绿 + 全套思源宋体 + 6dp 圆角 + 保留 2.0em 典籍首行缩进与两端对齐。
+     - **漆匣 (`lacquer`)**：浅色绯红绢底（`#F5EAEA`）配朱红/镏金/碧玉、深色黑曜深漆（`#0E0A0A`）配镏金/朱红 + 站酷小薇标题配现代无衬线正文 + 12dp 匣盒圆角 + 取消首行缩进左对齐。
+     - **晨刊 (`edition`)**：冷灰蓝新闻纸（`#E8ECEF` / `#101418`）+ 油墨青灰/赭石 + 思源宋体粗体刊头配霞鹜新晰黑正文与等宽电讯标 + 2dp 报纸直角 + 取消首行缩进左对齐。
+   - 全部 12 套活跃主题在 7 个结构维度上保持 100% 互异，浅/深双模式 13 组角色色对与代码高亮均满足 WCAG AA ≥ 4.5:1。
+3. **外观设置「正文排版方式」与「正文字体」悬浮展开列表**：
+   - `SettingsAppearanceTab.kt` 新增 `AppearanceAnchoredDropdownSelector`（复用 `EchoAnchoredDropdownPopup` 独立浮层），替换两项 `FlowRow` 芯片组；向下展开时覆盖浮层不挤压/不推动下方内容，字体列表实时渲染各字体的真实字形预览。
+4. **API 配置顺序同步至对话设置模型列表及全应用模型选择器**：
+   - `AiRepository.kt` 提取 `sortApiConfigsByOrder`，使 `getEnabledApiConfigs()`、`getDefaultApiConfig()` 回退、`getAllVisibleChatModelOptions()` 及内部回退统一走 `getAllApiConfigs()` 的自定义排序；`MainActivity.kt` 的新建创作会话页同步改为读取 `repository.getAllApiConfigs()`。
+   - `ChatModelSelectors.kt` 修复 `chatSettingsModelOptions()` 将当前模型强制置顶的问题，保持 `availableOptions` 的 API 配置顺序（仅缺失时追加兜底）。
+   - `ChatViewModel.kt` 新增单例订阅 `observeApiConfigChanges()` 监听 `repository.getAllApiConfigs()`，在设置页调整 API 顺序返回已打开的对话后即时刷新模型列表。
+5. **API 配置卡片间距收紧（不改变排版结构）**：
+   - `SettingsGlassCard` 新增可选 `contentPadding`（默认 `16.dp` 保持其他页面不变）；`ApiConfigCard` 收紧为 `vertical = 11.dp`、`EchoSwitch` 高度 `36.dp`、行间距 `2.dp`、`EchoIconButton(compact)` 高度 `32.dp`，使名称到顶部、名称到默认模型及默认模型到底部的留白略微缩减且三处比例均衡美观。
+6. **API 配置卡片拖动到边缘自动滚动页面**：
+   - `SmoothReorderState.kt` 新增 `ReorderAutoScrollController` 与 `computeDragAutoScrollSpeedPxPerSec`，`reorderDragHandle` 接入帧驱动边缘热区自动滚动并把实际 `scrollBy` 消耗像素实时叠加至 `onDragDelta`（含边缘起手防误触机制），松手归位精准。
+   - `SettingsScreen.kt` 将 `ApiConfigTab` 改为 `Column(Modifier.verticalScroll(scrollState))` 避免 `LazyColumn` 滚出视口销毁拖拽手柄，并实测可视窗口与列表顶缘接入自动滚动。
+7. **API 配置管理标题栏右侧可展开的全部 API 快捷列表**：
+   - 删除「按住手柄上下拖动可调整排序」提示文字，在标题栏右侧新增「全部 API (N)」悬浮下拉入口（`EchoAnchoredDropdownPopup`），按当前排序展示所有 API 配置（含状态徽章），点击条目直接打开对应 API 配置编辑页。
+8. **允许保存未完善 API 草稿（默认停用）与启用前完整度校验**：
+   - 新增 `data/repository/helpers/ApiConfigValidation.kt` 统一校验规则（`hasAnyDraftContent`、`isCompleteForEnabling`、`missingEnableRequirements`、`resolveSavedConfigName`）。
+   - `SettingsApiConfigDialog.kt` 放宽保存门禁至填写任意内容即可保存（跳过无效地址的轮询落库阻塞，缺名时按名称/厂商/模型/地址回退命名且绝不回显 Key），未满足原有三项条件（有效接口地址、非空 API Key、合法默认模型）时强制默认停用并清晰提示缺失项。
+   - `AiRepository.saveApiConfig` 兼容未成形地址（保留去空白原文）、修剪空白 Key 防止误加密并强制限制未完善配置 `isEnabled = false`；`AiRepository.setApiConfigEnabled` 返回 `Boolean` 并在启用前校验完整度；`SettingsScreen.kt` 在卡片与默认 API 选择器中展示「待完善」徽章并拦截对未完善草稿的启用或设为默认操作。
+9. **文档与回归测试**：
+   - 同步更新 `UI_THEME_DESIGN_SPEC.md`；更新 `UiPolishRegressionTest.kt`、`RetryPreferencesTest.kt`、`ApiChatExperienceUpgradesTest.kt` 并新增 `SmoothReorderTest.kt` 边缘自动滚动测试、`UiPolishRegressionTest.kt` 草稿校验测试及 `ChatRetryRepositoryTest.kt` 两项 Room + `ChatViewModel` 端到端回归测试（103 套件、1,240 → 1,245 项）。
+
+验证：冻结验收 `20261204-224620-766` 脚本 / Gradle 退出 0，526.262 秒；103 套件 / 1,245 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 45 秒；排他复制为本机发布目录 `Echo-v2.9.14.apk`（258 → 259 文件、257 → 258 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.14.apk` 46,048,479 字节，SHA-256 `7caf23365c15fac4f08c1b9c33df1b377eaa749dd26812445bb2360d1972f1d6`；`com.aiassistant`、2.9.14/249、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；446 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 181 张位图均与 2.9.13 逐字节一致；DEX 8,454,260 字节（-11,936 字节），唯一字符串 35,491 条（较 2.9.13 +90 / -102），42 条新增可读中文与 48 条新增 ASCII 字符串均核验完毕，隐私扫描新增命中 0。未连接真机，12 套主题观感、外观下拉列表、API 卡片尺寸/边缘拖拽滚动/右侧快捷列表及草稿保存待人工实机复验。
+
 ## 2026-12-04 · 发布 Echo 2.9.13（API 方括号模型名兼容、真实拉取报错诊断与流式滚动/思考展开修复）
 
 版本由 2.9.12/247 递增至 2.9.13/248（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。

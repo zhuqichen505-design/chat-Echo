@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.aiassistant.AiAssistantApp
 import com.aiassistant.R
 import com.aiassistant.data.repository.AiRepository
+import com.aiassistant.data.repository.helpers.ApiConfigValidation
 import com.aiassistant.data.repository.helpers.ApiEndpointHelper
 import com.aiassistant.domain.model.ApiConfig
 import com.aiassistant.domain.model.NamedApiKey
@@ -544,14 +545,38 @@ private fun ApiConfigEditorContent(
         }
     }
 
-    val canSave = rotationAddress.isSuccess && loadedRotationSettings.isSuccess &&
-        apiKey.isNotBlank() && cleanModelName(modelName) != null &&
-        rotationDraft.validationMessage == null && !isSaving && !resettingKeyHealth
+    val hasAnyDraftContent = ApiConfigValidation.hasAnyDraftContent(
+        name = name,
+        provider = provider,
+        baseUrl = baseUrl,
+        apiKey = apiKey,
+        modelName = modelName,
+        availableModels = availableModels,
+        hasKeyRemark = editableKeys.any { it.namedKey.name.isNotBlank() },
+        hasCustomAvatar = selectedApiAvatarUri != null || pendingAvatarBitmap != null
+    )
+    val isConfigComplete = ApiConfigValidation.isCompleteForEnabling(
+        baseUrl = baseUrl,
+        apiType = apiType,
+        apiKey = apiKey,
+        modelName = modelName
+    )
+    val missingEnableRequirements = ApiConfigValidation.missingEnableRequirements(
+        baseUrl = baseUrl,
+        apiType = apiType,
+        apiKey = apiKey,
+        modelName = modelName
+    )
+    val effectiveEnabled = isConfigEnabled && isConfigComplete
+    val hasValidRotationAddress = rotationAddress.isSuccess
+    val rotationReadyToSave = !hasValidRotationAddress ||
+        (loadedRotationSettings.isSuccess && rotationDraft.validationMessage == null)
+    val canSave = hasAnyDraftContent && rotationReadyToSave && !isSaving && !resettingKeyHealth
 
-    // 页面自己完成落库：先保证配置本体保存，再同步模型清单、头像与轮询设置。
+    // 页面自己完成落库：允许保存未完善草稿（默认停用）；符合原有要求时才可正常启用。
     val performSave: () -> Unit = {
-        val rotationSettings = rotationDraft.toSettingsOrNull()
-        if (rotationSettings != null && canSave) {
+        val rotationSettings = if (hasValidRotationAddress) rotationDraft.toSettingsOrNull() else null
+        if (canSave && (!hasValidRotationAddress || rotationSettings != null)) {
             isSaving = true
             scope.launch {
                 try {
@@ -560,14 +585,21 @@ private fun ApiConfigEditorContent(
                     val enabledModels = (enabledModelNames + modelName)
                         .mapNotNull { cleanModelName(it) }
                         .toSet()
+                    val resolvedName = ApiConfigValidation.resolveSavedConfigName(
+                        name = name,
+                        provider = provider,
+                        modelName = cleanedCurrentModel,
+                        baseUrl = baseUrl
+                    )
+                    val trimmedProvider = provider.trim()
                     // 重试保存时沿用已落库配置，编辑既有配置时完整保留采样/思考/联网/停止词等未在本页修改的参数。
                     val persisted = if (persistedConfigId > 0L) repository.getApiConfigById(persistedConfigId) else null
                     val baseConfig = persisted ?: config
                     val now = System.currentTimeMillis()
                     val configToSave = (baseConfig ?: ApiConfig(
-                        name = name.ifBlank { provider },
-                        provider = provider,
-                        baseUrl = baseUrl,
+                        name = resolvedName,
+                        provider = trimmedProvider,
+                        baseUrl = baseUrl.trim(),
                         apiKey = apiKey,
                         apiType = apiType,
                         modelName = cleanedCurrentModel,
@@ -581,19 +613,20 @@ private fun ApiConfigEditorContent(
                         updatedAt = now
                     )).copy(
                         id = persistedConfigId,
-                        name = name.ifBlank { provider },
-                        provider = provider,
-                        baseUrl = baseUrl,
+                        name = resolvedName,
+                        provider = trimmedProvider,
+                        baseUrl = baseUrl.trim(),
                         apiKey = apiKey,
                         apiType = apiType,
                         modelName = cleanedCurrentModel,
                         availableModels = modelNames.takeIf { it.isNotEmpty() }?.let { gson.toJson(it) },
-                        isEnabled = isConfigEnabled,
+                        isEnabled = effectiveEnabled,
                         updatedAt = now
                     )
+                    val hadExistingRecord = persistedConfigId > 0L
                     val savedId = repository.saveApiConfig(configToSave)
                     persistedConfigId = savedId
-                    if (modelNames.isNotEmpty()) {
+                    if (modelNames.isNotEmpty() || hadExistingRecord) {
                         repository.replaceSelectedModels(
                             apiConfigId = savedId,
                             modelNames = modelNames,
@@ -608,14 +641,25 @@ private fun ApiConfigEditorContent(
                     selectedApiAvatarUri?.let { uri ->
                         AvatarManager.saveApiModelAvatarFromUri(context, savedId, uri)
                     }
-                    val rotationSaved = withContext(Dispatchers.IO) {
-                        runCatching {
-                            AiAssistantApp.instance.personalizationManager.apiKeyRotationManager.saveSettings(
-                                baseUrl, apiType, rotationSettings
-                            )
-                        }.getOrDefault(false)
+                    val rotationSaved = if (hasValidRotationAddress && rotationSettings != null) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                AiAssistantApp.instance.personalizationManager.apiKeyRotationManager.saveSettings(
+                                    baseUrl, apiType, rotationSettings
+                                )
+                            }.getOrDefault(false)
+                        }
+                    } else {
+                        true
                     }
                     if (rotationSaved) {
+                        if (!isConfigComplete) {
+                            android.widget.Toast.makeText(
+                                context,
+                                "已保存草稿（默认停用），补全${missingEnableRequirements.joinToString("、")}后可启用",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
                         onBack()
                     } else {
                         android.widget.Toast.makeText(
@@ -729,14 +773,28 @@ private fun ApiConfigEditorContent(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("启用此 API 配置", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    if (isConfigEnabled) "已开启：允许使用此配置并在模型列表展示" else "已关闭：停用此配置且不在模型列表展示",
+                                    text = when {
+                                        !isConfigComplete -> "待完善（缺少：${missingEnableRequirements.joinToString("、")}），保存后默认停用"
+                                        effectiveEnabled -> "已开启：允许使用此配置并在模型列表展示"
+                                        else -> "已关闭：停用此配置且不在模型列表展示"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (!isConfigComplete) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             EchoSwitch(
-                                checked = isConfigEnabled,
-                                onCheckedChange = { isConfigEnabled = it },
+                                checked = effectiveEnabled,
+                                onCheckedChange = { checked ->
+                                    if (checked && !isConfigComplete) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "需补全${missingEnableRequirements.joinToString("、")}后才可启用",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        isConfigEnabled = checked
+                                    }
+                                },
                                 size = EchoSwitchSize.Standard
                             )
                         }

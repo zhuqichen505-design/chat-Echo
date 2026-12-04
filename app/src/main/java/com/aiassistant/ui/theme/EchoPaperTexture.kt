@@ -23,19 +23,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.random.Random
 
 enum class EchoPaperMaterial {
-    None, Deckle, Cotton, Folio, Celadon, Lacquer, Newsprint, ProjectorGrain, SkyMist, IndexStock, NauticalVellum
+    None, Deckle, Cotton, Celadon, Lacquer, Newsprint, SkyMist, IndexStock, NauticalVellum
 }
 
 private data class PaperTextureKey(val material: EchoPaperMaterial, val dark: Boolean, val density: Int)
@@ -59,20 +55,16 @@ fun Modifier.echoPaperTexture(enabled: Boolean = true, pageRuling: Boolean = fal
     val brush = if (material == EchoPaperMaterial.None) null else remember(material, dark, density) {
         requireNotNull(paperBrushCache.get(PaperTextureKey(material, dark, density)))
     }
-    val minorGrid = colors.outlineVariant.copy(alpha = if (dark) .22f else .16f)
-    val majorGrid = colors.primary.copy(alpha = if (dark) .14f else .09f)
-    val folioRule = colors.onSurface.copy(alpha = if (dark) .055f else .045f)
+    val spineRule = colors.onSurface.copy(alpha = if (dark) .055f else .045f)
     val crackleLine = colors.primary.copy(alpha = if (dark) .075f else .065f)
     val crackleGilt = colors.secondary.copy(alpha = if (dark) .065f else .055f)
     val draftMinor = colors.outlineVariant.copy(alpha = if (dark) .17f else .22f)
     val draftMajor = colors.primary.copy(alpha = if (dark) .16f else .12f)
     val draftCross = colors.primary.copy(alpha = if (dark) .32f else .24f)
-    val lacquerRuleOuter = colors.secondary.copy(alpha = if (dark) .16f else .14f)
-    val lacquerRuleInner = colors.primary.copy(alpha = if (dark) .11f else .09f)
-    val registerMark = colors.primary.copy(alpha = if (dark) .14f else .11f)
-    val registerAccent = colors.secondary.copy(alpha = if (dark) .16f else .12f)
-    val scanline = colors.onSurface.copy(alpha = if (dark) .022f else .018f)
-    val sprocketTick = colors.secondary.copy(alpha = if (dark) .12f else .09f)
+    val lacquerRuleOuter = colors.secondary.copy(alpha = if (dark) .18f else .16f)
+    val lacquerRuleInner = colors.primary.copy(alpha = if (dark) .13f else .11f)
+    val registerMark = colors.primary.copy(alpha = if (dark) .16f else .13f)
+    val registerAccent = colors.secondary.copy(alpha = if (dark) .18f else .14f)
     val skyCurrent = colors.primary.copy(alpha = if (dark) .12f else .09f)
     val skyCurrentSoft = colors.secondary.copy(alpha = if (dark) .09f else .07f)
     val indexTabRule = colors.primary.copy(alpha = if (dark) .22f else .16f)
@@ -165,76 +157,6 @@ fun Modifier.echoPaperTexture(enabled: Boolean = true, pageRuling: Boolean = fal
                 val punchCenter = Offset(size.width * .5f, size.height - 20.dp.toPx())
                 drawCircle(indexTabRule.copy(alpha = indexTabRule.alpha * .65f), 6.dp.toPx(), punchCenter, style = Stroke(width = .7.dp.toPx()))
                 drawCircle(indexRule.copy(alpha = indexRule.alpha * 1.4f), 8.5.dp.toPx(), punchCenter, style = Stroke(width = .45.dp.toPx()))
-            }
-        }
-        if ((style.surfacePattern == EchoSurfacePattern.FolioMarginalia || material == EchoPaperMaterial.Folio) && pageRuling) {
-            // 拾页：书行细横线 + 顶部页眉基线 + 双栏朱墨批注竖线与行首节刻
-            val headerY = 44.dp.toPx()
-            if (size.height > headerY * 3f) {
-                drawLine(colors.primary.copy(alpha = if (dark) .10f else .08f), Offset(20.dp.toPx(), headerY), Offset(size.width - 14.dp.toPx(), headerY), .55.dp.toPx())
-            }
-            val margin = 20.dp.toPx()
-            var y = 28.dp.toPx()
-            var lineIdx = 1
-            while (y < size.height) {
-                drawLine(folioRule, Offset(0f, y), Offset(size.width, y), .5.dp.toPx())
-                if (lineIdx % 4 == 0) {
-                    drawLine(colors.primary.copy(alpha = if (dark) .16f else .12f), Offset(margin - 4.dp.toPx(), y), Offset(margin, y), .6.dp.toPx())
-                }
-                y += 28.dp.toPx()
-                lineIdx++
-            }
-            drawLine(colors.primary.copy(alpha = if (dark) .15f else .12f), Offset(margin, 0f), Offset(margin, size.height), .75.dp.toPx())
-            drawLine(colors.primary.copy(alpha = if (dark) .085f else .065f), Offset(margin + 3.dp.toPx(), 0f), Offset(margin + 3.dp.toPx(), size.height), .5.dp.toPx())
-        }
-        if (style.surfacePattern == EchoSurfacePattern.SonarGrid) {
-            val step = 24.dp.toPx()
-            var x = 0f
-            var column = 0
-            while (x <= size.width) {
-                drawLine(if (column % 5 == 0) majorGrid else minorGrid, Offset(x, 0f), Offset(x, size.height), .5.dp.toPx())
-                x += step
-                column++
-            }
-            var y = 0f
-            var row = 0
-            while (y <= size.height) {
-                drawLine(if (row % 5 == 0) majorGrid else minorGrid, Offset(0f, y), Offset(size.width, y), .5.dp.toPx())
-                y += step
-                row++
-            }
-            if (pageRuling) {
-                // 声呐：右上雷达同心环 + 静态扫描扇区 + 外圈方位刻度 + 回波光点
-                val center = Offset((size.width - 28.dp.toPx()).coerceAtLeast(40.dp.toPx()), 96.dp.toPx())
-                val outerR = 82.dp.toPx()
-                val arcColor = majorGrid.copy(alpha = majorGrid.alpha * .85f)
-                val ringStroke = Stroke(width = .65.dp.toPx())
-                drawArc(
-                    color = colors.primary.copy(alpha = if (dark) .055f else .04f),
-                    startAngle = 122f,
-                    sweepAngle = 28f,
-                    useCenter = true,
-                    topLeft = Offset(center.x - outerR, center.y - outerR),
-                    size = Size(outerR * 2f, outerR * 2f)
-                )
-                listOf(28.dp.toPx(), 54.dp.toPx(), outerR).forEach { radius ->
-                    drawCircle(arcColor, radius, center, style = ringStroke)
-                }
-                for (deg in 90..210 step 30) {
-                    val rad = deg * PI / 180.0
-                    val inner = outerR - 4.dp.toPx()
-                    drawLine(
-                        arcColor.copy(alpha = arcColor.alpha * 1.15f),
-                        Offset(center.x + (cos(rad) * inner).toFloat(), center.y + (sin(rad) * inner).toFloat()),
-                        Offset(center.x + (cos(rad) * outerR).toFloat(), center.y + (sin(rad) * outerR).toFloat()),
-                        .65.dp.toPx()
-                    )
-                }
-                drawLine(arcColor.copy(alpha = arcColor.alpha * .75f), center, Offset(center.x - 68.dp.toPx(), center.y + 42.dp.toPx()), .6.dp.toPx())
-                drawLine(arcColor.copy(alpha = arcColor.alpha * .75f), center, Offset(center.x - 42.dp.toPx(), center.y + 72.dp.toPx()), .6.dp.toPx())
-                drawCircle(colors.primary.copy(alpha = if (dark) .28f else .20f), 2.dp.toPx(), center)
-                drawCircle(colors.secondary.copy(alpha = if (dark) .26f else .18f), 1.8.dp.toPx(), Offset(center.x - 34.dp.toPx(), center.y + 24.dp.toPx()))
-                drawCircle(colors.primary.copy(alpha = if (dark) .22f else .16f), 1.5.dp.toPx(), Offset(center.x - 54.dp.toPx(), center.y + 46.dp.toPx()))
             }
         }
         if (style.surfacePattern == EchoSurfacePattern.CeladonCrackle && pageRuling) {
@@ -397,47 +319,6 @@ fun Modifier.echoPaperTexture(enabled: Boolean = true, pageRuling: Boolean = fal
             drawRegistrationTarget(inset + 14.dp.toPx(), size.height - inset - 4.dp.toPx())
             drawCircle(registerAccent, radius = 1.5.dp.toPx(), center = Offset(size.width - inset - 3.dp.toPx(), inset + 4.dp.toPx()))
             drawCircle(registerAccent, radius = 1.5.dp.toPx(), center = Offset(inset + 3.dp.toPx(), size.height - inset - 4.dp.toPx()))
-        }
-        if (style.surfacePattern == EchoSurfacePattern.FilmScanline && pageRuling) {
-            // 胶片细扫描线、上下宽银幕画幅线、片门内角 L 定位标与左右片边主次齿孔刻度
-            var scanY = 0f
-            while (scanY < size.height) {
-                drawLine(scanline, Offset(0f, scanY), Offset(size.width, scanY), 1.dp.toPx())
-                scanY += 3.dp.toPx()
-            }
-            val frameInset = 14.dp.toPx()
-            if (size.height > frameInset * 4f && size.width > frameInset * 4f) {
-                val frameColor = sprocketTick.copy(alpha = sprocketTick.alpha * .75f)
-                drawLine(frameColor, Offset(frameInset, frameInset), Offset(size.width - frameInset, frameInset), .55.dp.toPx())
-                drawLine(frameColor, Offset(frameInset, size.height - frameInset), Offset(size.width - frameInset, size.height - frameInset), .55.dp.toPx())
-                val gateArm = 7.dp.toPx()
-                val gateStroke = .75.dp.toPx()
-                val gateColor = colors.primary.copy(alpha = if (dark) .20f else .15f)
-                val gxL = frameInset + 4.dp.toPx()
-                val gxR = size.width - frameInset - 4.dp.toPx()
-                val gyT = frameInset + 4.dp.toPx()
-                val gyB = size.height - frameInset - 4.dp.toPx()
-                drawLine(gateColor, Offset(gxL, gyT), Offset(gxL + gateArm, gyT), gateStroke)
-                drawLine(gateColor, Offset(gxL, gyT), Offset(gxL, gyT + gateArm), gateStroke)
-                drawLine(gateColor, Offset(gxR - gateArm, gyT), Offset(gxR, gyT), gateStroke)
-                drawLine(gateColor, Offset(gxR, gyT), Offset(gxR, gyT + gateArm), gateStroke)
-                drawLine(gateColor, Offset(gxL, gyB), Offset(gxL + gateArm, gyB), gateStroke)
-                drawLine(gateColor, Offset(gxL, gyB - gateArm), Offset(gxL, gyB), gateStroke)
-                drawLine(gateColor, Offset(gxR - gateArm, gyB), Offset(gxR, gyB), gateStroke)
-                drawLine(gateColor, Offset(gxR, gyB - gateArm), Offset(gxR, gyB), gateStroke)
-            }
-            val step = 20.dp.toPx()
-            var tickY = 12.dp.toPx()
-            var idx = 0
-            while (tickY < size.height) {
-                val isMajor = idx % 4 == 0
-                val tickLength = if (isMajor) 5.5.dp.toPx() else 3.dp.toPx()
-                val tickW = if (isMajor) .8.dp.toPx() else .55.dp.toPx()
-                drawLine(sprocketTick, Offset(0f, tickY), Offset(tickLength, tickY), tickW)
-                drawLine(sprocketTick, Offset(size.width - tickLength, tickY), Offset(size.width, tickY), tickW)
-                tickY += step
-                idx++
-            }
         }
         if (style.surfacePattern == EchoSurfacePattern.LacquerFrame && pageRuling) {
             // 漆匣双线描金页框 + 四角完整阶梯回纹折角 + 天地中央描金菱扣
@@ -604,8 +485,8 @@ fun Modifier.echoPaperTexture(enabled: Boolean = true, pageRuling: Boolean = fal
         if (style.surfacePattern == EchoSurfacePattern.DeckleEdge && pageRuling) {
             // 毛边文库：左侧双线书脊折痕 + 右缘双层固定确定性毛边折线 + 页底书叶小记号
             val spineX = 10.dp.toPx()
-            drawLine(folioRule.copy(alpha = folioRule.alpha * 1.45f), Offset(spineX, 0f), Offset(spineX, size.height), .75.dp.toPx())
-            drawLine(folioRule.copy(alpha = folioRule.alpha * .85f), Offset(spineX + 3.dp.toPx(), 0f), Offset(spineX + 3.dp.toPx(), size.height), .45.dp.toPx())
+            drawLine(spineRule.copy(alpha = spineRule.alpha * 1.45f), Offset(spineX, 0f), Offset(spineX, size.height), .75.dp.toPx())
+            drawLine(spineRule.copy(alpha = spineRule.alpha * .85f), Offset(spineX + 3.dp.toPx(), 0f), Offset(spineX + 3.dp.toPx(), size.height), .45.dp.toPx())
             val step = 12.dp.toPx()
             val edgePath = Path()
             val innerShadowPath = Path()
@@ -964,72 +845,6 @@ fun Modifier.echoThemeFrameOrnament(
                     )
                 }
             }
-            EchoFrameOrnament.ReelPerforation -> {
-                // 放映室：顶/底胶片齿孔 + 内片门细线；用户气泡严格裁切的场记板斜纹带与银幕左线
-                val holeWidth = (if (compact) 4.5.dp else 6.5.dp).toPx()
-                val holeHeight = (if (compact) 1.8.dp else 2.2.dp).toPx()
-                val holeGap = (if (compact) 4.dp else 6.dp).toPx()
-                val holeInset = 2.5.dp.toPx()
-                val holeColor = secondary.copy(alpha = if (dark) .34f else .30f)
-                if (!isUserBubble) {
-                    var holeX = holeInset + 3.dp.toPx()
-                    while (holeX + holeWidth <= size.width - holeInset) {
-                        drawRoundRect(
-                            color = holeColor,
-                            topLeft = Offset(holeX, holeInset),
-                            size = Size(holeWidth, holeHeight),
-                            cornerRadius = CornerRadius(holeHeight / 2f, holeHeight / 2f),
-                            style = Stroke(width = .65.dp.toPx())
-                        )
-                        if (!compact && size.height > 64.dp.toPx()) {
-                            drawRoundRect(
-                                color = holeColor,
-                                topLeft = Offset(holeX, size.height - holeInset - holeHeight),
-                                size = Size(holeWidth, holeHeight),
-                                cornerRadius = CornerRadius(holeHeight / 2f, holeHeight / 2f),
-                                style = Stroke(width = .65.dp.toPx())
-                            )
-                        }
-                        holeX += holeWidth + holeGap
-                    }
-                    if (!compact && size.height > 64.dp.toPx() && size.width > 40.dp.toPx()) {
-                        val gateY = holeInset + holeHeight + 2.dp.toPx()
-                        val gateColor = primary.copy(alpha = if (dark) .20f else .16f)
-                        drawLine(gateColor, Offset(holeInset + 3.dp.toPx(), gateY), Offset(size.width - holeInset - 3.dp.toPx(), gateY), .5.dp.toPx())
-                        drawLine(gateColor, Offset(holeInset + 3.dp.toPx(), size.height - gateY), Offset(size.width - holeInset - 3.dp.toPx(), size.height - gateY), .5.dp.toPx())
-                    }
-                }
-                if (isUserBubble) {
-                    val band = 3.5.dp.toPx()
-                    val horizontalInset = 8.dp.toPx()
-                    if (size.width > horizontalInset * 2f + band && size.height > band * 3f) {
-                        val bandTop = 1.5.dp.toPx()
-                        val bandRight = size.width - horizontalInset
-                        clipRect(left = horizontalInset, top = bandTop, right = bandRight, bottom = bandTop + band) {
-                            drawRect(
-                                color = primary.copy(alpha = if (dark) .26f else .20f),
-                                topLeft = Offset(horizontalInset, bandTop),
-                                size = Size(bandRight - horizontalInset, band)
-                            )
-                            var stripeX = horizontalInset - band
-                            while (stripeX < bandRight + band) {
-                                drawLine(
-                                    color = secondary.copy(alpha = if (dark) .52f else .46f),
-                                    start = Offset(stripeX, bandTop + band),
-                                    end = Offset(stripeX + band, bandTop),
-                                    strokeWidth = 1.1.dp.toPx()
-                                )
-                                stripeX += band * 2f
-                            }
-                        }
-                        drawRect(
-                            color = secondary.copy(alpha = .66f),
-                            topLeft = Offset(0f, band + 4.dp.toPx()),
-                            size = Size(1.8.dp.toPx(), (size.height - band - 8.dp.toPx()).coerceAtLeast(0f))
-                        )
-                    }
-                }
-            }
             EchoFrameOrnament.VoyageCompass -> {
                 // 夜航：顶缘黄铜航向线与镂空中心罗盘菱标 + 四角黄铜铆钉微刻 + 用户气泡航海日志双铆钉左竖条
                 val y = (if (compact) 2.2.dp else 3.dp).toPx()
@@ -1184,59 +999,6 @@ fun Modifier.echoThemeFrameOrnament(
                     drawLine(barColor, Offset(0f, size.height - vPad), Offset(3.5.dp.toPx(), size.height - vPad), .65.dp.toPx())
                 }
             }
-            EchoFrameOrnament.FolioMargin -> {
-                // 拾页：左侧朱墨双线边注栏 + 节首空心环结 + 用户气泡左朱墨双栏
-                val marginX = (if (compact) 4.5.dp else 7.dp).toPx()
-                val vPad = (if (compact) 4.dp else 6.dp).toPx().coerceAtMost(size.height * .25f)
-                if (size.width > marginX * 4f && size.height > vPad * 2.5f) {
-                    drawLine(
-                        color = primary.copy(alpha = if (dark) .48f else .40f),
-                        start = Offset(marginX, vPad),
-                        end = Offset(marginX, size.height - vPad),
-                        strokeWidth = .85.dp.toPx()
-                    )
-                    drawLine(
-                        color = secondary.copy(alpha = if (dark) .32f else .26f),
-                        start = Offset(marginX + 2.2.dp.toPx(), vPad),
-                        end = Offset(marginX + 2.2.dp.toPx(), size.height - vPad),
-                        strokeWidth = .5.dp.toPx()
-                    )
-                    if (!compact) {
-                        val ky = vPad + 4.dp.toPx()
-                        drawCircle(primary.copy(alpha = .72f), 1.6.dp.toPx(), Offset(marginX, ky), style = Stroke(width = .75.dp.toPx()))
-                        drawCircle(secondary.copy(alpha = .75f), .75.dp.toPx(), Offset(marginX, ky))
-                    }
-                }
-                if (isUserBubble && size.height > vPad * 2.4f) {
-                    drawRect(
-                        color = primary.copy(alpha = if (dark) .66f else .56f),
-                        topLeft = Offset(0f, vPad),
-                        size = Size(1.8.dp.toPx(), (size.height - vPad * 2f).coerceAtLeast(0f))
-                    )
-                }
-            }
-            EchoFrameOrnament.SonarReticle -> {
-                // 声呐：45° 切角高亮斜边 + 对准刻度 + 右上双遥测信号光点
-                val cut = (cornerRadius.toPx() * .85f).coerceAtMost(minOf(size.width, size.height) * .30f)
-                val arm = (if (compact) 4.dp else 6.dp).toPx()
-                val tickColor = primary.copy(alpha = if (dark) .78f else .68f)
-                val pad = 1.8.dp.toPx()
-                if (size.width > (cut + arm) * 2f && size.height > (cut + arm) * 2f) {
-                    drawLine(tickColor, Offset(cut, pad), Offset(cut + arm, pad), 1.1.dp.toPx())
-                    drawLine(tickColor, Offset(size.width - cut - arm, size.height - pad), Offset(size.width - cut, size.height - pad), 1.1.dp.toPx())
-                    if (cut > 2.5.dp.toPx()) {
-                        drawLine(tickColor.copy(alpha = tickColor.alpha * .78f), Offset(pad, cut), Offset(cut, pad), 1.0.dp.toPx())
-                        drawLine(tickColor.copy(alpha = tickColor.alpha * .78f), Offset(size.width - cut, size.height - pad), Offset(size.width - pad, size.height - cut), 1.0.dp.toPx())
-                    }
-                    drawCircle(secondary.copy(alpha = .85f), 1.3.dp.toPx(), Offset(size.width - cut - 2.dp.toPx(), pad + 2.dp.toPx()))
-                    if (!compact) {
-                        drawCircle(primary.copy(alpha = .68f), 1.0.dp.toPx(), Offset(size.width - cut - 6.dp.toPx(), pad + 2.dp.toPx()))
-                    }
-                    if (isUserBubble && cut > 2.dp.toPx()) {
-                        drawCircle(primary.copy(alpha = .78f), 1.2.dp.toPx(), Offset(size.width - cut + 1.dp.toPx(), size.height - pad - 2.dp.toPx()))
-                    }
-                }
-            }
             EchoFrameOrnament.BauhausBlock -> {
                 // 构型：左上红/蓝/黄三原色比例条块 + 右下构成均衡小方块
                 val blockW = (if (compact) 12.dp else 18.dp).toPx().coerceAtMost(size.width * .22f)
@@ -1265,11 +1027,9 @@ internal fun createPaperTexture(material: EchoPaperMaterial, dark: Boolean, dens
     val random = Random(when (material) {
         EchoPaperMaterial.Deckle -> 41
         EchoPaperMaterial.Cotton -> 71
-        EchoPaperMaterial.Folio -> 103
         EchoPaperMaterial.Celadon -> 149
         EchoPaperMaterial.Lacquer -> 197
         EchoPaperMaterial.Newsprint -> 233
-        EchoPaperMaterial.ProjectorGrain -> 263
         EchoPaperMaterial.SkyMist -> 29
         EchoPaperMaterial.IndexStock -> 37
         EchoPaperMaterial.NauticalVellum -> 173
@@ -1277,19 +1037,16 @@ internal fun createPaperTexture(material: EchoPaperMaterial, dark: Boolean, dens
     })
     val rgb = when {
         dark && material == EchoPaperMaterial.Celadon -> 0xCFE8E0
-        dark && material == EchoPaperMaterial.Lacquer -> 0xE8C88A
-        dark && material == EchoPaperMaterial.Newsprint -> 0xD8CDBB
-        dark && material == EchoPaperMaterial.ProjectorGrain -> 0xD9CFC0
+        dark && material == EchoPaperMaterial.Lacquer -> 0xF0CA78
+        dark && material == EchoPaperMaterial.Newsprint -> 0xC2CED6
         dark && material == EchoPaperMaterial.SkyMist -> 0xD7E8F2
         dark && material == EchoPaperMaterial.IndexStock -> 0xE2D2BE
         dark && material == EchoPaperMaterial.NauticalVellum -> 0xD8DEC9
         dark -> 0xE6DEC9
-        material == EchoPaperMaterial.Deckle -> 0x745E3F
-        material == EchoPaperMaterial.Folio -> 0x75644F
+        material == EchoPaperMaterial.Deckle -> 0x6E5434
         material == EchoPaperMaterial.Celadon -> 0x4E726B
-        material == EchoPaperMaterial.Lacquer -> 0x7A5736
-        material == EchoPaperMaterial.Newsprint -> 0x6E6250
-        material == EchoPaperMaterial.ProjectorGrain -> 0x505660
+        material == EchoPaperMaterial.Lacquer -> 0x7A4947
+        material == EchoPaperMaterial.Newsprint -> 0x4F5B65
         material == EchoPaperMaterial.SkyMist -> 0x66869C
         material == EchoPaperMaterial.IndexStock -> 0x80644D
         material == EchoPaperMaterial.NauticalVellum -> 0x526A58
@@ -1300,7 +1057,6 @@ internal fun createPaperTexture(material: EchoPaperMaterial, dark: Boolean, dens
             EchoPaperMaterial.Celadon -> 7
             EchoPaperMaterial.Lacquer -> 8
             EchoPaperMaterial.Newsprint -> 7
-            EchoPaperMaterial.ProjectorGrain -> 9
             EchoPaperMaterial.SkyMist -> 12
             EchoPaperMaterial.IndexStock -> 7
             EchoPaperMaterial.NauticalVellum -> 9
@@ -1308,11 +1064,9 @@ internal fun createPaperTexture(material: EchoPaperMaterial, dark: Boolean, dens
         }
     } else when (material) {
         EchoPaperMaterial.Deckle -> 20
-        EchoPaperMaterial.Folio -> 12
         EchoPaperMaterial.Celadon -> 10
         EchoPaperMaterial.Lacquer -> 11
         EchoPaperMaterial.Newsprint -> 16
-        EchoPaperMaterial.ProjectorGrain -> 14
         EchoPaperMaterial.SkyMist -> 12
         EchoPaperMaterial.IndexStock -> 12
         EchoPaperMaterial.NauticalVellum -> 13
@@ -1367,32 +1121,6 @@ internal fun createPaperTexture(material: EchoPaperMaterial, dark: Boolean, dens
                 canvas.drawCircle(random.nextFloat() * side, random.nextFloat() * side, (.4f + random.nextFloat() * .7f) * scale, fleckPaint)
             }
         }
-        EchoPaperMaterial.ProjectorGrain -> {
-            // 放映室：细胶片颗粒 + 极少量竖向片痕
-            val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = rgb or ((if (dark) 12 else 16) shl 24)
-                style = Paint.Style.FILL
-            }
-            repeat(170) {
-                canvas.drawCircle(
-                    random.nextFloat() * side,
-                    random.nextFloat() * side,
-                    (.35f + random.nextFloat() * .65f) * scale,
-                    grainPaint
-                )
-            }
-            val scratchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = rgb or ((if (dark) 8 else 11) shl 24)
-                strokeWidth = (.35f * scale).coerceAtLeast(.45f)
-                strokeCap = Paint.Cap.ROUND
-            }
-            repeat(7) {
-                val x = random.nextFloat() * side
-                val y = random.nextFloat() * side
-                val length = (10f + random.nextFloat() * 26f) * scale
-                canvas.drawLine(x, y, x + (random.nextFloat() - .5f) * 1.2f * scale, y + length, scratchPaint)
-            }
-        }
         EchoPaperMaterial.Celadon -> {
             // 瓷釉微矿粒与极淡窑变气孔点
             val speckPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1445,10 +1173,10 @@ internal fun createPaperTexture(material: EchoPaperMaterial, dark: Boolean, dens
                 strokeCap = Paint.Cap.ROUND
             }
             val cotton = material == EchoPaperMaterial.Cotton
-            repeat(if (cotton) 65 else if (material == EchoPaperMaterial.Folio) 85 else 135) {
+            repeat(if (cotton) 65 else 135) {
                 val x = random.nextFloat() * side
                 val y = random.nextFloat() * side
-                val length = (if (cotton || material == EchoPaperMaterial.Folio) 3f + random.nextFloat() * 8f else 1f + random.nextFloat() * 3f) * scale
+                val length = (if (cotton) 3f + random.nextFloat() * 8f else 1f + random.nextFloat() * 3f) * scale
                 canvas.drawLine(x, y, x + length, y + (random.nextFloat() - .5f) * 2 * scale, paint)
             }
         }

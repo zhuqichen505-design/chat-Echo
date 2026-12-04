@@ -732,11 +732,13 @@ class UiPolishRegressionTest {
         val base = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(17f, androidx.compose.ui.unit.TextUnitType.Sp))
         val deckle = com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Deckle)
         val cotton = com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Cotton)
-        val folio = com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Folio)
+        val lacquer = com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Lacquer)
+        val newsprint = com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint)
         assertEquals(androidx.compose.ui.unit.TextUnit(2f, androidx.compose.ui.unit.TextUnitType.Em), deckle.textIndent?.firstLine)
+        assertEquals(androidx.compose.ui.text.style.TextAlign.Justify, deckle.textAlign)
         assertEquals(androidx.compose.ui.text.style.TextIndent.None, cotton.textIndent)
-        assertEquals(androidx.compose.ui.unit.TextUnit(.8f, androidx.compose.ui.unit.TextUnitType.Em), folio.textIndent?.firstLine)
-        assertEquals(androidx.compose.ui.text.style.TextAlign.Justify, folio.textAlign)
+        assertEquals(androidx.compose.ui.text.style.TextIndent.None, lacquer.textIndent)
+        assertEquals(androidx.compose.ui.text.style.TextIndent.None, newsprint.textIndent)
         assertEquals(base.fontSize, deckle.fontSize)
         assertEquals(base, com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.None))
     }
@@ -756,10 +758,18 @@ class UiPolishRegressionTest {
         assertTrue(com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.COTTON).flatSurfaces)
     }
 
-    @Test fun folioSonarAndBauhausArePersistableAndHaveCompleteDistinctSchemes() {
+    @Test fun archivedPresetsFallbackAndDifferentiatedSchemesMeetContrast() {
+        for (archived in listOf("folio", "sonar", "screening")) {
+            assertFalse("$archived 已归档不应出现在活跃主题列表", archived in com.aiassistant.utils.EchoAppearancePreset.values)
+            assertEquals(
+                com.aiassistant.utils.EchoAppearancePreset.EXISTING,
+                com.aiassistant.utils.EchoAppearancePreset.sanitize(archived)
+            )
+        }
         val presets = listOf(
-            com.aiassistant.utils.EchoAppearancePreset.FOLIO,
-            com.aiassistant.utils.EchoAppearancePreset.SONAR,
+            com.aiassistant.utils.EchoAppearancePreset.DECKLE,
+            com.aiassistant.utils.EchoAppearancePreset.LACQUER,
+            com.aiassistant.utils.EchoAppearancePreset.EDITION,
             com.aiassistant.utils.EchoAppearancePreset.BAUHAUS
         )
         assertEquals(presets, presets.map { com.aiassistant.utils.EchoAppearancePreset.sanitize(it) })
@@ -773,8 +783,10 @@ class UiPolishRegressionTest {
 
         val light = presets.associateWith { com.aiassistant.ui.theme.echoColorScheme(it, false) }
         val dark = presets.associateWith { com.aiassistant.ui.theme.echoColorScheme(it, true) }
-        assertEquals("三套主题浅色主色必须不同", 3, light.values.map { it.primary }.toSet().size)
-        assertEquals("三套主题深色背景必须不同", 3, dark.values.map { it.background }.toSet().size)
+        assertEquals("四套主题浅色主色必须两两不同", 4, light.values.map { it.primary }.toSet().size)
+        assertEquals("四套主题浅色画布背景必须两两不同", 4, light.values.map { it.background }.toSet().size)
+        assertEquals("四套主题深色背景必须两两不同", 4, dark.values.map { it.background }.toSet().size)
+        assertEquals("四套主题深色主色必须两两不同", 4, dark.values.map { it.primary }.toSet().size)
         for ((preset, scheme) in light + dark) {
             assertTrue("$preset 必须有独立的面板层级", scheme.surface != scheme.background || scheme.surfaceContainer != scheme.surface)
             assertTrue("$preset 正文对比度不足", contrast(scheme.onBackground, scheme.background) >= 4.5f)
@@ -788,39 +800,36 @@ class UiPolishRegressionTest {
         }
     }
 
-    @Test fun newThemesCarryDifferentMaterialsShapesAndTypographyAcrossSharedComponents() {
-        val folio = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.FOLIO)
-        val sonar = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.SONAR)
+    @Test fun deckleLacquerEditionAndBauhausCarryDistinctMaterialsShapesAndTypography() {
+        val deckle = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.DECKLE)
+        val lacquer = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.LACQUER)
+        val edition = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.EDITION)
         val bauhaus = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.BAUHAUS)
 
-        assertEquals(com.aiassistant.ui.theme.EchoPaperMaterial.Folio, folio.paperMaterial)
-        assertEquals(com.aiassistant.ui.theme.EchoSurfacePattern.SonarGrid, sonar.surfacePattern)
-        assertTrue(sonar.cutCorners)
+        assertEquals(com.aiassistant.ui.theme.EchoPaperMaterial.Deckle, deckle.paperMaterial)
+        assertEquals(com.aiassistant.ui.theme.EchoPaperMaterial.Lacquer, lacquer.paperMaterial)
+        assertEquals(com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint, edition.paperMaterial)
         assertTrue(bauhaus.hardShadow)
         assertTrue(bauhaus.strongOutline)
-        assertTrue(
-            "声呐的面板必须使用切角而非普通圆角",
-            com.aiassistant.ui.theme.echoShapesFor(com.aiassistant.utils.EchoAppearancePreset.SONAR).medium
-                is androidx.compose.foundation.shape.CutCornerShape
-        )
         assertTrue(
             "构型的面板必须使用低圆角几何轮廓",
             com.aiassistant.ui.theme.echoShapesFor(com.aiassistant.utils.EchoAppearancePreset.BAUHAUS).medium
                 is androidx.compose.foundation.shape.RoundedCornerShape
         )
         assertEquals(
-            androidx.compose.ui.text.font.FontFamily.Monospace,
-            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.SONAR).titleMedium.fontFamily
-        )
-        assertEquals(
             androidx.compose.ui.text.font.FontWeight.Bold,
             com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.BAUHAUS).titleLarge.fontWeight
         )
-        assertTrue(
-            "拾页正文应使用纸本字体",
-            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.FOLIO).bodyLarge.fontFamily
-                != androidx.compose.ui.text.font.FontFamily.Default
-        )
+
+        // 毛边文库、漆匣、晨刊三者在圆角、字体家族与段首缩进上必须显著区隔
+        assertTrue("晨刊直角 < 毛边文库中圆角 < 漆匣匣盒圆角",
+            edition.panelCornerRadius < deckle.panelCornerRadius && deckle.panelCornerRadius < lacquer.panelCornerRadius)
+        val deckleType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.DECKLE)
+        val lacquerType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.LACQUER)
+        val editionType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.EDITION)
+        assertEquals("三者正文必须使用三种不同字族", 3,
+            setOf(deckleType.bodyLarge.fontFamily, lacquerType.bodyLarge.fontFamily, editionType.bodyLarge.fontFamily).size)
+        assertTrue("漆匣标题与毛边文库标题字族须区分", lacquerType.titleLarge.fontFamily != deckleType.titleLarge.fontFamily)
     }
 
     @Test fun celadonBlueprintAndLacquerCarryDistinctCraftDetailsTexturesAndContrast() {
@@ -856,18 +865,22 @@ class UiPolishRegressionTest {
             com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.BLUEPRINT).labelMedium.fontFamily
         )
         assertTrue(
-            "青瓷标题应使用衬线字体",
+            "青瓷标题应使用纤雅古典字体",
             com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.CELADON).titleLarge.fontFamily
                 != androidx.compose.ui.text.font.FontFamily.Default
         )
         assertTrue(
-            "漆匣正文应使用衬线字体",
-            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.LACQUER).bodyLarge.fontFamily
+            "漆匣标题应使用纤雅古典字体，正文保持现代无衬线以区分书卷体",
+            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.LACQUER).titleLarge.fontFamily
                 != androidx.compose.ui.text.font.FontFamily.Default
         )
+        assertEquals(
+            androidx.compose.ui.text.font.FontFamily.Default,
+            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.LACQUER).bodyLarge.fontFamily
+        )
         val base = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp))
-        assertEquals(androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Em),
-            com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Lacquer).textIndent?.firstLine)
+        assertEquals(androidx.compose.ui.text.style.TextIndent.None,
+            com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Lacquer).textIndent)
         assertEquals(androidx.compose.ui.text.style.TextIndent.None,
             com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Celadon).textIndent)
 
@@ -880,17 +893,12 @@ class UiPolishRegressionTest {
         }
     }
 
-    @Test fun editionAndScreeningThemesCarryEditorialAndCinemaDetails() {
-        val presets = listOf(
-            com.aiassistant.utils.EchoAppearancePreset.EDITION,
-            com.aiassistant.utils.EchoAppearancePreset.SCREENING
-        )
-        assertEquals(presets, presets.map { com.aiassistant.utils.EchoAppearancePreset.sanitize(it) })
-        assertTrue(com.aiassistant.utils.EchoAppearancePreset.values.containsAll(presets))
+    @Test fun editionThemeCarriesCoolNewsprintEditorialDetails() {
+        val preset = com.aiassistant.utils.EchoAppearancePreset.EDITION
+        assertEquals(preset, com.aiassistant.utils.EchoAppearancePreset.sanitize(preset))
+        assertTrue(preset in com.aiassistant.utils.EchoAppearancePreset.values)
 
-        val edition = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.EDITION)
-        val screening = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.SCREENING)
-
+        val edition = com.aiassistant.ui.theme.echoThemeStyleFor(preset)
         assertEquals(com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint, edition.paperMaterial)
         assertEquals(com.aiassistant.ui.theme.EchoSurfacePattern.NewsRegister, edition.surfacePattern)
         assertEquals(com.aiassistant.ui.theme.EchoFrameOrnament.CropMarks, edition.frameOrnament)
@@ -899,72 +907,35 @@ class UiPolishRegressionTest {
         assertFalse("晨刊问句不铺强调底色", edition.accentUserBubble)
         assertTrue("晨刊面板应保持报纸式直角", edition.panelCornerRadius.value <= 2f)
 
-        assertEquals(com.aiassistant.ui.theme.EchoPaperMaterial.ProjectorGrain, screening.paperMaterial)
-        assertEquals(com.aiassistant.ui.theme.EchoSurfacePattern.FilmScanline, screening.surfacePattern)
-        assertEquals(com.aiassistant.ui.theme.EchoFrameOrnament.ReelPerforation, screening.frameOrnament)
-        assertTrue("放映室应使用硬质面板", screening.flatSurfaces)
-        assertTrue("放映室用户消息应使用强调底色", screening.accentUserBubble)
-        assertTrue("放映室面板应使用独立中圆角", screening.panelCornerRadius.value in 6f..10f)
-
-        assertTrue(
-            "晨刊正文应使用衬线字体",
-            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.EDITION).bodyLarge.fontFamily
-                != androidx.compose.ui.text.font.FontFamily.Default
-        )
-        assertEquals(
-            androidx.compose.ui.text.font.FontFamily.Monospace,
-            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.EDITION).labelSmall.fontFamily
-        )
-        assertEquals(
-            androidx.compose.ui.text.font.FontFamily.Monospace,
-            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.SCREENING).labelSmall.fontFamily
-        )
-        assertEquals(
-            androidx.compose.ui.text.font.FontWeight.Bold,
-            com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.SCREENING).titleLarge.fontWeight
-        )
+        val editionType = com.aiassistant.ui.theme.echoTypographyFor(preset)
+        assertTrue("晨刊大标题应使用粗体刊头衬线字", editionType.titleLarge.fontFamily != androidx.compose.ui.text.font.FontFamily.Default)
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, editionType.titleLarge.fontWeight)
+        assertTrue("晨刊正文应使用清晰无衬线黑体以区别于书本宋体", editionType.bodyLarge.fontFamily != editionType.titleLarge.fontFamily)
+        assertEquals(androidx.compose.ui.text.font.FontFamily.Monospace, editionType.labelSmall.fontFamily)
 
         val base = androidx.compose.ui.text.TextStyle(
             fontSize = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp)
         )
         assertEquals(
-            androidx.compose.ui.text.style.TextAlign.Justify,
+            androidx.compose.ui.text.style.TextAlign.Start,
             com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint).textAlign
         )
         assertEquals(
-            androidx.compose.ui.unit.TextUnit(1.6f, androidx.compose.ui.unit.TextUnitType.Em),
-            com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint).textIndent?.firstLine
-        )
-        assertEquals(
             androidx.compose.ui.text.style.TextIndent.None,
-            com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.ProjectorGrain).textIndent
+            com.aiassistant.ui.components.paperParagraphStyle(base, com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint).textIndent
         )
 
-        for (material in listOf(
-            com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint,
-            com.aiassistant.ui.theme.EchoPaperMaterial.ProjectorGrain
-        )) {
-            for (dark in listOf(false, true)) {
-                val bitmap = com.aiassistant.ui.theme.createPaperTexture(material, dark, 1f)
-                assertTrue(bitmap.width >= 128 && bitmap.height >= 128)
-            }
+        for (dark in listOf(false, true)) {
+            val bitmap = com.aiassistant.ui.theme.createPaperTexture(com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint, dark, 1f)
+            assertTrue(bitmap.width >= 128 && bitmap.height >= 128)
         }
 
-        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float =
-            (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
-        for (preset in presets) {
-            for (dark in listOf(false, true)) {
-                val scheme = com.aiassistant.ui.theme.echoColorScheme(preset, dark)
-                assertTrue("$preset 正文对比度不足", contrast(scheme.onBackground, scheme.background) >= 4.5f)
-                assertTrue("$preset 主操作对比度不足", contrast(scheme.onPrimary, scheme.primary) >= 4.5f)
-                assertTrue("$preset 次操作对比度不足", contrast(scheme.onSecondary, scheme.secondary) >= 4.5f)
-                assertTrue("$preset 第三操作对比度不足", contrast(scheme.onTertiary, scheme.tertiary) >= 4.5f)
-                assertTrue("$preset 主容器对比度不足", contrast(scheme.onPrimaryContainer, scheme.primaryContainer) >= 4.5f)
-                assertTrue("$preset 次容器对比度不足", contrast(scheme.onSecondaryContainer, scheme.secondaryContainer) >= 4.5f)
-                assertTrue("$preset 第三容器对比度不足", contrast(scheme.onTertiaryContainer, scheme.tertiaryContainer) >= 4.5f)
-                assertTrue("$preset 辅助文字对比度不足", contrast(scheme.onSurfaceVariant, scheme.surfaceVariant) >= 4.5f)
-            }
-        }
+        val deckleLight = com.aiassistant.ui.theme.echoColorScheme(com.aiassistant.utils.EchoAppearancePreset.DECKLE, false)
+        val lacquerLight = com.aiassistant.ui.theme.echoColorScheme(com.aiassistant.utils.EchoAppearancePreset.LACQUER, false)
+        val editionLight = com.aiassistant.ui.theme.echoColorScheme(preset, false)
+        assertTrue("晨刊冷灰蓝新闻纸应与毛边暖古籍纸明显区隔", editionLight.background.blue > editionLight.background.red)
+        assertTrue("毛边文库应呈暖羊皮纸色调", deckleLight.background.red > deckleLight.background.blue)
+        assertTrue("漆匣浅色应呈绯红朱漆主色", lacquerLight.primary.red > lacquerLight.primary.blue && lacquerLight.primary != deckleLight.primary)
     }
 
     @Test fun clearSkyAndIndexThemesCarryAirAndCatalogueDetails() {
@@ -1077,15 +1048,9 @@ class UiPolishRegressionTest {
         assertEquals(com.aiassistant.ui.theme.EchoMarkdownHeadingStyle.VerseHeading, cotton.markdownHeadingStyle)
         assertEquals(com.aiassistant.ui.theme.EchoMessageMetaStyle.VerseNote, cotton.messageMetaStyle)
 
-        val folio = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.FOLIO)
-        assertEquals(com.aiassistant.ui.theme.EchoMarkdownHeadingStyle.FolioChapter, folio.markdownHeadingStyle)
-
-        val sonar = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.SONAR)
         val blueprint = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.BLUEPRINT)
-        assertEquals(com.aiassistant.ui.theme.EchoDividerStyle.RadarPulse, sonar.dividerStyle)
-        assertEquals(com.aiassistant.ui.theme.EchoMarkdownHeadingStyle.TelemetryHud, sonar.markdownHeadingStyle)
-        assertTrue("声呐与蓝图分隔线风格必须区分", sonar.dividerStyle != blueprint.dividerStyle)
-        assertTrue("声呐与蓝图标题装饰必须区分", sonar.markdownHeadingStyle != blueprint.markdownHeadingStyle)
+        assertEquals(com.aiassistant.ui.theme.EchoDividerStyle.DashedTick, blueprint.dividerStyle)
+        assertEquals(com.aiassistant.ui.theme.EchoMarkdownHeadingStyle.TechnicalPrefix, blueprint.markdownHeadingStyle)
 
         val bauhaus = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.BAUHAUS)
         assertEquals(com.aiassistant.ui.theme.EchoMessageMetaStyle.GeometricTag, bauhaus.messageMetaStyle)
@@ -1106,12 +1071,7 @@ class UiPolishRegressionTest {
             val s = com.aiassistant.ui.theme.echoThemeStyleFor(preset)
             s.frameOrnament to s.headerStyle
         }.toSet()
-        assertEquals("全部 14 套非默认主题必须拥有互异的框饰与版头组合", nonDefaultPresets.size, identities.size)
-
-        val editionLight = com.aiassistant.ui.theme.echoColorScheme(com.aiassistant.utils.EchoAppearancePreset.EDITION, false)
-        val screeningLight = com.aiassistant.ui.theme.echoColorScheme(com.aiassistant.utils.EchoAppearancePreset.SCREENING, false)
-        assertTrue("放映室浅色画布应与晨刊暖新闻纸明显区隔", screeningLight.background != editionLight.background)
-        assertTrue("放映室浅色主色应与晨刊主色区分", screeningLight.primary != editionLight.primary)
+        assertEquals("全部 11 套非默认主题必须拥有互异的框饰与版头组合", nonDefaultPresets.size, identities.size)
 
         fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Float =
             (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
@@ -1143,7 +1103,6 @@ class UiPolishRegressionTest {
             com.aiassistant.utils.EchoAppearancePreset.BLUEPRINT,
             com.aiassistant.utils.EchoAppearancePreset.EDITION,
             com.aiassistant.utils.EchoAppearancePreset.BAUHAUS,
-            com.aiassistant.utils.EchoAppearancePreset.FOLIO,
             com.aiassistant.utils.EchoAppearancePreset.MONO
         )
         rightAnglePresets.forEach { preset ->
@@ -1156,18 +1115,10 @@ class UiPolishRegressionTest {
             assertEquals(style.panelCornerRadius, com.aiassistant.ui.screens.chat.inputOuterCornerRadius(style))
         }
 
-        val sonarStyle = com.aiassistant.ui.theme.echoThemeStyleFor(com.aiassistant.utils.EchoAppearancePreset.SONAR)
-        assertEquals(
-            com.aiassistant.ui.screens.chat.InputResizeHandleStyle.CutBevel,
-            com.aiassistant.ui.screens.chat.inputResizeHandleStyleFor(sonarStyle)
-        )
-
         val roundedAnglePresets = listOf(
             com.aiassistant.utils.EchoAppearancePreset.INDEX,
             com.aiassistant.utils.EchoAppearancePreset.DECKLE,
-            com.aiassistant.utils.EchoAppearancePreset.COTTON,
-            com.aiassistant.utils.EchoAppearancePreset.SCREENING,
-            com.aiassistant.utils.EchoAppearancePreset.LACQUER
+            com.aiassistant.utils.EchoAppearancePreset.COTTON
         )
         roundedAnglePresets.forEach { preset ->
             val style = com.aiassistant.ui.theme.echoThemeStyleFor(preset)
@@ -1182,7 +1133,8 @@ class UiPolishRegressionTest {
             com.aiassistant.utils.EchoAppearancePreset.EXISTING,
             com.aiassistant.utils.EchoAppearancePreset.CLEAR_SKY,
             com.aiassistant.utils.EchoAppearancePreset.CELADON,
-            com.aiassistant.utils.EchoAppearancePreset.NIGHT_VOYAGE
+            com.aiassistant.utils.EchoAppearancePreset.NIGHT_VOYAGE,
+            com.aiassistant.utils.EchoAppearancePreset.LACQUER
         )
         arcPresets.forEach { preset ->
             val style = com.aiassistant.ui.theme.echoThemeStyleFor(preset)
@@ -1202,20 +1154,6 @@ class UiPolishRegressionTest {
 
     @Test fun themedMessageClockAndDurationReflectThemeMetaStyle() {
         val ts = 1_700_000_000_000L
-        assertTrue(
-            com.aiassistant.ui.theme.formatThemedMessageClock(ts, com.aiassistant.ui.theme.EchoMessageMetaStyle.TimecodeSubtitle)
-                .startsWith("TC ")
-        )
-        assertEquals(
-            "00:04.2",
-            com.aiassistant.ui.theme.formatThemedDuration(4_200L, com.aiassistant.ui.theme.EchoMessageMetaStyle.TimecodeSubtitle)
-        )
-        assertTrue(
-            com.aiassistant.ui.theme.formatThemedMessageClock(ts, com.aiassistant.ui.theme.EchoMessageMetaStyle.Marginalia)
-                .startsWith("¶ ")
-        )
-        val telemetry = com.aiassistant.ui.theme.formatThemedMessageClock(ts, com.aiassistant.ui.theme.EchoMessageMetaStyle.Telemetry)
-        assertTrue(telemetry.startsWith("[") && telemetry.endsWith("]"))
         assertTrue(
             com.aiassistant.ui.theme.formatThemedMessageClock(ts, com.aiassistant.ui.theme.EchoMessageMetaStyle.Logbook)
                 .startsWith("LOG ")
@@ -1264,18 +1202,18 @@ class UiPolishRegressionTest {
         )
     }
 
-    @Test fun allFifteenPresetsHaveUniqueStructuralChromeAndReadableSyntaxPalettes() {
+    @Test fun allTwelvePresetsHaveUniqueStructuralChromeAndReadableSyntaxPalettes() {
         val presets = com.aiassistant.utils.EchoAppearancePreset.values
-        assertEquals(15, presets.size)
+        assertEquals(12, presets.size)
         val styles = presets.associateWith { com.aiassistant.ui.theme.echoThemeStyleFor(it) }
 
-        assertEquals("全部 15 套主题须具备互异的页面底纹", 15, styles.values.map { it.surfacePattern }.toSet().size)
-        assertEquals("全部 15 套主题须具备互异的框饰工艺", 15, styles.values.map { it.frameOrnament }.toSet().size)
-        assertEquals("全部 15 套主题须具备互异的版头风格", 15, styles.values.map { it.headerStyle }.toSet().size)
-        assertEquals("全部 15 套主题须具备互异的分隔线风格", 15, styles.values.map { it.dividerStyle }.toSet().size)
-        assertEquals("全部 15 套主题须具备互异的 Markdown 标题饰样", 15, styles.values.map { it.markdownHeadingStyle }.toSet().size)
-        assertEquals("全部 15 套主题须具备互异的消息元数据格式", 15, styles.values.map { it.messageMetaStyle }.toSet().size)
-        assertEquals("全部 15 套主题须具备互异的代码高亮体系", 15, styles.values.map { it.codeSyntaxStyle }.toSet().size)
+        assertEquals("全部 12 套主题须具备互异的页面底纹", 12, styles.values.map { it.surfacePattern }.toSet().size)
+        assertEquals("全部 12 套主题须具备互异的框饰工艺", 12, styles.values.map { it.frameOrnament }.toSet().size)
+        assertEquals("全部 12 套主题须具备互异的版头风格", 12, styles.values.map { it.headerStyle }.toSet().size)
+        assertEquals("全部 12 套主题须具备互异的分隔线风格", 12, styles.values.map { it.dividerStyle }.toSet().size)
+        assertEquals("全部 12 套主题须具备互异的 Markdown 标题饰样", 12, styles.values.map { it.markdownHeadingStyle }.toSet().size)
+        assertEquals("全部 12 套主题须具备互异的消息元数据格式", 12, styles.values.map { it.messageMetaStyle }.toSet().size)
+        assertEquals("全部 12 套主题须具备互异的代码高亮体系", 12, styles.values.map { it.codeSyntaxStyle }.toSet().size)
 
         // 核验内置中文字体在不同风格家族间的区隔
         val cottonType = com.aiassistant.ui.theme.echoTypographyFor(com.aiassistant.utils.EchoAppearancePreset.COTTON)
@@ -1668,12 +1606,16 @@ class UiPolishRegressionTest {
         )
         val current = option(1, "synthetic-model")
         val otherProvider = option(2, "synthetic-model")
+        val thirdProvider = option(4, "other-model")
         val choices = com.aiassistant.ui.screens.chat.chatSettingsModelOptions(
-            current, listOf(otherProvider, current, option(3, ""))
+            current, listOf(otherProvider, current, thirdProvider, option(3, ""))
         )
-        assertEquals(listOf(current, otherProvider), choices)
+        // 对话设置模型列表须严格遵循 API 配置管理顺序，不得把当前模型提前插队到首位
+        assertEquals(listOf(otherProvider, current, thirdProvider), choices)
         assertEquals(listOf(current),
             com.aiassistant.ui.screens.chat.chatSettingsModelOptions(current, emptyList()))
+        assertEquals(listOf(otherProvider, current),
+            com.aiassistant.ui.screens.chat.chatSettingsModelOptions(current, listOf(otherProvider)))
         assertTrue(com.aiassistant.ui.screens.chat.chatSettingsModelOptions(null, emptyList()).isEmpty())
     }
 
@@ -2418,10 +2360,16 @@ class UiPolishRegressionTest {
             specs.values.map { Triple(it.family, it.weight, it.letterSpacingBonusSp) }.distinct().size)
     }
 
-    @Test fun defaultApiSelectionActionPromptsOnlyWhenDisabled() {
-        fun cfg(enabled: Boolean, default: Boolean) = com.aiassistant.domain.model.ApiConfig(
-            id = 1L, name = "Synthetic", provider = "Synthetic", baseUrl = "https://api.example.test/v1",
-            apiKey = "sk-test", modelName = "synthetic-model", isEnabled = enabled, isDefault = default
+    @Test fun defaultApiSelectionActionPromptsOnlyWhenCompleteAndBlocksIncompleteDrafts() {
+        fun cfg(
+            enabled: Boolean,
+            default: Boolean,
+            baseUrl: String = "https://api.example.test/v1",
+            apiKey: String = "sk-test",
+            modelName: String = "synthetic-model"
+        ) = com.aiassistant.domain.model.ApiConfig(
+            id = 1L, name = "Synthetic", provider = "Synthetic", baseUrl = baseUrl,
+            apiKey = apiKey, modelName = modelName, isEnabled = enabled, isDefault = default
         )
         assertEquals(com.aiassistant.ui.screens.settings.DefaultApiSelectionAction.NoOp,
             com.aiassistant.ui.screens.settings.resolveDefaultApiSelectionAction(cfg(enabled = true, default = true)))
@@ -2431,6 +2379,38 @@ class UiPolishRegressionTest {
             com.aiassistant.ui.screens.settings.resolveDefaultApiSelectionAction(cfg(enabled = false, default = false)))
         assertEquals(com.aiassistant.ui.screens.settings.DefaultApiSelectionAction.PromptEnableAndSetDefault,
             com.aiassistant.ui.screens.settings.resolveDefaultApiSelectionAction(cfg(enabled = false, default = true)))
+        assertEquals(com.aiassistant.ui.screens.settings.DefaultApiSelectionAction.BlockedIncomplete,
+            com.aiassistant.ui.screens.settings.resolveDefaultApiSelectionAction(cfg(enabled = false, default = false, baseUrl = "", apiKey = "", modelName = "")))
+        assertEquals(com.aiassistant.ui.screens.settings.DefaultApiSelectionAction.BlockedIncomplete,
+            com.aiassistant.ui.screens.settings.resolveDefaultApiSelectionAction(cfg(enabled = false, default = false, apiKey = "")))
+        assertEquals(com.aiassistant.ui.screens.settings.DefaultApiSelectionAction.BlockedIncomplete,
+            com.aiassistant.ui.screens.settings.resolveDefaultApiSelectionAction(cfg(enabled = false, default = false, modelName = "")))
+    }
+
+    @Test fun apiConfigValidationAllowsAnyDraftContentButRequiresFullFieldsToEnable() {
+        val v = com.aiassistant.data.repository.helpers.ApiConfigValidation
+        assertFalse(v.hasAnyDraftContent("", "", "", "", "", emptyList()))
+        assertTrue(v.hasAnyDraftContent("仅名称草稿", "", "", "", "", emptyList()))
+        assertTrue(v.hasAnyDraftContent("", "DeepSeek", "", "", "", emptyList()))
+        assertTrue(v.hasAnyDraftContent("", "", "not-a-url-yet", "", "", emptyList()))
+        assertTrue(v.hasAnyDraftContent("", "", "", "sk-draft", "", emptyList()))
+        assertTrue(v.hasAnyDraftContent("", "", "", "", "draft-model", emptyList()))
+        assertTrue(v.hasAnyDraftContent("", "", "", "", "", emptyList(), hasKeyRemark = true))
+        assertTrue(v.hasAnyDraftContent("", "", "", "", "", emptyList(), hasCustomAvatar = true))
+
+        assertFalse(v.isCompleteForEnabling("", "openai", "", ""))
+        assertFalse(v.isCompleteForEnabling("https://api.example.test/v1", "openai", "", "gpt-5"))
+        assertFalse(v.isCompleteForEnabling("https://api.example.test/v1", "openai", "sk-test", ""))
+        assertFalse(v.isCompleteForEnabling("bad url", "openai", "sk-test", "gpt-5"))
+        assertTrue(v.isCompleteForEnabling("https://api.example.test/v1", "openai", "sk-test", "gpt-5"))
+        assertTrue(v.isCompleteForEnabling("https://api.example.test/v1", "openai", "enc:v1:cipherpayload", "[渠道]gpt-5"))
+        assertFalse(v.isCompleteForEnabling("https://api.example.test/v1", "openai", "enc:v1:", "gpt-5"))
+
+        assertEquals(listOf("有效的接口地址", "API Key", "默认模型"), v.missingEnableRequirements("", "openai", "", ""))
+        assertEquals(listOf("默认模型"), v.missingEnableRequirements("https://api.example.test/v1", "openai", "sk-test", ""))
+        assertEquals("仅名称", v.resolveSavedConfigName(" 仅名称 ", "", "", ""))
+        assertEquals("未命名 API", v.resolveSavedConfigName("", "", "", ""))
+        assertEquals("https://api.example.test/v1", v.resolveSavedConfigName("", "", "", "https://api.example.test/v1"))
     }
 
     @Test fun apiConfigSectionIndicesAndScrollHighlightTrackAllFourSections() {

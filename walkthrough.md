@@ -1,5 +1,23 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-04 · 2.9.14 主题精简与差异化、设置悬浮下拉与 API 管理 8 项体验优化
+
+版本 2.9.14/249；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布整合 8 项主题与 API 管理体验优化，并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：
+- **归档下线「放映室」「声呐」「拾页」三套主题**：完整定义归档至 `design/archived-themes/`（不在 Gradle `app/src/main` 源集内，不编入 APK），活跃主题精简为 12 套（7 维仍 100% 互异），旧存档主题 ID 经 `EchoAppearancePreset.sanitize()` 安全回落为 `existing`。
+- **「毛边文库 / 漆匣 / 晨刊」差异化重构**：从浅深色板、字体家族（全思源宋 / 站酷小薇配无衬线 / 粗宋刊头配霞鹜新晰黑与等宽电讯标）、圆角阶梯（6dp / 12dp / 2dp）、段落缩进与代码高亮五维显著区隔，12 套主题双模式 13 组角色色对及代码高亮均通过 WCAG AA ≥ 4.5:1 对比度校验。
+- **外观设置排版与字体改为悬浮展开列表**：`SettingsAppearanceTab.kt` 新增 `AppearanceAnchoredDropdownSelector`（`EchoAnchoredDropdownPopup`），展开时不挤压下方内容且实时预览真实字形。
+- **修复 API 配置顺序同步**：`AiRepository.kt`、`ChatModelSelectors.kt`、`ChatViewModel.kt` 与 `MainActivity.kt` 全链路遵循自定义 API 排序，对话设置模型列表不再将当前模型强制置顶，并在调整排序返回已打开对话后自动刷新。
+- **API 配置管理卡片紧凑化、边缘拖拽自动滚动与右侧快捷列表**：`SettingsGlassCard` 支持可选 `contentPadding`、`ApiConfigCard` 均衡收紧三处垂直留白；`SmoothReorderState.kt` 新增 `ReorderAutoScrollController` 与帧驱动边缘热区滚动、`ApiConfigTab` 改用 `Column(verticalScroll)` 避免跨屏拖动销毁手柄；标题栏右侧移除提示文案并增设可展开的「全部 API (N)」悬浮列表直达编辑页。
+- **未完善 API 草稿保存（默认停用）与启用前校验**：新增 `ApiConfigValidation.kt`，在编辑页、仓储层（`saveApiConfig` / `setApiConfigEnabled`）、卡片开关与新对话默认 API 选择器四层统一拦截未满足原有完整要求（有效接口地址、非空 API Key、合法默认模型）的启用与设为默认操作。
+
+冻结验收 `20261204-224620-766`：脚本 / Gradle 退出 0，526.262 秒；103 套件 / 1,245 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 45 秒。`Echo-v2.9.14.apk` 46,048,479 字节，SHA-256 `7caf23365c15fac4f08c1b9c33df1b377eaa749dd26812445bb2360d1972f1d6`；`com.aiassistant`、2.9.14/249、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：446 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 181 张位图均与 2.9.13 逐字节一致；DEX 8,454,260 字节（-11,936 字节），唯一字符串 35,491 条（较 2.9.13 +90 / -102），42 条新增可读中文与 48 条新增 ASCII 字符串经人工逐条核验均为本版文案/版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（258 → 259 文件，257 → 258 APK），全部历史包保留。
+
+设备边界：本次未连接真机；覆盖安装启动、12 套主题浅/深双模式观感与「毛边文库 / 漆匣 / 晨刊」区分度、外观排版/字体浮层下拉体验、API 卡片紧凑度与跨屏边缘拖拽滚动手感、右侧「全部 API」快捷入口及草稿保存/补全启用流程待人工实机复验。
+
 ## 2026-12-04 · 2.9.13 API 方括号模型名兼容、真实拉取报错诊断与流式滚动/思考展开修复
 
 版本 2.9.13/248；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布整合 API 模型拉取两项核心修复与对话流式跟随/思考面板展开修复，并同步更新「设置 → 关于 → 本次更新 / 功能特性」：

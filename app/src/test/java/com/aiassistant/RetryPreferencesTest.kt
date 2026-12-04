@@ -105,7 +105,6 @@ class RetryPreferencesTest {
         for (material in listOf(
             com.aiassistant.ui.theme.EchoPaperMaterial.Deckle,
             com.aiassistant.ui.theme.EchoPaperMaterial.Cotton,
-            com.aiassistant.ui.theme.EchoPaperMaterial.Folio,
             com.aiassistant.ui.theme.EchoPaperMaterial.SkyMist,
             com.aiassistant.ui.theme.EchoPaperMaterial.IndexStock,
             com.aiassistant.ui.theme.EchoPaperMaterial.NauticalVellum
@@ -124,7 +123,7 @@ class RetryPreferencesTest {
                 first.recycle(); second.recycle()
             }
         }
-        assertEquals("六种材质及浅深模式必须实际区别", 12, hashes.size)
+        assertEquals("五种材质及浅深模式必须实际区别", 10, hashes.size)
     }
 
     @Test
@@ -134,8 +133,7 @@ class RetryPreferencesTest {
         for (material in listOf(
             com.aiassistant.ui.theme.EchoPaperMaterial.Celadon,
             com.aiassistant.ui.theme.EchoPaperMaterial.Lacquer,
-            com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint,
-            com.aiassistant.ui.theme.EchoPaperMaterial.ProjectorGrain
+            com.aiassistant.ui.theme.EchoPaperMaterial.Newsprint
         )) {
             for (dark in listOf(false, true)) {
                 val first = com.aiassistant.ui.theme.createPaperTexture(material, dark, 1f)
@@ -151,7 +149,7 @@ class RetryPreferencesTest {
                 first.recycle(); second.recycle()
             }
         }
-        assertEquals("四种工艺材质及浅深模式必须实际区别", 8, hashes.size)
+        assertEquals("三种工艺材质及浅深模式必须实际区别", 6, hashes.size)
     }
 
     @Test
@@ -793,18 +791,23 @@ class RetryPreferencesTest {
         for (preset in listOf(
             EchoAppearancePreset.DECKLE,
             EchoAppearancePreset.COTTON,
-            EchoAppearancePreset.FOLIO,
-            EchoAppearancePreset.SONAR,
             EchoAppearancePreset.BAUHAUS,
             EchoAppearancePreset.CELADON,
             EchoAppearancePreset.BLUEPRINT,
             EchoAppearancePreset.LACQUER,
-            EchoAppearancePreset.EDITION,
-            EchoAppearancePreset.SCREENING
+            EchoAppearancePreset.EDITION
         )) {
             assertTrue("纸本主题必须是可持久化的有效预设", preset in EchoAppearancePreset.values)
             assertTrue(manager.saveSettings(manager.getSettings().copy(appearancePreset = preset)))
             assertEquals(preset, PersonalizationManager(context).getSettings().appearancePreset)
+        }
+        for (archived in listOf("folio", "sonar", "screening")) {
+            assertFalse("已归档主题 $archived 不应进入当前构建预设清单", archived in EchoAppearancePreset.values)
+            assertEquals(
+                "已归档主题 $archived 读取时应安全回落为默认主题",
+                EchoAppearancePreset.EXISTING,
+                EchoAppearancePreset.sanitize(archived)
+            )
         }
     }
 
