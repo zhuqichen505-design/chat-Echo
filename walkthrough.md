@@ -15,6 +15,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 56 秒（296.518 �
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.14 逐字节一致；DEX 8,524,020 字节（+69,760 字节），唯一字符串 35,618 条（较 2.9.14 +247 / -120），45 条新增可读中文与 202 条新增 ASCII 字符串经人工逐条核验均为本版功能文案、协议字段、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（259 → 260 文件，258 → 259 APK），全部历史包保留。
 
+发布核验：版本提交 `8b286df` 与 annotated 标签 `v2.9.15`（对象 `291cd35`）已推送，远端 main 与 peeled 标签一致；GitHub Release 为 Latest，唯一附件 `Echo-v2.9.15.apk` 平台 digest、独立下载 SHA-256 与大小（46,081,251 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.14` Release 及远端旧标签 `v2.9.14` 已撤，本机全部历史标签与全部历史 APK 保留。
+
 设备边界：本次未连接真机；覆盖安装启动、同页双对话切换、真实 OpenAI Responses 接口收发、搜索框一体化模型下拉与清空模型、全应用一体化展开动画手感及超长报错窗口滑动阅读待人工实机复验。
 
 ## 2026-12-04 · 2.9.14 主题精简与差异化、设置悬浮下拉与 API 管理 8 项体验优化

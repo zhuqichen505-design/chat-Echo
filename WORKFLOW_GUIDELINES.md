@@ -32,7 +32,8 @@
 - 冻结验收 `20261205-025746-599`：脚本 / Gradle 退出 0，586.679 秒；103 套件 / 1,249 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
 - Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 56 秒（296.518 秒）；排他复制为本机发布目录 `Echo-v2.9.15.apk`（259 → 260 文件、258 → 259 APK，全部历史包保留）。
 - APK 审计：`Echo-v2.9.15.apk` 46,081,251 字节，SHA-256 `77f0853a3170270bbd5b7ed50dc4d1adaf9139c54f07477109c93eb6db634c57`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过），`resources.arsc` 与 186 张位图与 2.9.14 逐字节一致，DEX 8,524,020 字节（+69,760 字节）、唯一字符串 35,618 条（+247 / -120），45 条新增可读中文与 202 条新增 ASCII 字符串人工逐条核验完毕，隐私扫描新增命中 0。
-- 隐私核查：暂存区全量文件（源码/测试/配置/文档）、文件名、作者身份（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 247 条 DEX 字符串核验真实隐私命中 0。
+- 隐私核查：暂存区全量 36 文件（源码/测试/配置/文档）、文件名、作者身份（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 247 条 DEX 字符串核验真实隐私命中 0。
+- 发布核验：版本提交 `8b286df` 与 annotated 标签 `v2.9.15`（对象 `291cd35`）已推送并核验；GitHub Release 为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（46,081,251 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.14` Release 及远端旧标签 `v2.9.14` 已撤，本机全部历史标签与全部历史 APK 保留（260 文件 / 259 APK）。
 - 未连接真机；真机覆盖安装及 6 项新增交互与协议实测待人工复验。
 
 ## 2026-12-04 · 发布 Echo 2.9.14（主题精简与差异化、设置悬浮下拉与 API 管理 8 项体验优化）
