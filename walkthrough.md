@@ -1,5 +1,20 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-04 · 2.9.13 API 方括号模型名兼容、真实拉取报错诊断与流式滚动/思考展开修复
+
+版本 2.9.13/248；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布整合 API 模型拉取两项核心修复与对话流式跟随/思考面板展开修复，并同步更新「设置 → 关于 → 本次更新 / 功能特性」：
+- **API 模型列表兼容方括号前缀与后缀命名**：新增 `ModelNameSanitizer.kt` 统一替代 `AiRepository.kt` 与 `SettingsApiConfigDialog.kt` 中原 `blockedEdges` 对 `[` / `]` 的一刀切拦截，允许合法成对非空方括号前缀/后缀模型 ID（如 `[渠道]claude-opus-4-6`、`gemini-2.5-pro[free]`）通过自动拉取、手动添加与持久化保存，同时继续拦截控制字符、首尾引号/反斜杠、未闭合或反向括号及残缺 JSON 数组碎片。
+- **API 模型拉取真实失败原因诊断**：新增 `ModelFetchErrorFormatter.kt` 并在 `SettingsApiConfigDialog.kt` 与 `AiRepository.kt` 接入结构化报错展示，准确呈现 DNS 域名解析失败、连接/读取超时、HTTPS/TLS 握手异常、连接被拒绝/中断、HTTP 状态码（提取 JSON 错误或 HTML `<title>`）、非 JSON 响应、模型清单为空、HTTP 白名单拦截与 Key 冷却等具体原因，并对服务端可能回显的密钥自动脱敏。
+- **对话流式自动跟随与思考面板展开防裁切修复**：`ChatScrollPolicy.kt` 与 `ChatScreen.kt` 计入 `afterContentPadding` 精确判断底距、通过 `runProgrammaticScroll` 与 `reduceAutoFollowOnScrollState` 隔离程序化滚动与真实拖动、平滑 `scrollBy` 拉回底部锚点并经 `snapshotFlow.conflate()` 补齐 70ms 节流尾帧；`ChatMessageComponents.kt` 在流式生成期间取消高度裁切动画、静态消息顶部锚定展开，并新增 `StreamingScrollAndThinkingTest.kt`（7 项）与 `ModelNameSanitizerAndFetchErrorTest.kt`（5 项）及 `ChatRetryRepositoryTest.kt` 端到端回归测试（1 项）。
+
+冻结验收 `20261204-204015-037`：脚本 / Gradle 退出 0，559.047 秒；103 套件 / 1,240 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 41 秒。`Echo-v2.9.13.apk` 46,048,483 字节，SHA-256 `100f581828c0dd233c0eca9b7545b7c998e66f102faa8474ac44fc363432490b`；`com.aiassistant`、2.9.13/248、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.12 逐字节一致；DEX 8,466,196 字节（+15,052 字节），唯一字符串 35,503 条（较 2.9.12 +119 / -30），46 条新增可读中文与 73 条新增 ASCII 字符串经人工逐条核验均为本版模型清洗/错误诊断/流式滚动/关于页文案与版本号，隐私扫描新增命中 0。排他复制到本机发布目录（257 → 258 文件，256 → 257 APK），全部历史包保留。
+
+设备边界：本次未连接真机；覆盖安装启动、手机端代理/直连下带方括号前缀模型列表拉取与诊断卡片展示、流式长输出贴底跟手体验及思考面板流式展开效果待人工实机复验。
+
 ## 2026-12-02 · 2.9.12 全量 15 套主题细节深化、消息底栏按键交换、图标焕新与长按悬浮提示
 
 版本 2.9.12/247；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布整合全量 15 套外观主题微工艺深化与对话消息底栏 5 项交互/图标优化，并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：

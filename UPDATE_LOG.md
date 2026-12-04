@@ -1,5 +1,29 @@
 # 维护记录
 
+## 2026-12-04 · 发布 Echo 2.9.13（API 方括号模型名兼容、真实拉取报错诊断与流式滚动/思考展开修复）
+
+版本由 2.9.12/247 递增至 2.9.13/248（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+改动：
+1. **API 模型列表兼容方括号前缀与后缀命名**：
+   - 新增 `domain/model/ModelNameSanitizer.kt`，并由 `AiRepository.sanitizeModelName / sanitizeModelNames` 与 `SettingsApiConfigDialog.cleanModelName / cleanModelNames` 统一复用。
+   - 放宽原先将 `[` / `]` 直接列入 `blockedEdges` 的过度限制，允许中转站常见的成对非空方括号前缀/后缀模型 ID（如 `[渠道]claude-opus-4-6`、`gemini-2.5-pro[free]`），同时继续拦截空白、ISO 控制字符、首尾引号/反斜杠、反向或未闭合括号及残缺 JSON 数组碎片（如 `["gpt-4"`、`["gpt-4"]`、`gpt-4"]`、`[]`）。
+2. **API 模型拉取真实失败原因诊断**：
+   - 新增 `data/repository/helpers/ModelFetchErrorFormatter.kt`，对 `HttpAccessDeniedException`、`ApiKeyCoolingDownException`、`IllegalArgumentException`、`ApiException`（401/403/404/408/429/5xx 与内嵌错误，自动提取 JSON 错误字段或 HTML `<title>`）、`UnknownHostException`（解析主机名）、`SocketTimeoutException`、`SSLException`、`ConnectException`/`NoRouteToHostException`、`SocketException`/`EOFException`/`ProtocolException`、`JsonParseException` 与空模型清单 `IllegalStateException` 进行结构化分类，并自动脱敏可能回显的 `sk-...` / `Bearer ...` 密钥。
+   - `SettingsApiConfigDialog.kt` 以 `keyModelFetchError` 替代原布尔标记，在错误卡片中直接展示格式化后的失败原因并保留“已有模型不会被判为失效”提示；`AiRepository.fetchAvailableModels` 在无预设兜底时亦返回格式化后的真实失败原因。
+3. **对话流式自动跟随与底部停靠修复**：
+   - `ChatScrollPolicy.kt` 修正 `bottomFollowDistance` / `isAtMeasuredBottom` 计入 `afterContentPadding`，新增 `AutoFollowScrollSnapshot`、`AutoFollowScrollStep` 与 `reduceAutoFollowOnScrollState`，完善 `followMeasuredBottom()` 在底部锚点刚被流式增量推出视口时优先沿流式气泡底边平滑 `scrollBy` 拉回。
+   - `ChatScreen.kt` 新增 `runProgrammaticScroll` 计数隔离程序化滚动与真实用户拖动，并在流式跟随协程引入 `snapshotFlow.conflate()` 补齐 70ms 节流尾帧。
+4. **思考过程与实时报错面板展开防裁切**：
+   - `ChatMessageComponents.kt` 新增 `shouldAnimateThinkingPanelSize`、`thinkingPanelEnterTransition` 与 `thinkingPanelExitTransition`：流式生成期间仅做淡入淡出不做高度裁切动画，静态消息统一以 `Alignment.Top` 顶部锚定展开与收起。
+5. **关于页同步与回归测试**：
+   - 同步更新 `SettingsScreen.kt`（`CurrentVersionUserUpdates` 与 `CurrentFeatureHighlights`）及 `ApiChatExperienceUpgradesTest.kt`。
+   - 新增 `ModelNameSanitizerAndFetchErrorTest.kt`（5 项）、`StreamingScrollAndThinkingTest.kt`（7 项）与 `ChatRetryRepositoryTest.kt` 端到端回归测试（1 项）（总测试 101 → 103 套件、1,227 → 1,240 项）。
+
+验证：冻结验收 `20261204-204015-037` 脚本 / Gradle 退出 0，559.047 秒；103 套件 / 1,240 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 41 秒；排他复制为本机发布目录 `Echo-v2.9.13.apk`（257 → 258 文件、256 → 257 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.13.apk` 46,048,483 字节，SHA-256 `100f581828c0dd233c0eca9b7545b7c998e66f102faa8474ac44fc363432490b`；`com.aiassistant`、2.9.13/248、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.12 逐字节一致；DEX 8,466,196 字节（+15,052 字节），唯一字符串 35,503 条（较 2.9.12 +119 / -30），46 条新增可读中文与 73 条新增 ASCII 字符串均核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装、模型拉取诊断卡片、流式贴底跟随与思考面板展开待人工实机复验。
+
 ## 2026-12-02 · 发布 Echo 2.9.12（全量 15 套主题细节深化、消息底栏按键位置交换、图标焕新与长按悬浮提示）
 
 版本由 2.9.11/246 递增至 2.9.12/247（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。

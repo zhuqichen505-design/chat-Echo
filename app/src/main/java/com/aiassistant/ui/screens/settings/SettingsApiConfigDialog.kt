@@ -91,18 +91,11 @@ internal fun parseModelList(raw: String?): List<String> {
     return cleanModelNames(parsed)
 }
 
-internal fun cleanModelNames(models: List<String>): List<String> {
-    return models.mapNotNull { cleanModelName(it) }.distinct()
-}
+internal fun cleanModelNames(models: List<String>): List<String> =
+    com.aiassistant.domain.model.ModelNameSanitizer.sanitizeAll(models)
 
-internal fun cleanModelName(raw: String?): String? {
-    val value = raw?.trim().orEmpty()
-    if (value.isBlank()) return null
-    val blockedEdges = setOf('"', '“', '”', '\'', '`', ']', '[', '\\')
-    if (value.first() in blockedEdges || value.last() in blockedEdges) return null
-    if (value.any { it.isISOControl() }) return null
-    return value
-}
+internal fun cleanModelName(raw: String?): String? =
+    com.aiassistant.domain.model.ModelNameSanitizer.sanitize(raw)
 
 internal data class ApiModelDiscoveryEntry(
     val model: String,
@@ -462,7 +455,7 @@ private fun ApiConfigEditorContent(
     var modelCustomSettings by remember { mutableStateOf<Map<String, ModelCustomSettings>>(emptyMap()) }
     // 地址、协议或 Key 改变后丢弃旧清单，避免把另一个接口的模型误标为失效。
     var keyModels by remember(baseUrl, apiType, apiKey) { mutableStateOf<List<String>?>(null) }
-    var keyModelFetchFailed by remember(baseUrl, apiType, apiKey) { mutableStateOf(false) }
+    var keyModelFetchError by remember(baseUrl, apiType, apiKey) { mutableStateOf<String?>(null) }
     var keyModelSearchQuery by remember { mutableStateOf("") }
     var customModelInput by remember { mutableStateOf("") }
     var modelSearchQuery by remember { mutableStateOf("") }
@@ -1240,7 +1233,7 @@ private fun ApiConfigEditorContent(
                                 val requestedType = apiType
                                 scope.launch {
                                     isLoadingModels = true
-                                    keyModelFetchFailed = false
+                                    keyModelFetchError = null
                                     keyModels = null
                                     try {
                                         val result = repository.fetchAvailableModelsDirect(requestedUrl, requestedKey, requestedType)
@@ -1264,7 +1257,9 @@ private fun ApiConfigEditorContent(
                                                 }
                                                 modelCustomSettings = updated
                                                 if (modelName.isBlank() && cleaned.isNotEmpty()) modelName = cleaned.first()
-                                            }.onFailure { keyModelFetchFailed = true }
+                                            }.onFailure { error ->
+                                                keyModelFetchError = com.aiassistant.data.repository.helpers.ModelFetchErrorFormatter.format(error)
+                                            }
                                         }
                                     } finally {
                                         isLoadingModels = false
@@ -1282,12 +1277,34 @@ private fun ApiConfigEditorContent(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(if (keyModels == null) "点击从 API Key 读取模型列表" else "重新读取 Key 模型列表")
                         }
-                        if (keyModelFetchFailed) {
-                            Text(
-                                "读取失败，请检查地址、Key 和网络后重试；已有模型不会被判为失效。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
+                        keyModelFetchError?.let { errorMessage ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(EchoTokens.Radius.sm),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "读取失败",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    Text(
+                                        text = errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    Text(
+                                        text = "已有模型不会被判为失效，请排查后重试。",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                         if (keyModels != null && isDiscoveredModelsExpanded) {
                             val missingCount = apiModelDiscoveryEntries(configuredModelNames, keyModels).count { it.isUnavailable }

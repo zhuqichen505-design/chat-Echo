@@ -532,7 +532,7 @@ class AiRepository(
                 if (presetModels.isNotEmpty()) {
                     Result.success(sanitizeModelNames(presetModels))
                 } else {
-                    Result.failure(Exception("网络错误，请检查API地址是否正确"))
+                    Result.failure(Exception(ModelFetchErrorFormatter.format(e), e))
                 }
             }
         }
@@ -720,18 +720,11 @@ class AiRepository(
             }
     }
 
-    private fun sanitizeModelNames(models: List<String>): List<String> {
-        return models.mapNotNull { sanitizeModelName(it) }.distinct()
-    }
+    private fun sanitizeModelNames(models: List<String>): List<String> =
+        ModelNameSanitizer.sanitizeAll(models)
 
-    private fun sanitizeModelName(raw: String?): String? {
-        val value = raw?.trim().orEmpty()
-        if (value.isBlank()) return null
-        val blockedEdges = setOf('"', '“', '”', '\'', '`', ']', '[', '\\')
-        if (value.first() in blockedEdges || value.last() in blockedEdges) return null
-        if (value.any { it.isISOControl() }) return null
-        return value
-    }
+    private fun sanitizeModelName(raw: String?): String? =
+        ModelNameSanitizer.sanitize(raw)
 
     // 获取预设模型列表（对齐 2026-09 主流；实际可用以服务端 /models 为准）
     private fun getPresetModels(apiType: String, provider: String): List<String> {

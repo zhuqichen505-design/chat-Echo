@@ -50,9 +50,87 @@ internal fun chatReplyRowKeys(
     return ChatReplyRowKeys(keys, streamingKey, streamingKey in keys)
 }
 
+/**
+ * 计算 `LazyColumn` 可见内容区的真实底边（不含底部 `contentPadding`，即输入栏正上方）。
+ *
+ * Compose 中 `LazyListLayoutInfo.viewportEndOffset` 等于 `mainAxisAvailableSize + afterContentPadding`，
+ * 包含整个底部输入栏高度。直接拿 `viewportEndOffset` 算溢出，会让流式文本在输入栏背后积压数百像素不滚，
+ * 直到 1.dp 底部锚点滑出可见区后触发 `scrollToItem` 单帧猛拽。
+ */
+internal fun contentViewportEndOffset(viewportEndOffset: Int, afterContentPadding: Int): Int =
+    (viewportEndOffset - afterContentPadding.coerceAtLeast(0)).coerceAtLeast(0)
+
 /** Only consume actual bottom overflow; never overshoot and rely on a later layout to undo it. */
-internal fun bottomFollowDistance(itemOffset: Int, itemSize: Int, viewportEnd: Int): Int =
-    (itemOffset + itemSize - viewportEnd).coerceAtLeast(0)
+internal fun bottomFollowDistance(
+    itemOffset: Int,
+    itemSize: Int,
+    viewportEnd: Int,
+    afterContentPadding: Int = 0
+): Int = (itemOffset + itemSize - contentViewportEndOffset(viewportEnd, afterContentPadding)).coerceAtLeast(0)
+
+/**
+ * 基于真实内容视口底边判断是否处于底部，避免底部 `contentPadding`（输入栏高度）把“已上滑数百像素”误判为贴底。
+ */
+internal fun isAtMeasuredBottom(
+    totalItemsCount: Int,
+    lastVisibleIndex: Int?,
+    lastVisibleOffset: Int,
+    lastVisibleSize: Int,
+    viewportEndOffset: Int,
+    afterContentPadding: Int,
+    canScrollForward: Boolean,
+    tolerancePx: Int = 24
+): Boolean {
+    if (totalItemsCount <= 0 || lastVisibleIndex == null) return true
+    if (!canScrollForward) return true
+    if (lastVisibleIndex < totalItemsCount - 1) return false
+    return bottomFollowDistance(lastVisibleOffset, lastVisibleSize, viewportEndOffset, afterContentPadding) <=
+        tolerancePx.coerceAtLeast(0)
+}
+
+internal data class AutoFollowScrollSnapshot(
+    val isDragging: Boolean,
+    val isScrolling: Boolean,
+    val isProgrammaticScroll: Boolean,
+    val atBottom: Boolean
+)
+
+internal data class AutoFollowScrollStep(
+    val autoFollowOutput: Boolean,
+    val sawUserScroll: Boolean
+)
+
+/**
+ * 流式自动跟随状态归约：
+ * - 用户手指拖动始终立即生效，避免与用户抢占阅读位置；
+ * - 程序化滚动期间的中间帧绝不误关 `autoFollowOutput`；
+ * - 仅在真实用户滑动（含惯性滑行）停在底部时恢复 `autoFollowOutput`，不干扰 `autoScrollToBottomOnSend=false`。
+ */
+internal fun reduceAutoFollowOnScrollState(
+    currentAutoFollow: Boolean,
+    sawUserScroll: Boolean,
+    isDragging: Boolean,
+    isScrolling: Boolean,
+    isProgrammaticScroll: Boolean,
+    atBottom: Boolean
+): AutoFollowScrollStep {
+    if (isDragging) {
+        return AutoFollowScrollStep(autoFollowOutput = atBottom, sawUserScroll = true)
+    }
+    if (isScrolling) {
+        if (isProgrammaticScroll) {
+            return AutoFollowScrollStep(autoFollowOutput = currentAutoFollow, sawUserScroll = sawUserScroll)
+        }
+        return AutoFollowScrollStep(autoFollowOutput = atBottom, sawUserScroll = true)
+    }
+    if (sawUserScroll) {
+        return AutoFollowScrollStep(
+            autoFollowOutput = if (atBottom) true else currentAutoFollow,
+            sawUserScroll = false
+        )
+    }
+    return AutoFollowScrollStep(autoFollowOutput = currentAutoFollow, sawUserScroll = false)
+}
 
 /**
  * 删除消息前的可见行锚点：删除后按 key 找回同一条消息并恢复像素偏移。
@@ -104,14 +182,57 @@ internal fun shouldFollowFailedReply(autoFollowOutput: Boolean, isDragging: Bool
     autoFollowOutput && !isDragging
 
 internal suspend fun LazyListState.followMeasuredBottom() {
-    val lastIndex = layoutInfo.totalItemsCount - 1
-    if (lastIndex < 0) return
-    if (layoutInfo.visibleItemsInfo.none { it.index == lastIndex }) {
-        scrollToItem(lastIndex)
-        withFrameNanos { }
-    }
     val layout = layoutInfo
-    val last = layout.visibleItemsInfo.lastOrNull { it.index == layout.totalItemsCount - 1 } ?: return
-    val distance = bottomFollowDistance(last.offset, last.size, layout.viewportEndOffset)
-    if (distance > 0) scrollBy(distance.toFloat())
+    val lastIndex = layout.totalItemsCount - 1
+    if (lastIndex < 0) return
+    if (!canScrollForward) return
+
+    val lastVisible = layout.visibleItemsInfo.lastOrNull()
+    if (lastVisible != null && lastVisible.index == lastIndex) {
+        val distance = bottomFollowDistance(
+            itemOffset = lastVisible.offset,
+            itemSize = lastVisible.size,
+            viewportEnd = layout.viewportEndOffset,
+            afterContentPadding = layout.afterContentPadding
+        )
+        if (distance > 0) scrollBy(distance.toFloat())
+        return
+    }
+
+    // 1.dp 底部锚点刚被流式增量推出视口、但流式回复本身仍在可见列表时，
+    // 先沿已测量的流式气泡底边平滑 scrollBy 拉回锚点，避免 scrollToItem 硬切与重置 itemAnimator。
+    if (lastVisible != null && lastVisible.index == lastIndex - 1) {
+        val step = bottomFollowDistance(
+            itemOffset = lastVisible.offset,
+            itemSize = lastVisible.size + layout.mainAxisItemSpacing,
+            viewportEnd = layout.viewportEndOffset,
+            afterContentPadding = layout.afterContentPadding
+        ).coerceAtLeast(1)
+        scrollBy(step.toFloat())
+        val updated = layoutInfo
+        val updatedLast = updated.visibleItemsInfo.lastOrNull { it.index == updated.totalItemsCount - 1 }
+        if (updatedLast != null) {
+            val remaining = bottomFollowDistance(
+                itemOffset = updatedLast.offset,
+                itemSize = updatedLast.size,
+                viewportEnd = updated.viewportEndOffset,
+                afterContentPadding = updated.afterContentPadding
+            )
+            if (remaining > 0 && canScrollForward) scrollBy(remaining.toFloat())
+            return
+        }
+        if (!canScrollForward) return
+    }
+
+    scrollToItem(lastIndex)
+    withFrameNanos { }
+    val settled = layoutInfo
+    val last = settled.visibleItemsInfo.lastOrNull { it.index == settled.totalItemsCount - 1 } ?: return
+    val distance = bottomFollowDistance(
+        itemOffset = last.offset,
+        itemSize = last.size,
+        viewportEnd = settled.viewportEndOffset,
+        afterContentPadding = settled.afterContentPadding
+    )
+    if (distance > 0 && canScrollForward) scrollBy(distance.toFloat())
 }

@@ -148,6 +148,9 @@ import com.aiassistant.utils.FavoriteStore
 import com.aiassistant.utils.FileUtils
 import com.aiassistant.utils.RoleplaySmartAnalyzer
 import com.aiassistant.utils.RoleplaySmartParser
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -499,24 +502,52 @@ fun ChatScreen(
         addAttachments(uris, forceOcr = true)
     }
 
-    LaunchedEffect(listState) {
+    val bottomFollowTolerancePx = with(LocalDensity.current) { 12.dp.roundToPx() }
+    var programmaticScrollCount by remember(listState) { mutableIntStateOf(0) }
+    suspend fun runProgrammaticScroll(block: suspend () -> Unit) {
+        programmaticScrollCount++
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // MutatorMutex 中断（如用户手指介入或并发滚动）只取消本次滚动，不终止外层跟随协程。
+            if (!currentCoroutineContext().isActive) throw e
+        } finally {
+            programmaticScrollCount = (programmaticScrollCount - 1).coerceAtLeast(0)
+        }
+    }
+
+    LaunchedEffect(listState, bottomFollowTolerancePx) {
+        var sawUserScroll = false
         snapshotFlow {
             val layoutInfo = listState.layoutInfo
-            val visibleItems = layoutInfo.visibleItemsInfo
-            val total = layoutInfo.totalItemsCount
-            val atBottom = if (total == 0 || visibleItems.isEmpty()) {
-                true
-            } else {
-                val lastItem = visibleItems.last()
-                lastItem.index >= total - 1
-            }
-            Pair(listState.isScrollInProgress, atBottom)
-        }.collect { (isScrolling, atBottom) ->
-            if (isScrolling) {
-                autoFollowOutput = atBottom
-            } else if (atBottom) {
-                autoFollowOutput = true
-            }
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()
+            val atBottom = isAtMeasuredBottom(
+                totalItemsCount = layoutInfo.totalItemsCount,
+                lastVisibleIndex = lastVisible?.index,
+                lastVisibleOffset = lastVisible?.offset ?: 0,
+                lastVisibleSize = lastVisible?.size ?: 0,
+                viewportEndOffset = layoutInfo.viewportEndOffset,
+                afterContentPadding = layoutInfo.afterContentPadding,
+                canScrollForward = listState.canScrollForward,
+                tolerancePx = bottomFollowTolerancePx
+            )
+            AutoFollowScrollSnapshot(
+                isDragging = isListDragging,
+                isScrolling = listState.isScrollInProgress,
+                isProgrammaticScroll = programmaticScrollCount > 0,
+                atBottom = atBottom
+            )
+        }.collect { state ->
+            val next = reduceAutoFollowOnScrollState(
+                currentAutoFollow = autoFollowOutput,
+                sawUserScroll = sawUserScroll,
+                isDragging = state.isDragging,
+                isScrolling = state.isScrolling,
+                isProgrammaticScroll = state.isProgrammaticScroll,
+                atBottom = state.atBottom
+            )
+            sawUserScroll = next.sawUserScroll
+            autoFollowOutput = next.autoFollowOutput
         }
     }
 
@@ -550,9 +581,10 @@ fun ChatScreen(
             return@LaunchedEffect
         }
         hasInitialScrolledToBottom = true
+        autoFollowOutput = false
         androidx.compose.runtime.withFrameNanos { }
         try {
-            listState.scrollToItem(index)
+            runProgrammaticScroll { listState.scrollToItem(index) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -575,13 +607,12 @@ fun ChatScreen(
                         item.message.id == anchor.messageId
                 }
             } ?: -1
-            try {
-                if (savedIndex >= 0) {
-                    listState.scrollToItem(savedIndex, saved?.offset ?: 0)
-                } else {
-                    listState.followMeasuredBottom()
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            if (savedIndex >= 0) {
+                autoFollowOutput = false
+                runProgrammaticScroll { listState.scrollToItem(savedIndex, saved?.offset ?: 0) }
+            } else {
+                runProgrammaticScroll { listState.followMeasuredBottom() }
+            }
         }
     }
 
@@ -631,7 +662,10 @@ fun ChatScreen(
         val targetIndex = resolveChatListAnchor(replyRowKeys.messageKeys, anchor.key)
         if (targetIndex >= 0) {
             androidx.compose.runtime.withFrameNanos { }
-            runCatching { listState.scrollToItem(targetIndex, anchor.offset) }
+            runProgrammaticScroll {
+                runCatching { listState.scrollToItem(targetIndex, anchor.offset) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            }
         }
     }
 
@@ -643,10 +677,11 @@ fun ChatScreen(
         repeat(7) { attempt ->
             if (attempt > 0) {
                 kotlinx.coroutines.delay(if (attempt <= 3) 90L else 180L)
-                if (isListDragging) return@LaunchedEffect
+                if (!autoFollowOutput || isListDragging) return@LaunchedEffect
             }
             androidx.compose.runtime.withFrameNanos { }
-            runCatching { listState.followMeasuredBottom() }
+            if (!autoFollowOutput || isListDragging) return@LaunchedEffect
+            runProgrammaticScroll { listState.followMeasuredBottom() }
         }
     }
 
@@ -659,7 +694,8 @@ fun ChatScreen(
             if (!shouldFollowFailedReply(autoFollowOutput, isListDragging)) return@LaunchedEffect
             if (attempt > 0) kotlinx.coroutines.delay(if (attempt <= 2) 90L else 180L)
             androidx.compose.runtime.withFrameNanos { }
-            runCatching { listState.followMeasuredBottom() }
+            if (!shouldFollowFailedReply(autoFollowOutput, isListDragging)) return@LaunchedEffect
+            runProgrammaticScroll { listState.followMeasuredBottom() }
         }
     }
 
@@ -672,27 +708,32 @@ fun ChatScreen(
     // LaunchedEffect 在 ChatScreen 顶层组合作用域读取每 token 变化的流式 state，导致整个聊天页
     // 组合体（含 Scaffold、全部对话框分支与 remember）以每 token 一帧的频率全量重组。
     // 改为 LaunchedEffect(isGenerating) + snapshotFlow 在协程内读取长度：组合期零读取，
-    // 70ms 节流与钉底条件保持原样，滚动跟随行为不变。
+    // 70ms 节流与钉底条件保持原样；通过 conflate + 延迟补齐尾帧，避免节流窗口丢弃最后一次增量。
     // v2.8.32：采样信号补上状态胶囊文案与实时 Key 报错明细——请求失败时正文可能为空，
     // 气泡仍会因报错文案长高，旧实现只比较正文长度，这类报错完全不会跟随页面。
     LaunchedEffect(isGenerating) {
         if (!isGenerating) return@LaunchedEffect
         snapshotFlow {
             chatFollowSignal(currentResponse, currentThinking, reconnectStatus, liveKeyErrors)
-        }.collect {
-            if (preserveScrollForBranchGeneration || !autoFollowOutput || listState.isScrollInProgress) {
+        }.conflate().collect {
+            val elapsed = System.currentTimeMillis() - lastStreamScrollTime
+            if (elapsed < 70L) {
+                kotlinx.coroutines.delay(70L - elapsed)
+            }
+            if (preserveScrollForBranchGeneration || !autoFollowOutput || isListDragging ||
+                (listState.isScrollInProgress && programmaticScrollCount == 0)
+            ) {
                 return@collect
             }
-            val now = System.currentTimeMillis()
-            if (now - lastStreamScrollTime < 70L) {
-                return@collect
-            }
-            lastStreamScrollTime = now
             if (listState.layoutInfo.totalItemsCount <= 0) return@collect
             androidx.compose.runtime.withFrameNanos { }
-            try {
-                listState.followMeasuredBottom()
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            if (preserveScrollForBranchGeneration || !autoFollowOutput || isListDragging ||
+                (listState.isScrollInProgress && programmaticScrollCount == 0)
+            ) {
+                return@collect
+            }
+            lastStreamScrollTime = System.currentTimeMillis()
+            runProgrammaticScroll { listState.followMeasuredBottom() }
         }
     }
 
@@ -705,8 +746,10 @@ fun ChatScreen(
         }
         streamingBranchGroupId = activeStreamingBranchGroupId(conversationId) ?: streamingBranchGroupId
         androidx.compose.runtime.withFrameNanos { }
-        if (autoFollowOutput && !preserveScrollForBranchGeneration && !listState.isScrollInProgress) {
-            listState.followMeasuredBottom()
+        if (autoFollowOutput && !preserveScrollForBranchGeneration && !isListDragging &&
+            (!listState.isScrollInProgress || programmaticScrollCount > 0)
+        ) {
+            runProgrammaticScroll { listState.followMeasuredBottom() }
         }
     }
 
@@ -1987,12 +2030,14 @@ fun ChatScreen(
                     autoFollowOutput = true
                     scrollControlsVisibilityState.extendVisibility(2800L)
                     scope.launch {
-                        val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-                        val firstVisible = listState.firstVisibleItemIndex
-                        if (lastIndex - firstVisible > 8) {
-                            listState.scrollToItem((lastIndex - 6).coerceAtLeast(0))
+                        runProgrammaticScroll {
+                            val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            val firstVisible = listState.firstVisibleItemIndex
+                            if (lastIndex - firstVisible > 8) {
+                                listState.scrollToItem((lastIndex - 6).coerceAtLeast(0))
+                            }
+                            listState.animateScrollToItem(lastIndex)
                         }
-                        listState.animateScrollToItem(lastIndex)
                     }
                 },
                 modifier = Modifier

@@ -227,6 +227,57 @@ internal fun capsuleTextViewport(headerHeight: Int, lineHeight: Int, textHeight:
     return CapsuleTextViewport(if (expanded) maxOf(headerHeight, textHeight + top) else headerHeight, top)
 }
 
+/**
+ * 思考内容详情 / 实时报错面板是否启用高度展开动画。
+ *
+ * 流式生成期间面板内容会持续换行长高：Compose `AnimatedVisibility` 默认的 `expandVertically()`
+ * 使用 `expandFrom = Alignment.Bottom` 与弹簧动画，展开过程中若高度持续增长，会反复重置动画完成态，
+ * 导致 Transition 滞留在 `PreEnter -> Visible`、持续以底部对齐向上裁切窗口顶部并随输出反复抽搐。
+ * 生成期间仅做淡入淡出（无尺寸裁切），静态消息则以顶部锚定展开/收起，确保顶部标题与首行始终完整可见。
+ */
+internal fun shouldAnimateThinkingPanelSize(
+    isGenerating: Boolean,
+    reducedMotion: Boolean
+): Boolean = !isGenerating && !reducedMotion
+
+internal fun thinkingPanelEnterTransition(
+    isGenerating: Boolean,
+    reducedMotion: Boolean
+): EnterTransition {
+    val fadeSpec = if (reducedMotion) {
+        snap<Float>()
+    } else {
+        com.aiassistant.ui.theme.EchoMotion.tweenSpec<Float>(com.aiassistant.ui.theme.EchoMotion.Duration.fast)
+    }
+    if (!shouldAnimateThinkingPanelSize(isGenerating = isGenerating, reducedMotion = reducedMotion)) {
+        return fadeIn(fadeSpec)
+    }
+    val sizeSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec<IntSize>(com.aiassistant.ui.theme.EchoMotion.Duration.fast)
+    return fadeIn(fadeSpec) + expandVertically(
+        animationSpec = sizeSpec,
+        expandFrom = Alignment.Top
+    )
+}
+
+internal fun thinkingPanelExitTransition(
+    isGenerating: Boolean,
+    reducedMotion: Boolean
+): ExitTransition {
+    val fadeSpec = if (reducedMotion) {
+        snap<Float>()
+    } else {
+        com.aiassistant.ui.theme.EchoMotion.tweenSpec<Float>(com.aiassistant.ui.theme.EchoMotion.Duration.fast)
+    }
+    if (!shouldAnimateThinkingPanelSize(isGenerating = isGenerating, reducedMotion = reducedMotion)) {
+        return fadeOut(fadeSpec)
+    }
+    val sizeSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec<IntSize>(com.aiassistant.ui.theme.EchoMotion.Duration.fast)
+    return fadeOut(fadeSpec) + shrinkVertically(
+        animationSpec = sizeSpec,
+        shrinkTowards = Alignment.Top
+    )
+}
+
 fun formatThinkingCapsuleText(
     template: String,
     modelName: String,
@@ -1658,14 +1709,14 @@ internal fun MessageBubble(
                     AnimatedVisibility(
                         visible = isGenerating && message.content.isBlank(),
                         enter = if (reducedMotion) {
-                            fadeIn(snap()) + expandVertically(snap())
+                            fadeIn(snap()) + expandVertically(snap(), expandFrom = Alignment.Top)
                         } else {
-                            fadeIn(hintFadeSpec) + expandVertically(hintSizeSpec)
+                            fadeIn(hintFadeSpec) + expandVertically(hintSizeSpec, expandFrom = Alignment.Top)
                         },
                         exit = if (reducedMotion) {
-                            fadeOut(snap()) + shrinkVertically(snap())
+                            fadeOut(snap()) + shrinkVertically(snap(), shrinkTowards = Alignment.Top)
                         } else {
-                            fadeOut(hintFadeSpec) + shrinkVertically(hintSizeSpec)
+                            fadeOut(hintFadeSpec) + shrinkVertically(hintSizeSpec, shrinkTowards = Alignment.Top)
                         }
                     ) {
                         Row(
@@ -1746,7 +1797,11 @@ internal fun MessageBubble(
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
-                            androidx.compose.animation.AnimatedVisibility(visible = isLiveErrorsExpanded) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = isLiveErrorsExpanded,
+                                enter = thinkingPanelEnterTransition(isGenerating = isGenerating, reducedMotion = reducedMotion),
+                                exit = thinkingPanelExitTransition(isGenerating = isGenerating, reducedMotion = reducedMotion)
+                            ) {
                                 Column(
                                     modifier = Modifier.padding(top = 5.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1772,7 +1827,11 @@ internal fun MessageBubble(
                 }
 
                 if (showThinkingBubbles && hasThinking) {
-                    AnimatedVisibility(visible = showThinking && hasThinkingContent) {
+                    AnimatedVisibility(
+                        visible = showThinking && hasThinkingContent,
+                        enter = thinkingPanelEnterTransition(isGenerating = isGenerating, reducedMotion = reducedMotion),
+                        exit = thinkingPanelExitTransition(isGenerating = isGenerating, reducedMotion = reducedMotion)
+                    ) {
                         val thinkingPanelShape = com.aiassistant.ui.components.EchoGlassCompactPanelShape
                         Surface(
                             modifier = Modifier

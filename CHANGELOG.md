@@ -1,5 +1,16 @@
 # 当前版本说明
 
+## Echo 2.9.13/248（待推送与 Release 发布）
+
+- **API 模型列表兼容方括号前缀与后缀命名**：新增统一清洗工具 `ModelNameSanitizer`（`AiRepository` 与 `SettingsApiConfigDialog` 共用），自动拉取、手动添加与保存全面支持中转站常见的 `[渠道]模型名` 及后缀方括号命名，同时继续拦截空白、控制字符、首尾引号/反斜杠、未闭合或反向括号及残缺 JSON 数组碎片。
+- **API 模型拉取真实失败原因诊断**：新增 `ModelFetchErrorFormatter` 并接入 `SettingsApiConfigDialog` 与 `AiRepository`，明确展示 DNS 解析失败、连接/读取超时、HTTPS/TLS 证书握手异常、连接被拒绝/中断、HTTP 状态码（自动提取 JSON 错误或 HTML `<title>`）、非 JSON 响应、模型清单为空、HTTP 白名单拦截与 Key 冷却等真实原因，并自动对可能回显的密钥进行脱敏，保留“已有模型不会被判为失效”提示。
+- **对话流式自动跟随与底部停靠修复**：`ChatScrollPolicy` 与 `ChatScreen` 将 `afterContentPadding` 计入实测底距判定，新增 `reduceAutoFollowOnScrollState` 与 `runProgrammaticScroll` 隔离程序化滚动与真实用户拖动；流式增量推出底部锚点时沿流式气泡底边平滑 `scrollBy` 拉回，并经 `snapshotFlow.conflate()` 补齐 70ms 节流尾帧。
+- **思考过程与实时报错面板展开防裁切**：`ChatMessageComponents` 在流式生成期间改为纯淡入淡出不做高度裁切动画，消除内容换行长高导致的顶部裁切与抽搐；静态消息采用 `Alignment.Top` 顶部锚定展开与收起。
+- **回归测试与关于页同步**：新增 `ModelNameSanitizerAndFetchErrorTest`（5 项）、`StreamingScrollAndThinkingTest`（7 项）与 `ChatRetryRepositoryTest` 回归测试（1 项），同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `ApiChatExperienceUpgradesTest`（103 套件 / 1,240 项测试）。
+- **数据库与备份**：Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+冻结验收 `20261204-204015-037`：脚本 / Gradle 退出 0，559.047 秒；103 套件 / 1,240 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning，输入哈希一致，`git diff --check` 退出 0。Release 构建退出 0，5 分 41 秒；`Echo-v2.9.13.apk` 46,048,483 字节，SHA-256 `100f581828c0dd233c0eca9b7545b7c998e66f102faa8474ac44fc363432490b`；v2 签名通过，证书与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过）、`resources.arsc` 与 186 张位图与 2.9.12 一致，DEX 8,466,196 字节（+15,052 字节）、唯一字符串 35,503 条（+119 / -30），46 条新增可读中文与 73 条新增 ASCII 均人工核验完毕，隐私扫描新增命中 0。排他复制至本机发布目录（257 → 258 文件、256 → 257 APK），历史包全部保留。未连接真机，真机实测待人工复验。
+
 ## Echo 2.9.12/247（已发布）
 
 - **全量 15 套外观主题特点与细节深度优化**：全部 15 套预设在页面底纹、边框工艺、版头、分隔线、Markdown 标题饰样、消息元信息与代码块语法高亮 7 个维度上实现 100% 互异；接入站酷小薇与霞鹜新晰黑差异化排版；逐套精修底纹、框饰、分隔线、字标、分区前导标、引用块（修复多行引用左竖线固定 24dp 高度缺陷）与表格排版；15 套主题专属代码高亮全量通过浅/深双模式 WCAG AA 对比度校验；设置页主题列表升级为实时响应浅深色模式的缩微材质预览卡片。

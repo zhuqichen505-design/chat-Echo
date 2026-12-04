@@ -771,6 +771,25 @@ class ChatRetryRepositoryTest {
         }
     }
 
+    @Test fun modelCataloguePreservesBracketPrefixedIdsAndSurfacesFormattedErrors() = runBlocking {
+        val bracketBody = """{"data":[{"id":"[叶胜sp]gemini-2.5-pro","object":"model"},{"id":"[量-恺撒]claude-opus-4-6","object":"model"}],"object":"list","success":true}"""
+        Endpoint { socket, _ -> socket.response("200 OK", bracketBody) }.use { endpoint -> Fixture().use { f ->
+            val models = f.repository.fetchAvailableModelsDirect(endpoint.url, "synthetic-one").getOrThrow()
+            assertEquals(listOf("[叶胜sp]gemini-2.5-pro", "[量-恺撒]claude-opus-4-6"), models)
+        } }
+
+        Endpoint { socket, _ ->
+            socket.response("401 Unauthorized", """{"error":{"message":"invalid synthetic credential"}}""")
+        }.use { endpoint -> Fixture().use { f ->
+            val (config, _) = f.config(endpoint.url, keys = "synthetic-one")
+            f.db.apiConfigDao().updateConfig(config.copy(provider = "CustomRelay", apiKey = ""))
+            val failure = f.repository.fetchAvailableModels(config.id).exceptionOrNull()
+            assertNotNull(failure)
+            val msg = failure!!.message.orEmpty()
+            assertTrue(msg, msg.contains("HTTP 401") && msg.contains("invalid synthetic credential"))
+        } }
+    }
+
     @Test fun badKeyIsSkippedOnLaterChatAndSharedAuxiliaryAndCatalogueRequests() = runBlocking {
         for (protocol in listOf("openai", "anthropic")) {
             lateinit var endpoint: Endpoint
