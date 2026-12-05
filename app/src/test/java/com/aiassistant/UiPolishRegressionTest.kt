@@ -2933,6 +2933,96 @@ class UiPolishRegressionTest {
     }
 
     @Test
+    fun floatingWindowDropdownCorrectionPreventsMisalignmentAndCapsShortWindowBodyHeight() {
+        val floatingHost = androidx.compose.ui.unit.IntSize(width = 400, height = 480)
+        val fullDisplay = androidx.compose.ui.unit.IntSize(width = 2800, height = 1840)
+        val magicOsDrift = androidx.compose.ui.unit.IntOffset(1956, 206)
+
+        // 1. 靠右紧凑胶囊在悬浮窗内漂移 + 整屏 windowSize：校正后右缘对齐留在 400px 小窗内
+        val rightPillDrifted = androidx.compose.ui.unit.IntRect(
+            left = 1956 + 270,
+            top = 206 + 72,
+            right = 1956 + 384,
+            bottom = 206 + 108
+        )
+        val rightGeo = com.aiassistant.ui.components.correctFloatingPopupGeometry(
+            anchorBounds = rightPillDrifted,
+            windowSize = fullDisplay,
+            drift = magicOsDrift,
+            hostWindowSize = floatingHost
+        )
+        val rightPlacement = com.aiassistant.ui.components.computeUnifiedDropdownPlacement(
+            anchorBounds = rightGeo.anchorBounds,
+            windowSize = rightGeo.windowSize,
+            layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 264, height = 220),
+            verticalMarginPx = 16,
+            minRoomBelowPx = 140
+        )
+        assertFalse(rightPlacement.expandUpward)
+        assertEquals(384 - 264, rightPlacement.offset.x)
+        assertEquals(72, rightPlacement.offset.y)
+        assertEquals(400, rightPlacement.availableWindowWidthPx)
+
+        // 2. 较矮悬浮窗（480px）中部卡片展开：返回精确剩余高度 204px，按该上限约束后标题栏锁死在 y=200 不上跳
+        val midAnchor = androidx.compose.ui.unit.IntRect(left = 16, top = 200, right = 384, bottom = 260)
+        val shortPlacement = com.aiassistant.ui.components.computeUnifiedDropdownPlacement(
+            anchorBounds = midAnchor,
+            windowSize = floatingHost,
+            layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 368, height = 60 + 204),
+            verticalMarginPx = 16,
+            minRoomBelowPx = 140
+        )
+        assertFalse(shortPlacement.expandUpward)
+        assertEquals(204, shortPlacement.availableBodyHeightPx)
+        assertEquals(200, shortPlacement.offset.y)
+
+        // 3. 靠底触发器在悬浮窗内正确向上翻转（而非误用 1840px 整屏高度继续向下溢出）
+        val bottomDrifted = androidx.compose.ui.unit.IntRect(
+            left = 1956 + 16,
+            top = 206 + 390,
+            right = 1956 + 384,
+            bottom = 206 + 446
+        )
+        val bottomGeo = com.aiassistant.ui.components.correctFloatingPopupGeometry(
+            anchorBounds = bottomDrifted,
+            windowSize = fullDisplay,
+            drift = magicOsDrift,
+            hostWindowSize = floatingHost
+        )
+        val upwardPlacement = com.aiassistant.ui.components.computeUnifiedDropdownPlacement(
+            anchorBounds = bottomGeo.anchorBounds,
+            windowSize = bottomGeo.windowSize,
+            layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 368, height = 260),
+            verticalMarginPx = 16,
+            minRoomBelowPx = 140
+        )
+        assertTrue(upwardPlacement.expandUpward)
+        assertEquals(446 - 260, upwardPlacement.offset.y)
+        assertEquals(390 - 16, upwardPlacement.availableBodyHeightPx)
+
+        // 4. 搜索框贴底浮层在矮小窗/弹键盘下按可用高度收敛，不向上顶起遮挡搜索输入框
+        val searchAnchor = androidx.compose.ui.unit.IntRect(left = 20, top = 240, right = 380, bottom = 288)
+        val availableSearchDropdownPx = com.aiassistant.ui.components.computeAttachedDropdownAvailableHeightPx(
+            anchorBounds = searchAnchor,
+            windowSize = floatingHost,
+            borderOverlapPx = 2,
+            bottomMarginPx = 12
+        )
+        assertEquals(480 - (288 - 2) - 12, availableSearchDropdownPx)
+        val searchOffset = com.aiassistant.ui.components.computeAttachedDropdownOffset(
+            anchorBounds = searchAnchor,
+            windowSize = floatingHost,
+            popupContentSize = androidx.compose.ui.unit.IntSize(width = 360, height = availableSearchDropdownPx),
+            borderOverlapPx = 2
+        )
+        assertEquals(20, searchOffset.x)
+        assertEquals(286, searchOffset.y)
+    }
+
+    @Test
     fun chatErrorBannerMaxHeightClampsViewportAndNeverFillsScreen() {
         assertEquals(
             com.aiassistant.ui.screens.chat.CHAT_ERROR_BANNER_MIN_HEIGHT_DP,

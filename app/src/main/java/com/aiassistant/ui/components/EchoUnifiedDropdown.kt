@@ -79,14 +79,17 @@ import com.aiassistant.ui.theme.rememberReducedMotion
 
 internal data class UnifiedDropdownPlacement(
     val offset: IntOffset,
-    val expandUpward: Boolean
+    val expandUpward: Boolean,
+    val availableBodyHeightPx: Int = Int.MAX_VALUE,
+    val availableWindowWidthPx: Int = Int.MAX_VALUE
 )
 
 /**
  * 计算一体化展开浮层的位置：
  * - 优先从锚点顶部原位向下展开（`y = anchorBounds.top`），让原窗口看起来无缝向下伸展；
  * - 若锚点贴近屏幕底缘、下方空间不足且上方更宽裕，则从锚点底缘无缝向上伸展（`y = anchorBounds.bottom - popupHeight`）；
- * - 水平优先与锚点左缘对齐，其次右缘对齐，最后安全钳制进窗口内。
+ * - 水平优先与锚点左缘对齐，其次右缘对齐，最后安全钳制进窗口内；
+ * - 同时返回当前展开方向的可用正文高度与可用窗口宽度，避免较矮/较窄悬浮窗内长列表撑爆空间并推离原锚点。
  */
 internal fun computeUnifiedDropdownPlacement(
     anchorBounds: IntRect,
@@ -127,7 +130,13 @@ internal fun computeUnifiedDropdownPlacement(
         anchorBounds.top
     }
     val y = rawY.coerceIn(0, maxY)
-    return UnifiedDropdownPlacement(offset = IntOffset(x, y), expandUpward = expandUpward)
+    val availableBodyHeightPx = if (expandUpward) spaceAbove else spaceBelow
+    return UnifiedDropdownPlacement(
+        offset = IntOffset(x, y),
+        expandUpward = expandUpward,
+        availableBodyHeightPx = availableBodyHeightPx,
+        availableWindowWidthPx = windowSize.width.coerceAtLeast(0)
+    )
 }
 
 /**
@@ -147,10 +156,25 @@ internal fun computeAttachedDropdownOffset(
     return IntOffset(x, y)
 }
 
+/**
+ * 计算搜索框贴底浮层在当前窗口中锚点下方的可用高度（像素），用于在较矮悬浮窗或弹起软键盘时
+ * 自动收敛列表最大高度，防止浮层因高度溢出被向上顶起而遮挡搜索输入框。
+ */
+internal fun computeAttachedDropdownAvailableHeightPx(
+    anchorBounds: IntRect,
+    windowSize: IntSize,
+    borderOverlapPx: Int,
+    bottomMarginPx: Int
+): Int {
+    val topY = (anchorBounds.bottom - borderOverlapPx).coerceAtLeast(0)
+    return (windowSize.height - topY - bottomMarginPx).coerceAtLeast(0)
+}
+
 private class EchoUnifiedDropdownPositionProvider(
     private val density: Density,
+    private val positionCorrector: FloatingPopupPositionCorrector,
     private val minRoomBelow: Dp = 140.dp,
-    private val onDirectionResolved: (expandUpward: Boolean) -> Unit
+    private val onPlacementResolved: (UnifiedDropdownPlacement) -> Unit
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -158,35 +182,50 @@ private class EchoUnifiedDropdownPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize
     ): IntOffset {
+        val geometry = positionCorrector.correct(anchorBounds, windowSize)
         val marginPx = with(density) { 16.dp.roundToPx() }
         val minBelowPx = with(density) { minRoomBelow.roundToPx() }
         val placement = computeUnifiedDropdownPlacement(
-            anchorBounds = anchorBounds,
-            windowSize = windowSize,
+            anchorBounds = geometry.anchorBounds,
+            windowSize = geometry.windowSize,
             layoutDirection = layoutDirection,
             popupContentSize = popupContentSize,
             verticalMarginPx = marginPx,
             minRoomBelowPx = minBelowPx
         )
-        onDirectionResolved(placement.expandUpward)
+        onPlacementResolved(placement)
         return placement.offset
     }
 }
 
 private class EchoAttachedDropdownPositionProvider(
-    private val borderOverlapPx: Int
+    private val density: Density,
+    private val positionCorrector: FloatingPopupPositionCorrector,
+    private val borderOverlapPx: Int,
+    private val onAvailableHeightResolved: (Int) -> Unit
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize
-    ): IntOffset = computeAttachedDropdownOffset(
-        anchorBounds = anchorBounds,
-        windowSize = windowSize,
-        popupContentSize = popupContentSize,
-        borderOverlapPx = borderOverlapPx
-    )
+    ): IntOffset {
+        val geometry = positionCorrector.correct(anchorBounds, windowSize)
+        val bottomMarginPx = with(density) { 12.dp.roundToPx() }
+        val availableHeightPx = computeAttachedDropdownAvailableHeightPx(
+            anchorBounds = geometry.anchorBounds,
+            windowSize = geometry.windowSize,
+            borderOverlapPx = borderOverlapPx,
+            bottomMarginPx = bottomMarginPx
+        )
+        onAvailableHeightResolved(availableHeightPx)
+        return computeAttachedDropdownOffset(
+            anchorBounds = geometry.anchorBounds,
+            windowSize = geometry.windowSize,
+            popupContentSize = popupContentSize,
+            borderOverlapPx = borderOverlapPx
+        )
+    }
 }
 
 /**
@@ -233,7 +272,7 @@ fun EchoUnifiedDropdownSelector(
 
     var anchorWidthPx by remember { mutableIntStateOf(0) }
     var anchorHeightPx by remember { mutableIntStateOf(0) }
-    var expandUpward by remember { mutableStateOf(false) }
+    val positionCorrector = rememberFloatingPopupPositionCorrector()
 
     val transitionState = remember { MutableTransitionState(false) }
     transitionState.targetState = expanded && enabled
@@ -250,10 +289,12 @@ fun EchoUnifiedDropdownSelector(
     )
 
     Box(
-        modifier = modifier.onSizeChanged { size ->
-            anchorWidthPx = size.width
-            anchorHeightPx = size.height
-        }
+        modifier = modifier
+            .onSizeChanged { size ->
+                anchorWidthPx = size.width
+                anchorHeightPx = size.height
+            }
+            .trackFloatingPopupAnchor(positionCorrector)
     ) {
         // 原位锚点：展开期间由同一坐标的一体化 Popup 完整接管视觉，保留占位但不挤压下方内容。
         Surface(
@@ -291,19 +332,45 @@ fun EchoUnifiedDropdownSelector(
         }
 
         if (isPopupMounted) {
-            val positionProvider = remember(density) {
+            var expandUpward by remember { mutableStateOf(false) }
+            var availableBodyHeightPx by remember { mutableIntStateOf(Int.MAX_VALUE) }
+            var availableWindowWidthPx by remember { mutableIntStateOf(Int.MAX_VALUE) }
+            val positionProvider = remember(density, positionCorrector) {
                 EchoUnifiedDropdownPositionProvider(
                     density = density,
-                    onDirectionResolved = { upward -> expandUpward = upward }
+                    positionCorrector = positionCorrector,
+                    onPlacementResolved = { placement ->
+                        if (expandUpward != placement.expandUpward) {
+                            expandUpward = placement.expandUpward
+                        }
+                        if (availableBodyHeightPx != placement.availableBodyHeightPx) {
+                            availableBodyHeightPx = placement.availableBodyHeightPx
+                        }
+                        if (availableWindowWidthPx != placement.availableWindowWidthPx) {
+                            availableWindowWidthPx = placement.availableWindowWidthPx
+                        }
+                    }
                 )
             }
             val anchorWidthDp = with(density) { anchorWidthPx.toDp() }
             val anchorHeightDp = with(density) { anchorHeightPx.toDp() }
-            val resolvedWidthDp = maxOf(anchorWidthDp, minMenuWidth)
+            val rawWidthDp = maxOf(anchorWidthDp, minMenuWidth)
+            val resolvedWidthDp = if (availableWindowWidthPx != Int.MAX_VALUE && rawWidthDp > 0.dp) {
+                val maxWindowWidthDp = with(density) { availableWindowWidthPx.toDp() }.coerceAtLeast(160.dp)
+                rawWidthDp.coerceAtMost(maxWindowWidthDp)
+            } else {
+                rawWidthDp
+            }
             val widthModifier = if (resolvedWidthDp > 0.dp) {
                 Modifier.width(resolvedWidthDp)
             } else {
                 Modifier.widthIn(min = 200.dp, max = 340.dp)
+            }
+            val effectiveMaxMenuHeight = if (availableBodyHeightPx == Int.MAX_VALUE) {
+                maxMenuHeight
+            } else {
+                val availableDp = with(density) { availableBodyHeightPx.toDp() }
+                minOf(maxMenuHeight, availableDp.coerceAtLeast(72.dp))
             }
 
             Popup(
@@ -360,7 +427,7 @@ fun EchoUnifiedDropdownSelector(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .heightIn(max = maxMenuHeight)
+                                            .heightIn(max = effectiveMaxMenuHeight)
                                             .verticalScroll(rememberScrollState())
                                             .padding(contentPadding),
                                         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -448,7 +515,7 @@ fun EchoCompactUnifiedDropdownSelector(
 
     var anchorWidthPx by remember { mutableIntStateOf(0) }
     var anchorHeightPx by remember { mutableIntStateOf(0) }
-    var expandUpward by remember { mutableStateOf(false) }
+    val positionCorrector = rememberFloatingPopupPositionCorrector()
 
     val transitionState = remember { MutableTransitionState(false) }
     transitionState.targetState = expanded && enabled
@@ -465,10 +532,12 @@ fun EchoCompactUnifiedDropdownSelector(
     )
 
     Box(
-        modifier = modifier.onSizeChanged { size ->
-            anchorWidthPx = size.width
-            anchorHeightPx = size.height
-        }
+        modifier = modifier
+            .onSizeChanged { size ->
+                anchorWidthPx = size.width
+                anchorHeightPx = size.height
+            }
+            .trackFloatingPopupAnchor(positionCorrector)
     ) {
         Surface(
             onClick = { if (enabled) onExpandedChange(!expanded) },
@@ -500,16 +569,43 @@ fun EchoCompactUnifiedDropdownSelector(
         }
 
         if (isPopupMounted) {
-            val positionProvider = remember(density) {
+            var expandUpward by remember { mutableStateOf(false) }
+            var availableBodyHeightPx by remember { mutableIntStateOf(Int.MAX_VALUE) }
+            var availableWindowWidthPx by remember { mutableIntStateOf(Int.MAX_VALUE) }
+            val positionProvider = remember(density, positionCorrector) {
                 EchoUnifiedDropdownPositionProvider(
                     density = density,
-                    onDirectionResolved = { upward -> expandUpward = upward }
+                    positionCorrector = positionCorrector,
+                    onPlacementResolved = { placement ->
+                        if (expandUpward != placement.expandUpward) {
+                            expandUpward = placement.expandUpward
+                        }
+                        if (availableBodyHeightPx != placement.availableBodyHeightPx) {
+                            availableBodyHeightPx = placement.availableBodyHeightPx
+                        }
+                        if (availableWindowWidthPx != placement.availableWindowWidthPx) {
+                            availableWindowWidthPx = placement.availableWindowWidthPx
+                        }
+                    }
                 )
             }
             val anchorWidthDp = with(density) { anchorWidthPx.toDp() }
             val anchorHeightDp = with(density) { anchorHeightPx.toDp() }
-            val widthMin = maxOf(anchorWidthDp, minMenuWidth)
-            val widthMax = maxOf(widthMin, maxMenuWidth)
+            val rawWidthMin = maxOf(anchorWidthDp, minMenuWidth)
+            val rawWidthMax = maxOf(rawWidthMin, maxMenuWidth)
+            val widthMax = if (availableWindowWidthPx == Int.MAX_VALUE) {
+                rawWidthMax
+            } else {
+                val maxAllowedDp = (with(density) { availableWindowWidthPx.toDp() } - 16.dp).coerceAtLeast(160.dp)
+                minOf(rawWidthMax, maxAllowedDp)
+            }
+            val widthMin = minOf(rawWidthMin, widthMax)
+            val effectiveMaxMenuHeight = if (availableBodyHeightPx == Int.MAX_VALUE) {
+                maxMenuHeight
+            } else {
+                val availableDp = with(density) { availableBodyHeightPx.toDp() }
+                minOf(maxMenuHeight, availableDp.coerceAtLeast(72.dp))
+            }
 
             Popup(
                 popupPositionProvider = positionProvider,
@@ -562,7 +658,7 @@ fun EchoCompactUnifiedDropdownSelector(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .heightIn(max = maxMenuHeight)
+                                            .heightIn(max = effectiveMaxMenuHeight)
                                             .verticalScroll(rememberScrollState())
                                             .padding(horizontal = 6.dp, vertical = 6.dp),
                                         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -703,6 +799,7 @@ fun EchoUnifiedSearchDropdown(
     val borderOverlapPx = with(density) { strokeWidth.roundToPx().coerceAtLeast(1) }
 
     var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val positionCorrector = rememberFloatingPopupPositionCorrector()
     val transitionState = remember { MutableTransitionState(false) }
     transitionState.targetState = expanded
     val isPopupMounted = transitionState.currentState || transitionState.targetState || !transitionState.isIdle
@@ -738,6 +835,7 @@ fun EchoUnifiedSearchDropdown(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { anchorWidthPx = it.width }
+            .trackFloatingPopupAnchor(positionCorrector)
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -818,9 +916,25 @@ fun EchoUnifiedSearchDropdown(
         }
 
         if (isPopupMounted) {
+            var availableDropdownHeightPx by remember { mutableIntStateOf(Int.MAX_VALUE) }
             val anchorWidthDp = with(density) { anchorWidthPx.toDp() }
-            val positionProvider = remember(borderOverlapPx) {
-                EchoAttachedDropdownPositionProvider(borderOverlapPx = borderOverlapPx)
+            val positionProvider = remember(density, positionCorrector, borderOverlapPx) {
+                EchoAttachedDropdownPositionProvider(
+                    density = density,
+                    positionCorrector = positionCorrector,
+                    borderOverlapPx = borderOverlapPx,
+                    onAvailableHeightResolved = { availablePx ->
+                        if (availableDropdownHeightPx != availablePx) {
+                            availableDropdownHeightPx = availablePx
+                        }
+                    }
+                )
+            }
+            val effectiveMaxDropdownHeight = if (availableDropdownHeightPx == Int.MAX_VALUE) {
+                maxDropdownHeight
+            } else {
+                val availableDp = with(density) { availableDropdownHeightPx.toDp() }
+                minOf(maxDropdownHeight, availableDp.coerceAtLeast(80.dp))
             }
             Popup(
                 popupPositionProvider = positionProvider,
@@ -891,7 +1005,7 @@ fun EchoUnifiedSearchDropdown(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = maxDropdownHeight)
+                                .heightIn(max = effectiveMaxDropdownHeight)
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),

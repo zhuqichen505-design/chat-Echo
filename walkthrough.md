@@ -1,5 +1,20 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-06 · 2.9.16 修复悬浮窗模式下展开下拉列表错位与矮小窗高度自适应
+
+版本 2.9.16/251；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布修复 v2.9.15 引入的悬浮窗模式下展开下拉列表错位问题（经用户确认纳入工作区既有 `EchoFloatingPopupPosition.kt` 草稿并完善），同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`：
+- **悬浮窗 `Popup` 坐标漂移与窗口边界统一校正**：完善 `EchoFloatingPopupPosition.kt`（`FloatingPopupPositionCorrector`、`correctFloatingPopupGeometry`、`correctAnchorBoundsWithMatrix`、`resolveHostWindowAnchorBounds`）；对持有锚点 `LayoutCoordinates` 的下拉选择器按实时 `positionInRoot() + hostView.locationInWindow` 还原宿主窗口局部坐标，对无外包锚点的玻璃菜单按 `CalculateMatrixToWindowApi29` 同源矩阵做逆变换（兼容纯平移漂移与窗口缩放），并按 `minOf(windowSize, hostWindowSize)` 钳制浮层可用边界（保留 IME 收缩高度），全屏正常模式零侵入直通。
+- **全仓下拉列表、搜索下拉、玻璃菜单与底栏悬浮提示统一接入及高度收敛**：`EchoUnifiedDropdown.kt`（`EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector` / `EchoUnifiedSearchDropdown`）、`EchoHaze.kt`（`EchoGlassDropdownMenu` / `EchoAnchoredDropdownPopup`）与 `ChatMessageComponents.kt`（`FooterTooltipActionButton`）全部接入校正器；新增 `availableBodyHeightPx` / `availableWindowWidthPx` 与 `computeAttachedDropdownAvailableHeightPx`，在较矮/较窄悬浮窗及弹起软键盘时自动收敛下拉正文高度与胶囊宽度，确保标题栏与搜索框始终贴合原位不跳移、不遮挡输入框。
+- **回归测试补齐**：在 `FloatingSelectionHandleTest.kt`、`UiPolishRegressionTest.kt` 与 `ApiChatExperienceUpgradesTest.kt` 新增 4 项测试并同步关于页断言（103 套件 / 1,253 项测试）。
+
+冻结验收 `20261206-032906-518`：脚本 / Gradle 退出 0，331.94 秒；103 套件 / 1,253 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 06 秒（306.225 秒）。`Echo-v2.9.16.apk` 46,081,251 字节，SHA-256 `636d97b24598837aa76f46b5895bd857110d220eaff5a271d5fb99ef57459757`；`com.aiassistant`、2.9.16/251、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.15 逐字节一致；DEX 8,528,144 字节（+4,124 字节），唯一字符串 35,633 条（较 2.9.15 +27 / -12），6 条新增可读中文与 21 条新增 ASCII 字符串经人工逐条核验均为本版关于页文案、校正类型字段、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（260 → 261 文件，259 → 260 APK），全部历史包保留。
+
+设备边界：按用户指示本次不操作本机连接设备；真机覆盖安装及自由悬浮窗展开各类下拉列表、搜索框模型下拉与玻璃菜单实测待人工复验。
+
 ## 2026-12-05 · 2.9.15 同页双对话切换、OpenAI Responses 协议、搜索框下拉与清空模型、一体化展开动画与报错限高滚动
 
 版本 2.9.15/250；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布围绕用户提出的 6 项需求完成端到端实现，并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：

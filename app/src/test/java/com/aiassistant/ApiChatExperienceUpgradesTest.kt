@@ -746,15 +746,14 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2915() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2916() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("同页双对话") && it.contains("A/B") })
-        assertTrue(updates.any { it.contains("OpenAI Responses") && it.contains("快速预设") })
-        assertTrue(updates.any { it.contains("搜索框") && it.contains("清空已配置模型") })
-        assertTrue(updates.any { it.contains("向下展开") && it.contains("左侧") })
-        assertTrue(updates.any { it.contains("报错窗口") && it.contains("滑动") })
+        assertTrue(updates.any { it.contains("悬浮窗") && it.contains("下拉列表错位") })
+        assertTrue(updates.any { it.contains("悬浮窗") && it.contains("软键盘") })
+        assertTrue(updates.any { it.contains("高度动态收敛") && it.contains("搜索输入框") })
+        assertTrue(updates.any { it.contains("全屏正常模式") })
         assertTrue(updates.any { it.contains("v40") })
 
         assertTrue(highlights.size >= 12)

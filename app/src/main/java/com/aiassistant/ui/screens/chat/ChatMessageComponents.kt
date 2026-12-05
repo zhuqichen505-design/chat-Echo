@@ -201,10 +201,7 @@ import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.unit.Dp
@@ -215,7 +212,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.aiassistant.ui.components.computePopupWindowPositionDrift
+import com.aiassistant.ui.components.rememberFloatingPopupPositionCorrector
+import com.aiassistant.ui.components.trackFloatingPopupAnchor
 import kotlinx.coroutines.delay
 
 
@@ -2692,9 +2690,8 @@ internal fun FooterTooltipActionButton(
     val isPressed by interactionSource.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val hostView = LocalView.current
     val themeStyle = LocalEchoThemeStyle.current
-    var anchorCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val positionCorrector = rememberFloatingPopupPositionCorrector()
 
     // 长按按住期间持续展示悬浮提示，松手后保留 1.6 秒自动淡出；短按或组件卸载立即关闭
     LaunchedEffect(showTooltip, tooltipTriggerToken, isPressed) {
@@ -2707,7 +2704,7 @@ internal fun FooterTooltipActionButton(
         onDispose { showTooltip = false }
     }
 
-    val tooltipPositionProvider = remember(density, hostView) {
+    val tooltipPositionProvider = remember(density, positionCorrector) {
         val spacingPx = with(density) { 6.dp.roundToPx() }
         val marginPx = with(density) { 8.dp.roundToPx() }
         object : PopupPositionProvider {
@@ -2717,20 +2714,10 @@ internal fun FooterTooltipActionButton(
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize
             ): IntOffset {
-                val drift = computePopupWindowPositionDrift(anchorCoordinates, hostView)
-                val effectiveAnchor = if (drift == IntOffset.Zero) {
-                    anchorBounds
-                } else {
-                    IntRect(
-                        left = anchorBounds.left - drift.x,
-                        top = anchorBounds.top - drift.y,
-                        right = anchorBounds.right - drift.x,
-                        bottom = anchorBounds.bottom - drift.y
-                    )
-                }
+                val geometry = positionCorrector.correct(anchorBounds, windowSize)
                 return computeFooterTooltipOffset(
-                    anchorBounds = effectiveAnchor,
-                    windowSize = windowSize,
+                    anchorBounds = geometry.anchorBounds,
+                    windowSize = geometry.windowSize,
                     popupContentSize = popupContentSize,
                     spacingPx = spacingPx,
                     marginPx = marginPx
@@ -2742,7 +2729,7 @@ internal fun FooterTooltipActionButton(
     Box(
         modifier = modifier
             .size(buttonSize)
-            .onGloballyPositioned { anchorCoordinates = it }
+            .trackFloatingPopupAnchor(positionCorrector)
             .semantics(mergeDescendants = true) {
                 contentDescription = tooltipText
                 if (!enabled) disabled()

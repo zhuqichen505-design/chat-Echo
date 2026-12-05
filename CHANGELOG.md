@@ -1,5 +1,16 @@
 # 当前版本说明
 
+## Echo 2.9.16/251（已构建，待推送发布核验）
+
+- **修复悬浮窗（自由小窗）模式下展开下拉列表错位**：新增并完善 `EchoFloatingPopupPosition.kt`（`FloatingPopupPositionCorrector`），统一接入全仓一体化下拉选择器（`EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector`）、搜索框模型下拉（`EchoUnifiedSearchDropdown`）、玻璃菜单/锚定浮层（`EchoGlassDropdownMenu` / `EchoAnchoredDropdownPopup`）与消息底栏长按悬浮提示（`FooterTooltipActionButton`）；在悬浮窗宿主或实测存在 `positionInWindow()` 坐标漂移时，按实时 `positionInRoot() + hostView.locationInWindow`（无锚点菜单按 `CalculateMatrixToWindowApi29` 同源矩阵逆变换）精准还原宿主窗口内锚点坐标，消除展开列表偏离触发器或贴边错位。
+- **悬浮窗可用边界钳制与缩放自适应**：将浮层计算所用的 `windowSize` 钳制至 `minOf(windowSize, hostWindowSize)`，同时保留软键盘弹起后的较小可见高度，修复靠右紧凑胶囊向右溢出窗口与靠底列表翻转时机不准的问题；逆矩阵校正同步兼容自由窗口缩放。
+- **矮小窗与键盘弹起列表高度动态收敛**：`computeUnifiedDropdownPlacement` 与 `computeAttachedDropdownAvailableHeightPx` 根据校正后的可用垂直/水平空间动态收敛列表最大高度与胶囊最大宽度，避免长列表撑爆矮小窗空间把标题栏推离原位或使搜索下拉盖住搜索输入框。
+- **全屏正常模式零侵入兼容**：非悬浮窗且无漂移时保持原始 Compose 几何直通，原有展开动画与布局表现不变。
+- **回归测试与规范同步**：同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`，在 `FloatingSelectionHandleTest`、`UiPolishRegressionTest` 与 `ApiChatExperienceUpgradesTest` 新增 4 项测试并更新关于页断言（103 套件 / 1,253 项测试）。
+- **数据库与备份**：Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+冻结验收 `20261206-032906-518`：脚本 / Gradle 退出 0，331.94 秒；103 套件 / 1,253 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning，输入哈希一致，`git diff --check` 退出 0。Release 构建退出 0，5 分 06 秒（306.225 秒）；`Echo-v2.9.16.apk` 46,081,251 字节，SHA-256 `636d97b24598837aa76f46b5895bd857110d220eaff5a271d5fb99ef57459757`；v2 签名通过，证书与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过）、`resources.arsc` 与 186 张位图与 2.9.15 一致，DEX 8,528,144 字节（+4,124 字节）、唯一字符串 35,633 条（+27 / -12），6 条新增可读中文与 21 条新增 ASCII 均人工逐条核验完毕，隐私扫描新增命中 0。排他复制至本机发布目录（260 → 261 文件、259 → 260 APK），历史包全部保留。按用户指示本次不操作本机连接设备，真机悬浮窗实测待人工复验。
+
 ## Echo 2.9.15/250（已发布）
 
 - **同页双对话快速切换**：对话页顶栏新增双对话入口（`SwapHoriz`）与紧凑切换条 `DualConversationBar`，支持绑定第二对照会话并在同页一键瞬切 A/B 对话，各自保留独立滚动位置与输入草稿、实时展示后台生成圆点，并支持随时更换或关闭对照会话。

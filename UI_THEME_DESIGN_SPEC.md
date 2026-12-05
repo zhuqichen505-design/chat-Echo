@@ -1,7 +1,7 @@
 # Echo UI 与主题设计流程及规范
 
 > **最后同步日期**：2026-12-04
-> **同步基线**：Echo v2.9.14/249（主题精简与差异化、设置悬浮下拉与 API 管理体验升级）
+> **同步基线**：Echo v2.9.16/251（悬浮窗下拉列表/菜单定位校正与矮小窗高度自适应）
 > **权威状态**：本文档是 Echo 项目 UI 与主题设计的单一事实规范；源码实现与本文档发生冲突时，以仓库实际代码和用户最新指令为准，并**必须立即回写更新本文档**。
 
 ---
@@ -148,6 +148,7 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
   - 列表型选择器（对话设置模型列表、输入栏选模、API 配置默认 API / 全部 API、外观设置排版与字体、记忆/向量渠道、统计排序、创作/角色工坊模型选择等）统一采用**原窗口一体化向下展开**（在触发器同一坐标与连续外框上以 `expandVertically(Alignment.Top)` 平滑展开，靠近屏幕底部自动翻转向上展开，不另起割裂窗口且不挤压下方内容）；
   - 选中态选项行统一通过 `EchoUnifiedDropdownOptionRow` + `EchoSelectionIndicator` 在**左侧**渲染对勾标记（`Icons.Default.Check`），禁止在右侧重复堆叠额外勾号；
   - 搜索框内嵌下拉（如 API 编辑页读取模型列表 `EchoUnifiedSearchDropdown`）将展开/收起按钮收纳至搜索框内，下拉列表贴合搜索框下缘无缝浮层展开，保持输入焦点且不推动下方页面；
+  - **悬浮窗（自由小窗）浮层定位与高度自适应 (`EchoFloatingPopupPosition.kt`)**：所有基于 Compose `Popup` 的下拉选择器、搜索框浮层、玻璃菜单与底部长按悬浮提示统一接入 `FloatingPopupPositionCorrector`；在悬浮窗宿主或实测存在 `positionInWindow()` 坐标漂移时，按实时 `positionInRoot() + hostView.locationInWindow`（或宿主变换矩阵逆变换）还原宿主窗口局部锚点并按 `minOf(windowSize, hostWindowSize)` 钳制可用窗口边界（保留 IME 收缩高度），同时在较矮/较窄悬浮窗内动态收敛列表正文高度与胶囊最大宽度，确保头部与搜索框紧贴原触发位不跳移，全屏正常模式保持零侵入直通；
   - **同页双对话切换条与限高报错窗口**：聊天页 `DualConversationBar` 悬浮衔接顶栏下方并纳入 `topFloatingBarHeight` 避让；顶部报错横幅（`computeChatErrorBannerBodyMaxHeightDp` 钳制至 `140–220dp`）、消息内报错卡（正文上限 `260dp`）及实时 Key 异常明细（上限 `180dp`）均须支持内部纵向滑动且固定标题与操作栏，禁止超长错误撑满全屏。
 
 ### 4.2 全局几何与输入框手柄联动
@@ -242,3 +243,4 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 | 2026-12-02 | 全量 15 套主题逐个深度优化特点与微工艺（7 维全互异、15 套代码高亮与表格/引用块适配、小薇与晰黑字体接入、实时缩微材质预览卡），并同步升级对话消息底栏（用户/模型底栏交换收藏与编辑入口、统一铅笔图标、新增「铅笔 + 重新生成箭头」复合矢量符号 `EchoEditRegenerateIcon`、全底栏纯符号按键支持长按悬浮提示 `FooterTooltipActionButton`）。 | Echo v2.9.12/247 |
 | 2026-12-04 | 归档下线「放映室」「声呐」「拾页」三套主题至 `design/archived-themes/`（不编入 APK，旧值安全回落 `existing`），活跃主题精简为 12 套（7 维仍 100% 互异）；重设「毛边文库 / 漆匣 / 晨刊」浅深双模式色板、字族体系、圆角、段落缩进与代码高亮实现高辨识度区隔；外观设置「正文排版方式」与「正文字体」改为 `EchoAnchoredDropdownPopup` 悬浮展开列表；API 配置卡片略微收紧上下与行间留白、接入 `ReorderAutoScrollController` 边缘拖拽自动滚动并在标题栏右侧新增可展开的「全部 API」快捷入口。 | Echo v2.9.14/249 |
 | 2026-12-05 | 制定全应用一体化向下展开选择器规范（`EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector` / `EchoUnifiedSearchDropdown`），统一在原窗口连续外框上向下伸展动画并将 `EchoSelectionIndicator` 升级为左侧对勾标记；补充聊天页同页双对话切换条 `DualConversationBar` 顶栏避让规范及对话页顶部报错横幅/消息报错卡/实时 Key 报错明细的限高内部滑动规范。 | Echo v2.9.15/250 |
+| 2026-12-06 | 新增悬浮窗（自由小窗）`Popup` 定位校正与矮小窗高度自适应规范（`EchoFloatingPopupPosition.kt`），全仓下拉选择器、搜索框模型下拉、玻璃菜单与底栏长按悬浮提示统一消除悬浮窗坐标漂移、按宿主窗口钳制边界并动态收敛剩余高度，全屏正常模式零侵入直通。 | Echo v2.9.16/251 |

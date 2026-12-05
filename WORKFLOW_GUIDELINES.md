@@ -26,6 +26,15 @@
 
 ## 本次记录
 
+## 2026-12-06 · 发布 Echo 2.9.16（修复悬浮窗模式下展开下拉列表错位与矮小窗高度自适应）
+
+- 基线 `main/30c0cbd`（源码由 2.9.15/250 递增至 2.9.16/251，更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`；Room 保持 v40 / 25 个实体不变）；已向用户确认纳入工作区既有的未跟踪文件 `EchoFloatingPopupPosition.kt` 并在此基础上完善。
+- 冻结验收 `20261206-032906-518`：脚本 / Gradle 退出 0，331.94 秒；103 套件 / 1,253 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+- Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 06 秒（306.225 秒）；排他复制为本机发布目录 `Echo-v2.9.16.apk`（260 → 261 文件、259 → 260 APK，全部历史包保留）。
+- APK 审计：`Echo-v2.9.16.apk` 46,081,251 字节，SHA-256 `636d97b24598837aa76f46b5895bd857110d220eaff5a271d5fb99ef57459757`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，CRC 全通过），`resources.arsc` 与 186 张位图与 2.9.15 逐字节一致，DEX 8,528,144 字节（+4,124 字节）、唯一字符串 35,633 条（+27 / -12），6 条新增可读中文与 21 条新增 ASCII 字符串人工逐条核验完毕，隐私扫描新增命中 0。
+- 隐私核查：待提交全量文件（源码/测试/配置/文档）、文件名、作者身份（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 27 条 DEX 字符串核验真实隐私命中 0。
+- 按用户指示本次不操作本机连接设备；真机覆盖安装及自由悬浮窗展开下拉列表实测待人工复验。
+
 ## 2026-12-05 · 发布 Echo 2.9.15（同页双对话切换、OpenAI Responses 协议、搜索框下拉与清空模型、一体化展开动画与报错限高滚动）
 
 - 基线 `main/cb8bd7d`（源码由 2.9.14/249 递增至 2.9.15/250，更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`；Room 保持 v40 / 25 个实体不变）。

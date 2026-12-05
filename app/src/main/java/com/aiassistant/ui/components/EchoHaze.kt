@@ -585,10 +585,13 @@ fun EchoGlassDropdownMenu(
 
     val expandedState = remember { MutableTransitionState(false) }
     expandedState.targetState = expanded
+    val positionCorrector = rememberFloatingPopupPositionCorrector()
 
     if (expandedState.currentState || expandedState.targetState || !expandedState.isIdle) {
         val density = LocalDensity.current
-        val positionProvider = remember(offset, density) { EchoMenuPositionProvider(offset, density) }
+        val positionProvider = remember(offset, density, positionCorrector) {
+            EchoMenuPositionProvider(offset, density, positionCorrector)
+        }
         Popup(
             popupPositionProvider = positionProvider,
             onDismissRequest = onDismissRequest,
@@ -662,10 +665,13 @@ fun EchoAnchoredDropdownPopup(
 
     val expandedState = remember { MutableTransitionState(false) }
     expandedState.targetState = expanded
+    val positionCorrector = rememberFloatingPopupPositionCorrector()
 
     if (expandedState.currentState || expandedState.targetState || !expandedState.isIdle) {
         val density = LocalDensity.current
-        val positionProvider = remember(offset, density) { EchoMenuPositionProvider(offset, density) }
+        val positionProvider = remember(offset, density, positionCorrector) {
+            EchoMenuPositionProvider(offset, density, positionCorrector)
+        }
         Popup(
             popupPositionProvider = positionProvider,
             onDismissRequest = onDismissRequest,
@@ -740,7 +746,8 @@ fun EchoAnchoredDropdownPopup(
  */
 private class EchoMenuPositionProvider(
     private val contentOffset: androidx.compose.ui.unit.DpOffset,
-    private val density: Density
+    private val density: Density,
+    private val positionCorrector: FloatingPopupPositionCorrector? = null
 ) : PopupPositionProvider {
 
     override fun calculatePosition(
@@ -749,34 +756,38 @@ private class EchoMenuPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize
     ): IntOffset {
+        val geometry = positionCorrector?.correct(anchorBounds, windowSize)
+            ?: FloatingPopupGeometry(anchorBounds, windowSize)
+        val effectiveAnchor = geometry.anchorBounds
+        val effectiveWindow = geometry.windowSize
         val offsetX = with(density) { contentOffset.x.roundToPx() }
         val offsetY = with(density) { contentOffset.y.roundToPx() }
         val verticalMargin = with(density) { MenuVerticalMargin.roundToPx() }
 
         val menuWidth = popupContentSize.width
         val menuHeight = popupContentSize.height
-        val maxX = (windowSize.width - menuWidth).coerceAtLeast(0)
-        val maxY = (windowSize.height - menuHeight).coerceAtLeast(0)
+        val maxX = (effectiveWindow.width - menuWidth).coerceAtLeast(0)
+        val maxY = (effectiveWindow.height - menuHeight).coerceAtLeast(0)
 
         val horizontalCandidates = if (layoutDirection == LayoutDirection.Ltr) {
             listOf(
-                anchorBounds.left + offsetX,
-                anchorBounds.right - menuWidth + offsetX,
-                if (anchorBounds.center.x < windowSize.width / 2) 0 else maxX
+                effectiveAnchor.left + offsetX,
+                effectiveAnchor.right - menuWidth + offsetX,
+                if (effectiveAnchor.center.x < effectiveWindow.width / 2) 0 else maxX
             )
         } else {
             listOf(
-                anchorBounds.right - menuWidth + offsetX,
-                anchorBounds.left + offsetX,
-                if (anchorBounds.center.x < windowSize.width / 2) maxX else 0
+                effectiveAnchor.right - menuWidth + offsetX,
+                effectiveAnchor.left + offsetX,
+                if (effectiveAnchor.center.x < effectiveWindow.width / 2) maxX else 0
             )
         }
         val x = horizontalCandidates.firstOrNull { it in 0..maxX }
             ?: horizontalCandidates.last().coerceIn(0, maxX)
 
         val verticalCandidates = listOf(
-            anchorBounds.bottom + offsetY,
-            anchorBounds.top - menuHeight + offsetY,
+            effectiveAnchor.bottom + offsetY,
+            effectiveAnchor.top - menuHeight + offsetY,
             (maxY - verticalMargin).coerceAtLeast(0),
             verticalMargin.coerceAtMost(maxY)
         )
