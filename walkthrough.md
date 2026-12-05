@@ -13,6 +13,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 06 秒（306.225 �
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.15 逐字节一致；DEX 8,528,144 字节（+4,124 字节），唯一字符串 35,633 条（较 2.9.15 +27 / -12），6 条新增可读中文与 21 条新增 ASCII 字符串经人工逐条核验均为本版关于页文案、校正类型字段、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（260 → 261 文件，259 → 260 APK），全部历史包保留。
 
+发布核验：版本提交 `cd49acc` 与 annotated 标签 `v2.9.16`（对象 `bf91da4`）已推送，远端 main 与 peeled 标签一致；GitHub Release 为 Latest，唯一附件 `Echo-v2.9.16.apk` 平台 digest、独立下载 SHA-256 与大小（46,081,251 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.15` Release 及远端旧标签 `v2.9.15` 已撤，本机全部历史标签与全部历史 APK 保留。
+
 设备边界：按用户指示本次不操作本机连接设备；真机覆盖安装及自由悬浮窗展开各类下拉列表、搜索框模型下拉与玻璃菜单实测待人工复验。
 
 ## 2026-12-05 · 2.9.15 同页双对话切换、OpenAI Responses 协议、搜索框下拉与清空模型、一体化展开动画与报错限高滚动

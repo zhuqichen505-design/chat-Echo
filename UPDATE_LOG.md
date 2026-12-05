@@ -21,6 +21,8 @@
 
 APK 元数据与审计：`Echo-v2.9.16.apk` 46,081,251 字节，SHA-256 `636d97b24598837aa76f46b5895bd857110d220eaff5a271d5fb99ef57459757`；`com.aiassistant`、2.9.16/251、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `a497e8c43318f32928cb0edc461b6b65e929fb34038c54c7c24698ff78f4c0c2` 与 186 张位图均与 2.9.15 逐字节一致；DEX 8,528,144 字节（+4,124 字节），唯一字符串 35,633 条（较 2.9.15 +27 / -12），6 条新增可读中文与 21 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。按用户指示本次不操作本机连接设备，真机覆盖安装及自由悬浮窗展开列表实测待人工复验。
 
+发布核验：版本提交 `cd49acc74237dce772d1df3a9d4ad8235e115350` 与 annotated 标签 `v2.9.16`（对象 `bf91da4f04fc4d6e7b7da153252fadf7b68d5e84`）已推送，`git ls-remote` 核验远端 main 与 peeled 标签均指向该提交；GitHub Release `v2.9.16` 已发布为 Latest，唯一附件 `Echo-v2.9.16.apk` 平台 digest（`sha256:636d97b24598837aa76f46b5895bd857110d220eaff5a271d5fb99ef57459757`）与独立下载 SHA-256 及大小（46,081,251 字节）一致，正文与 `release-notes/latest.md` 同步；按仅保留最新版策略已撤下远端旧 `v2.9.15` Release 及远端旧标签 `v2.9.15`，本机全部历史标签（含 `v2.9.15` 对象 `291cd35`）与全部历史 APK 保留（261 文件 / 260 APK）。
+
 ## 2026-12-05 · 发布 Echo 2.9.15（同页双对话切换、OpenAI Responses 协议、搜索框下拉与清空模型、全应用一体化展开动画与报错窗口限高滚动）
 
 版本由 2.9.14/249 递增至 2.9.15/250（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
