@@ -14,6 +14,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 19 秒（319.056 �
 
 APK 审计：454 条目（0 新增 / 0 删除 / 6 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`、`resources.arsc`，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d`，186 张位图与 2.9.16 逐字节一致；DEX 8,622,496 字节（+94,352 字节），唯一字符串 36,099 条（较 2.9.16 +554 / -88），90 条新增可读中文与 464 条新增 ASCII 字符串经人工逐条核验均为本版附件解析/预览文案、Office/PDF 解析令牌、图标、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（261 → 262 文件，260 → 261 APK），全部历史包保留。
 
+发布核验：版本提交 `61a5606` 与 annotated 标签 `v2.9.17`（对象 `bcb387e`）已推送，远端 main 与 peeled 标签一致；GitHub Release 为 Latest，唯一附件 `Echo-v2.9.17.apk` 平台 digest、独立下载 SHA-256 与大小（46,147,147 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.16` Release 及远端旧标签 `v2.9.16` 已撤，本机全部历史标签与全部历史 APK 保留。
+
 设备边界：本次未连接真机；真机覆盖安装、多轮历史附件追问、`.docx`/`.xlsx`/`.pptx`/`.ppt` 与多页 PDF 解析及点击预览实测待人工复验。
 
 ## 2026-12-06 · 2.9.16 修复悬浮窗模式下展开下拉列表错位与矮小窗高度自适应
