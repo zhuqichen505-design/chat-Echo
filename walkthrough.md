@@ -1,5 +1,21 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-07 · 2.9.17 多轮历史附件持续可读、零依赖 Office/全页 PDF 解析、放开长度限制与轻量文件预览
+
+版本 2.9.17/252；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布修复多轮对话仅首轮读取上传文件的问题，新增 `.docx`/`.xlsx`/`.pptx`/`.ppt` 零依赖解析、放开文本/代码与 PDF 内容长度限制并接入零依赖轻量文件预览，同步更新「设置 → 关于 → 本次更新 / 功能特性」：
+- **多轮历史附件持续可读与预算/摘要一致性**：新增 `AttachmentContextHelper.kt`，统一 OpenAI Chat / OpenAI Responses / Anthropic 三条协议链的历史附件还原；修复纯附件无文字消息被上下文装配与压缩路径过滤的问题；`ContextCompressionPlanner` 纳入附件 Token 估算、滚动摘要转写与超长附件分块；`ChatScreen`「重新编辑」自动回填原附件；切换至纯文本模型时历史图片安全降级为文字占位。
+- **零依赖 Office 解析与放开文本/PDF 长度限制**：新增 `DocumentContentExtractor.kt`（纯 Kotlin 解析 `.docx`/`.xlsx`/`.pptx` 及旧版二进制 OLE2 `.ppt`）、`PdfTextExtractor.kt`（全页提取 `FlateDecode` / `ToUnicode` CMap / `/ObjStm` 内嵌中英文文字，扫描页按页回退 `PdfRenderer` + OCR 无 5 页上限）与 `AttachmentStorage.kt`（原始文件与超长提取正文外置至私有目录，规避 Android SQLite 2 MB `CursorWindow` 行上限并保障重启离线可读）；取消文本 50,000 字符截断并支持 UTF-8 / UTF-16 BOM / GB18030 自动解码。
+- **零依赖轻量文件预览**：新增 `AttachmentPreviewDialog.kt`，在发送前输入栏（`ChatInputComponents.kt`）与发送后消息气泡（`ChatMessageComponents.kt`）统一接入点击预览与文件类型图标——图片缩放平移 + 切换 OCR 文字、PDF 原生 `PdfRenderer` 逐页翻阅 + 切换提取文字、长文本/代码/Markdown/Office 分块流畅滚动与复制、其他格式经 `FileProvider` 一键调用系统应用打开。
+- **回归测试补齐**：新增 `FileAttachmentPersistenceAndPreviewTest.kt`（11 项）与 `ChatRetryRepositoryTest.kt` 多轮协议端到端测试（2 项）并同步 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件 / 1,266 项测试）。
+
+冻结验收 `20261207-042233-406`：脚本 / Gradle 退出 0，594.454 秒；104 套件 / 1,266 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 19 秒（319.056 秒）。`Echo-v2.9.17.apk` 46,147,147 字节（较 2.9.16 仅 +65,896 字节），SHA-256 `06dbeee51e5e9bb2762257bb4543b63f23df1a035872d7b84b1023036158562c`；`com.aiassistant`、2.9.17/252、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 6 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`、`resources.arsc`，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d`，186 张位图与 2.9.16 逐字节一致；DEX 8,622,496 字节（+94,352 字节），唯一字符串 36,099 条（较 2.9.16 +554 / -88），90 条新增可读中文与 464 条新增 ASCII 字符串经人工逐条核验均为本版附件解析/预览文案、Office/PDF 解析令牌、图标、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（261 → 262 文件，260 → 261 APK），全部历史包保留。
+
+设备边界：本次未连接真机；真机覆盖安装、多轮历史附件追问、`.docx`/`.xlsx`/`.pptx`/`.ppt` 与多页 PDF 解析及点击预览实测待人工复验。
+
 ## 2026-12-06 · 2.9.16 修复悬浮窗模式下展开下拉列表错位与矮小窗高度自适应
 
 版本 2.9.16/251；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。本次发布修复 v2.9.15 引入的悬浮窗模式下展开下拉列表错位问题（经用户确认纳入工作区既有 `EchoFloatingPopupPosition.kt` 草稿并完善），同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`：

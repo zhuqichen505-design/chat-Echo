@@ -1493,7 +1493,7 @@ class AiRepository(
             check(config.isEnabled) { "当前 API 配置已关闭，请在设置中开启后重试" }
             val model = modelNameOverride?.takeIf { it.isNotBlank() } ?: conversation.modelName
             val messages = getMessagesList(conversationId).collapseVariantsForHistory().filter {
-                it.role in listOf("user", "assistant") && it.content.isNotBlank() && !it.isExcluded && !isErrorPlaceholderMessage(it.content)
+                it.role in listOf("user", "assistant") && AttachmentContextHelper.hasUsableContentOrAttachments(it) && !it.isExcluded && !isErrorPlaceholderMessage(it.content)
             }
             if (CompressionTier.fromLevel(conversation.compressionTier) in setOf(CompressionTier.L0, CompressionTier.L1)) {
                 // The explicit compression button means retiring early raw turns. L0/L1 now
@@ -1577,7 +1577,7 @@ class AiRepository(
             check(config.isEnabled) { "当前 API 配置已关闭，请在设置中开启后重试" }
             val model = modelNameOverride?.takeIf { it.isNotBlank() } ?: conversation.modelName
             val messages = getMessagesList(conversationId).collapseVariantsForHistory().filter {
-                it.role in listOf("user", "assistant") && it.content.isNotBlank() && !it.isExcluded && !isErrorPlaceholderMessage(it.content)
+                it.role in listOf("user", "assistant") && AttachmentContextHelper.hasUsableContentOrAttachments(it) && !it.isExcluded && !isErrorPlaceholderMessage(it.content)
             }
             require(messages.isNotEmpty()) { "尚无可整理的对话" }
             val window = resolveContextWindow(conversation, model, contextWindowOverrideTokens)
@@ -2331,7 +2331,8 @@ class AiRepository(
             maxOutputTokens = effectiveOptions.maxTokens,
             contextWindowOverrideTokens = effectiveOptions.contextWindowOverrideTokens,
             currentUserMessage = userMessage,
-            options = effectiveOptions
+            options = effectiveOptions,
+            currentAttachments = attachments
         )
         val isRoleplayConv = isRoleplayConversation(conversation)
         val promptResolution = resolveSystemPromptWithPriority(conversation, effectiveOptions, isRoleplayConv)
@@ -2377,6 +2378,7 @@ class AiRepository(
             runCatching { effectiveRegexRuleDao()?.getEnabledRulesList().orEmpty().filter { it.promptOnly } }.getOrDefault(emptyList())
         } else emptyList()
         val historyPairsForCacheDiag = mutableListOf<Pair<String, String>>()
+        val allowHistoryImages = supportsHistoryImageInput(config, requestModel, effectiveOptions)
         val validHistory = contextBundle.recentMessages.filter {
             (it.role == "user" || it.role == "assistant") && !isErrorPlaceholderMessage(it.content)
         }
@@ -2386,8 +2388,18 @@ class AiRepository(
             val compacted = if (promptRegexRules.isNotEmpty()) {
                 com.aiassistant.utils.EchoRegexEngine.applyPromptRules(rawCompacted, promptRegexRules, isRoleplayConv, conversationId, depthFromTail)
             } else rawCompacted
-            chatMessages.add(ChatMessage(role = msg.role, content = compacted))
-            historyPairsForCacheDiag += msg.role to compacted
+            val msgAttachments = if (msg.role == "user") AttachmentContextHelper.parseMessageAttachments(msg) else emptyList()
+            val messageContent: Any = if (msgAttachments.isNotEmpty()) {
+                AttachmentContextHelper.buildOpenAiMessageContent(
+                    text = compacted,
+                    attachments = msgAttachments,
+                    allowImages = allowHistoryImages
+                )
+            } else {
+                compacted
+            }
+            chatMessages.add(ChatMessage(role = msg.role, content = messageContent))
+            historyPairsForCacheDiag += msg.role to AttachmentContextHelper.historyDiagText(compacted, msgAttachments)
         }
 
         // 构建当前用户消息（支持多模态）：动态检索尾注、导演便签、模式芯片、运行开关提示与章节节拍均追加在用户消息末尾，保护前缀 KV Cache。
@@ -2920,7 +2932,8 @@ class AiRepository(
             maxOutputTokens = effectiveOptions.maxTokens,
             contextWindowOverrideTokens = effectiveOptions.contextWindowOverrideTokens,
             currentUserMessage = userMessage,
-            options = effectiveOptions
+            options = effectiveOptions,
+            currentAttachments = attachments
         )
         val isRoleplayConv = isRoleplayConversation(conversation)
         val promptResolution = resolveSystemPromptWithPriority(conversation, effectiveOptions, isRoleplayConv)
@@ -2960,6 +2973,7 @@ class AiRepository(
         val promptRegexRules = if (appSettings.regexEngineEnabled) {
             runCatching { effectiveRegexRuleDao()?.getEnabledRulesList().orEmpty().filter { it.promptOnly } }.getOrDefault(emptyList())
         } else emptyList()
+        val allowHistoryImages = supportsHistoryImageInput(config, requestModel, effectiveOptions)
         val validAnthropicHistory = contextBundle.recentMessages.dropWhile { it.role == "assistant" }.filter {
             !isErrorPlaceholderMessage(it.content) && (it.role == "user" || it.role == "assistant")
         }
@@ -2971,8 +2985,18 @@ class AiRepository(
             } else rawCompacted
             when (msg.role) {
                 "user" -> {
-                    addAnthropicHistoryMessage(anthropicMessages, "user", compacted)
-                    historyPairsForCacheDiag += "user" to compacted
+                    val msgAttachments = AttachmentContextHelper.parseMessageAttachments(msg)
+                    val userHistoryContent: Any = if (msgAttachments.isNotEmpty()) {
+                        AttachmentContextHelper.buildAnthropicMessageContent(
+                            text = compacted,
+                            attachments = msgAttachments,
+                            allowImages = allowHistoryImages
+                        )
+                    } else {
+                        compacted
+                    }
+                    addAnthropicHistoryMessage(anthropicMessages, "user", userHistoryContent)
+                    historyPairsForCacheDiag += "user" to AttachmentContextHelper.historyDiagText(compacted, msgAttachments)
                 }
                 "assistant" -> {
                     addAnthropicHistoryMessage(anthropicMessages, "assistant", compacted)
@@ -2987,11 +3011,7 @@ class AiRepository(
         val toolCalls = enrichedResult.toolCalls
         val toolCallsJson = if (toolCalls.isNotEmpty()) gson.toJson(toolCalls) else null
         val userContent = buildAnthropicUserMessage(enrichedResult.enrichedPrompt, attachments)
-        if (userContent is String) {
-            addAnthropicHistoryMessage(anthropicMessages, "user", userContent)
-        } else {
-            anthropicMessages.add(AnthropicMessage(role = "user", content = userContent))
-        }
+        addAnthropicHistoryMessage(anthropicMessages, "user", userContent)
 
         // P1-3: Anthropic 支持世界书 @D 深度插槽（合并入对应消息安全避免破坏交替）
         if (wbResult != null && wbResult.atDepthEntries.isNotEmpty()) {
@@ -3448,9 +3468,20 @@ class AiRepository(
             repetitionPenalty = overrides?.repetitionPenalty,
             extraBodyJson = overrides?.extraBodyJson,
             retrievalQuery = overrides?.retrievalQuery,
+            supportsImageInputOverride = overrides?.supportsImageInputOverride,
             onBeforeAssistantSave = overrides?.onBeforeAssistantSave,
             onAssistantSaveFailure = overrides?.onAssistantSaveFailure
         )
+    }
+
+    private fun supportsHistoryImageInput(
+        config: ApiConfig,
+        requestModel: String,
+        options: ChatRequestOptions
+    ): Boolean {
+        options.supportsImageInputOverride?.let { return it }
+        return ModelCapabilityEngine.evaluateModel(requestModel, config.provider, config.baseUrl).supportsVision ||
+            FileUtils.supportsImageInput(requestModel)
     }
 
     fun resolveSystemPromptWithPriority(
@@ -3654,7 +3685,8 @@ class AiRepository(
         conversation: Conversation?, messages: List<Message>, modelName: String, maxOutputTokens: Int?,
         contextWindowOverrideTokens: Int?, currentUserMessage: String, options: ChatRequestOptions,
         apiConfigIdOverride: Long? = null,
-        allowRemoteEmbedding: Boolean = true
+        allowRemoteEmbedding: Boolean = true,
+        currentAttachments: List<Attachment> = emptyList()
     ): ContextBudget {
         val window = resolveContextWindow(conversation, modelName, contextWindowOverrideTokens, apiConfigIdOverride).coerceIn(4000, 2000000)
         val prompt = estimatePromptBudgetTokens(modelName, maxOutputTokens, window)
@@ -3676,7 +3708,8 @@ class AiRepository(
         val fixed = estimateTokenCount(buildEffectiveSystemPrompt(custom.first, null, memorySplit.staticPrefixBlock, options,
             custom.second, isRoleplayConversation(conversation), worldBookSplit.constantBlock).orEmpty()) +
             estimateTokenCount(dynamicTurnContext.orEmpty()) +
-            estimateTokenCount(currentUserMessage) + 128
+            estimateTokenCount(currentUserMessage) +
+            AttachmentContextHelper.estimateAttachmentsTokens(currentAttachments) + 128
         val summaryReserve = if (CompressionTier.fromLevel(conversation?.compressionTier) == CompressionTier.LT) 0
             else (prompt * SUMMARY_BUDGET_RATIO).toInt().coerceIn(300, 2400)
         val memoryTokens = (memorySplit.staticPrefixBlock?.let(::estimateTokenCount) ?: 0) +
@@ -3692,7 +3725,8 @@ class AiRepository(
         maxOutputTokens: Int? = null,
         contextWindowOverrideTokens: Int? = null
     ): ConversationContextUsage {
-        val usable = messages.filter { it.role in listOf("user", "assistant") && it.content.isNotBlank() &&
+        val usable = messages.filter { it.role in listOf("user", "assistant") &&
+            AttachmentContextHelper.hasUsableContentOrAttachments(it) &&
             !it.isExcluded && !isErrorPlaceholderMessage(it.content) }
         val outputTokens = maxOutputTokens ?: conversation.maxTokens ?: getApiConfigById(conversation.apiConfigId)?.maxTokens
         val budget = contextBudget(conversation, usable, modelName, outputTokens, contextWindowOverrideTokens,
@@ -3758,13 +3792,15 @@ class AiRepository(
         options: ChatRequestOptions? = null,
         forceCompression: Boolean = false,
         rebuildSummary: Boolean = false,
-        onProgress: ((CompressionProgress) -> Unit)? = null
+        onProgress: ((CompressionProgress) -> Unit)? = null,
+        currentAttachments: List<Attachment> = emptyList()
     ): ContextBundle {
-        val usable = messages.filter { it.role in listOf("user", "assistant") && it.content.isNotBlank() &&
+        val usable = messages.filter { it.role in listOf("user", "assistant") &&
+            AttachmentContextHelper.hasUsableContentOrAttachments(it) &&
             !it.isExcluded && !isErrorPlaceholderMessage(it.content) }
         val effectiveOptions = options ?: ChatRequestOptions()
         val budget = contextBudget(conversation, usable, modelName, maxOutputTokens ?: conversation?.maxTokens ?: config.maxTokens, contextWindowOverrideTokens,
-            currentUserMessage, effectiveOptions, config.id)
+            currentUserMessage, effectiveOptions, config.id, currentAttachments = currentAttachments)
         val tier = CompressionTier.fromLevel(conversation?.compressionTier)
         val savedSummary = acceptedSavedSummary(conversation)
         val plan = ContextCompressionPlanner.plan(usable, tier, budget.history, savedSummary,
@@ -7879,12 +7915,36 @@ class AiRepository(
     private fun addAnthropicHistoryMessage(
         messages: MutableList<AnthropicMessage>,
         role: String,
-        content: String
+        content: Any
     ) {
-        if (content.isBlank()) return
+        val isEmpty = when (content) {
+            is String -> content.isBlank()
+            is List<*> -> content.isEmpty()
+            else -> false
+        }
+        if (isEmpty) return
         val last = messages.lastOrNull()
-        if (last?.role == role && last.content is String) {
-            messages[messages.lastIndex] = last.copy(content = "${last.content}\n\n$content")
+        if (last?.role == role) {
+            if (last.content is String && content is String) {
+                messages[messages.lastIndex] = last.copy(content = "${last.content}\n\n$content")
+            } else {
+                val merged = mutableListOf<AnthropicContent>()
+                fun append(item: Any) {
+                    when (item) {
+                        is String -> if (item.isNotBlank()) merged += AnthropicContent(type = "text", text = item)
+                        is List<*> -> merged += item.filterIsInstance<AnthropicContent>()
+                        else -> {
+                            val str = item.toString()
+                            if (str.isNotBlank()) merged += AnthropicContent(type = "text", text = str)
+                        }
+                    }
+                }
+                append(last.content)
+                append(content)
+                if (merged.isNotEmpty()) {
+                    messages[messages.lastIndex] = last.copy(content = merged)
+                }
+            }
         } else {
             messages.add(AnthropicMessage(role = role, content = content))
         }
@@ -7892,101 +7952,12 @@ class AiRepository(
 
     // 构建OpenAI格式的用户消息（支持多模态）
     private fun buildUserMessage(text: String, attachments: List<Attachment>): Any {
-        if (attachments.isEmpty()) {
-            return text
-        }
-
-        val contentParts = mutableListOf<ContentPart>()
-
-        // 构建完整的文本内容（包含文件内容）
-        val fullText = StringBuilder()
-        if (text.isNotBlank()) {
-            fullText.append(text)
-        }
-
-        // 添加文本文件内容
-        val textFiles = attachments.filter { it.textContent != null }
-        if (textFiles.isNotEmpty()) {
-            if (fullText.isNotEmpty()) fullText.append("\n\n")
-            fullText.append("--- 附件内容 ---\n")
-            textFiles.forEach { attachment ->
-                fullText.append("\n文件: ${attachment.name}\n")
-                fullText.append("```\n")
-                fullText.append(attachment.textContent)
-                fullText.append("\n```\n")
-            }
-        }
-
-        // 添加文本部分
-        if (fullText.isNotEmpty()) {
-            contentParts.add(ContentPart(type = "text", text = fullText.toString()))
-        }
-
-        // 添加图片附件（多模态）
-        attachments.filter { it.base64Data != null && FileUtils.isImage(it.mimeType, it.name) }.forEach { attachment ->
-            contentParts.add(
-                ContentPart(
-                    type = "image_url",
-                    image_url = ImageUrl(url = "data:${attachment.payloadMimeType ?: if (attachment.base64Data?.startsWith("/9j/") == true) "image/jpeg" else attachment.mimeType};base64,${attachment.base64Data}")
-                )
-            )
-        }
-
-        // 如果只有文本内容，直接返回字符串
-        if (contentParts.size == 1 && contentParts[0].type == "text") {
-            return contentParts[0].text ?: text
-        }
-
-        return contentParts
+        return AttachmentContextHelper.buildOpenAiMessageContent(text = text, attachments = attachments, allowImages = true)
     }
 
     // 构建Anthropic格式的用户消息（支持多模态）
     private fun buildAnthropicUserMessage(text: String, attachments: List<Attachment>): Any {
-        if (attachments.isEmpty()) {
-            return text
-        }
-
-        val contentParts = mutableListOf<AnthropicContent>()
-
-        // 构建完整的文本内容（包含文件内容）
-        val fullText = StringBuilder()
-        if (text.isNotBlank()) {
-            fullText.append(text)
-        }
-
-        // 添加文本文件内容
-        val textFiles = attachments.filter { it.textContent != null }
-        if (textFiles.isNotEmpty()) {
-            if (fullText.isNotEmpty()) fullText.append("\n\n")
-            fullText.append("--- 附件内容 ---\n")
-            textFiles.forEach { attachment ->
-                fullText.append("\n文件: ${attachment.name}\n")
-                fullText.append("```\n")
-                fullText.append(attachment.textContent)
-                fullText.append("\n```\n")
-            }
-        }
-
-        // 添加文本部分
-        if (fullText.isNotEmpty()) {
-            contentParts.add(AnthropicContent(type = "text", text = fullText.toString()))
-        }
-
-        // 添加图片附件（多模态）
-        attachments.filter { it.base64Data != null && FileUtils.isImage(it.mimeType, it.name) }.forEach { attachment ->
-            contentParts.add(
-                AnthropicContent(
-                    type = "image",
-                    source = AnthropicImageSource(
-                        type = "base64",
-                        media_type = attachment.payloadMimeType ?: if (attachment.base64Data?.startsWith("/9j/") == true) "image/jpeg" else attachment.mimeType,
-                        data = attachment.base64Data!!
-                    )
-                )
-            )
-        }
-
-        return contentParts
+        return AttachmentContextHelper.buildAnthropicMessageContent(text = text, attachments = attachments, allowImages = true)
     }
 
     private fun parseStopSequences(json: String?): List<String>? {

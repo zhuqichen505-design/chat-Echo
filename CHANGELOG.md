@@ -1,5 +1,16 @@
 # 当前版本说明
 
+## Echo 2.9.17/252（待推送发布）
+
+- **修复多轮对话仅首轮读取上传文件**：新增 `AttachmentContextHelper.kt`，统一 OpenAI Chat / OpenAI Responses / Anthropic 三协议历史消息还原 `Message.attachments`；纯附件无文字消息不再被上下文装配、用量估算与压缩路径过滤；`ContextCompressionPlanner` 纳入附件 Token 估算、滚动摘要与超长分块；「重新编辑」用户消息自动回填原附件；切换纯文本模型时历史图片自动安全降级为文字占位。
+- **零依赖解析 `.docx` / `.xlsx` / `.pptx` / `.ppt`**：新增 `DocumentContentExtractor.kt`（纯 Kotlin、零新增依赖），支持 Word 标题/段落/表格/脚注（过滤修订删除）、Excel 多工作表/共享与内联字符串/稀疏列/公式缓存值、PowerPoint 幻灯片正文/表格/演讲者备注及旧版二进制 `.ppt`（OLE2/CFBF 容器与 `PowerPoint Document` 记录解析）。
+- **放开文本/代码与 PDF 内容长度限制及 SQLite 防溢出保护**：移除文本 50,000 字符截断并支持 UTF-8 / UTF-16 BOM / GB18030 自动解码；新增 `PdfTextExtractor.kt` 并取消 PDF 5 页上限，优先提取全页内嵌中英文文字（`FlateDecode` / `ToUnicode` CMap / `/ObjStm`），仅扫描页回退 `PdfRenderer` + OCR 并显示实时进度；新增 `AttachmentStorage.kt` 将原始文件与超长提取正文外置至应用私有目录，规避 Android SQLite 2 MB `CursorWindow` 限制并保障重启离线可读。
+- **新增零依赖轻量文件预览**：新增 `AttachmentPreviewDialog.kt`，发送前输入栏与发送后消息气泡中的附件均支持点击预览（图片缩放平移 + 切换 OCR 文字、PDF 原生 `PdfRenderer` 逐页翻阅 + 切换提取文字、长文本/代码/Markdown/Office 分块流畅滚动与一键复制、其他格式通过 `FileProvider` 一键调用系统应用打开），同步升级文件类型图标。
+- **回归测试与关于页同步**：零新增第三方依赖，同步更新「设置 → 关于 → 本次更新 / 功能特性」，新增 `FileAttachmentPersistenceAndPreviewTest`（11 项）与 `ChatRetryRepositoryTest` 多轮协议回归测试（2 项），共 104 套件 / 1,266 项测试。
+- **数据库与备份**：Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。
+
+冻结验收 `20261207-042233-406`：脚本 / Gradle 退出 0，594.454 秒；104 套件 / 1,266 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning，输入哈希一致，`git diff --check` 退出 0。Release 构建退出 0，5 分 19 秒（319.056 秒）；`Echo-v2.9.17.apk` 46,147,147 字节，SHA-256 `06dbeee51e5e9bb2762257bb4543b63f23df1a035872d7b84b1023036158562c`；v2 签名通过，证书与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 6 项变更，CRC 全通过）、186 张位图与 2.9.16 一致，DEX 8,622,496 字节（+94,352 字节）、唯一字符串 36,099 条（+554 / -88），90 条新增可读中文与 464 条新增 ASCII 均人工逐条核验完毕，隐私扫描新增命中 0。排他复制至本机发布目录（261 → 262 文件、260 → 261 APK），历史包全部保留。未连接真机，真机覆盖安装与附件多轮/预览实测待人工复验。
+
 ## Echo 2.9.16/251（已发布）
 
 - **修复悬浮窗（自由小窗）模式下展开下拉列表错位**：新增并完善 `EchoFloatingPopupPosition.kt`（`FloatingPopupPositionCorrector`），统一接入全仓一体化下拉选择器（`EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector`）、搜索框模型下拉（`EchoUnifiedSearchDropdown`）、玻璃菜单/锚定浮层（`EchoGlassDropdownMenu` / `EchoAnchoredDropdownPopup`）与消息底栏长按悬浮提示（`FooterTooltipActionButton`）；在悬浮窗宿主或实测存在 `positionInWindow()` 坐标漂移时，按实时 `positionInRoot() + hostView.locationInWindow`（无锚点菜单按 `CalculateMatrixToWindowApi29` 同源矩阵逆变换）精准还原宿主窗口内锚点坐标，消除展开列表偏离触发器或贴边错位。

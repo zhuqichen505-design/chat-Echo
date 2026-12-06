@@ -183,7 +183,9 @@ data class Attachment(
     val textContent: String? = null,
     val ocrText: String? = null,
     val processingNote: String? = null,
-    val payloadMimeType: String? = null
+    val payloadMimeType: String? = null,
+    val localFilePath: String? = null,
+    val textFilePath: String? = null
 )
 
 // 正在回复时的排队消息模型（需求 6）
@@ -524,6 +526,8 @@ data class ChatRequestOptions(
     val extraBodyJson: String? = null,
     /** Original input for contextual retrieval when the model-facing user body is a trigger. */
     val retrievalQuery: String? = null,
+    /** Explicit model capability override for vision attachments ("multimodal" -> true, "text" -> false, auto -> null). */
+    val supportsImageInputOverride: Boolean? = null,
     /** In-memory save ownership shared by normal completion and user pause. Never sent to the API. */
     val onBeforeAssistantSave: (() -> Boolean)? = null,
     val onAssistantSaveFailure: (() -> Unit)? = null

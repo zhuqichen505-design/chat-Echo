@@ -447,6 +447,7 @@ private fun ChatScreenContent(
     var selectedAttachments by remember { mutableStateOf<List<Attachment>>(emptyList()) }
     var isProcessingAttachments by remember { mutableStateOf(false) }
     var attachmentStatus by remember { mutableStateOf<String?>(null) }
+    var previewingAttachment by remember { mutableStateOf<Attachment?>(null) }
     var modelAvatarRevision by remember { mutableIntStateOf(0) }
     var pendingEditSource by remember { mutableStateOf<Message?>(null) }
     var preserveScrollForBranchGeneration by remember { mutableStateOf(false) }
@@ -565,27 +566,31 @@ private fun ChatScreenContent(
             val modelName = currentModel ?: uiState.modelName
             val supportsImageOverride = currentModelOption?.capability?.imageSupportOverride()
             val newAttachments = mutableListOf<Attachment>()
-            var totalChars = selectedAttachments.sumOf { (it.base64Data?.length ?: 0).toLong() + (it.textContent?.length ?: 0) }
+            var totalBytes = selectedAttachments.sumOf { it.size.coerceAtLeast(0L) }
+            val maxTotalBytes = 100L * 1024 * 1024
             try {
-            require(selectedAttachments.size + uris.size <= 8) { "每次最多添加 8 个附件" }
-            uris.forEach { uri ->
-                val prepared = FileUtils.prepareAttachment(
-                    context = context,
-                    uri = uri,
-                    modelName = modelName,
-                    forceOcr = forceOcr,
-                    supportsImageInputOverride = supportsImageOverride
-                ) ?: error("附件读取失败或超过 16 MB 限制")
-                totalChars += (prepared.base64Data?.length ?: 0) + (prepared.textContent?.length ?: 0)
-                require(totalChars <= com.aiassistant.utils.BoundedInput.MAX_TOTAL_CHARS) { "附件总内容超过限制，请减少附件数量" }
-                newAttachments.add(prepared)
-            }
-            selectedAttachments = selectedAttachments + newAttachments
-            attachmentStatus = when {
-                newAttachments.isEmpty() -> "附件处理失败"
-                newAttachments.any { it.processingNote?.contains("OCR") == true } -> "已添加 ${newAttachments.size} 个附件，图片已OCR"
-                else -> "已添加 ${newAttachments.size} 个附件"
-            }
+                require(selectedAttachments.size + uris.size <= 8) { "每次最多添加 8 个附件" }
+                uris.forEach { uri ->
+                    val prepared = FileUtils.prepareAttachment(
+                        context = context,
+                        uri = uri,
+                        modelName = modelName,
+                        forceOcr = forceOcr,
+                        supportsImageInputOverride = supportsImageOverride,
+                        onProgress = { progress ->
+                            scope.launch { attachmentStatus = progress }
+                        }
+                    ) ?: error("附件读取失败或超过单文件大小限制")
+                    totalBytes += prepared.size.coerceAtLeast(0L)
+                    require(totalBytes <= maxTotalBytes) { "单次附件总大小不能超过 100 MB，请减少附件数量" }
+                    newAttachments.add(prepared)
+                }
+                selectedAttachments = selectedAttachments + newAttachments
+                attachmentStatus = when {
+                    newAttachments.isEmpty() -> "附件处理失败"
+                    newAttachments.any { it.processingNote?.contains("OCR") == true } -> "已添加 ${newAttachments.size} 个附件（含 OCR 识别）"
+                    else -> "已添加 ${newAttachments.size} 个附件"
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -899,6 +904,7 @@ private fun ChatScreenContent(
     LaunchedEffect(conversationId) {
         streamingBranchGroupId = activeStreamingBranchGroupId(conversationId)
         pendingEditSource = null
+        previewingAttachment = null
     }
 
     val systemClipboard = LocalClipboardManager.current
@@ -1228,6 +1234,9 @@ private fun ChatScreenContent(
                     onRemoveAttachment = { attachment ->
                         selectedAttachments = selectedAttachments.filter { it != attachment }
                     },
+                    onPreviewAttachment = { attachment ->
+                        previewingAttachment = attachment
+                    },
                     isProcessingAttachments = isProcessingAttachments,
                     attachmentStatus = attachmentStatus,
                     onPickFile = { filePickerLauncher.launch(arrayOf("*/*")) },
@@ -1514,7 +1523,7 @@ private fun ChatScreenContent(
                                             }
                                             pendingEditSource = message
                                             autoFollowOutput = false
-                                            selectedAttachments = emptyList()
+                                            selectedAttachments = com.aiassistant.utils.AttachmentStorage.parseAttachments(message.attachments)
                                             attachmentStatus = null
                                         } else {
                                             editingAssistantMessage = message
@@ -1538,6 +1547,9 @@ private fun ChatScreenContent(
                                     onInPlaceRefine = if (!isGenerating && message.role == "assistant" && message.id > 0L) {
                                         { preset -> refiningTargetMessage = message to preset }
                                     } else null,
+                                    onAttachmentClick = { attachment ->
+                                        previewingAttachment = attachment
+                                    },
                                     regexRules = regexRules
                                 )
                             }
@@ -3170,6 +3182,14 @@ private fun ChatScreenContent(
                     Text("取消")
                 }
             }
+        )
+    }
+
+    previewingAttachment?.let { attachment ->
+        AttachmentPreviewDialog(
+            attachment = attachment,
+            hazeState = hazeState,
+            onDismiss = { previewingAttachment = null }
         )
     }
 

@@ -188,6 +188,7 @@ fun ChatInputBar(
     onStopGeneration: () -> Unit,
     attachments: List<Attachment>,
     onRemoveAttachment: (Attachment) -> Unit,
+    onPreviewAttachment: (Attachment) -> Unit = {},
     isProcessingAttachments: Boolean,
     attachmentStatus: String?,
     onPickFile: () -> Unit,
@@ -398,6 +399,7 @@ fun ChatInputBar(
                                 AttachmentPreview(
                                     attachment = attachment,
                                     onRemove = { onRemoveAttachment(attachment) },
+                                    onClick = { onPreviewAttachment(attachment) },
                                     readableBackdrop = resolvedReadableBackdrop
                                 )
                             }
@@ -1508,10 +1510,9 @@ internal fun ChatModelOption.sameModelOption(
 fun AttachmentPreview(
     attachment: Attachment,
     onRemove: () -> Unit,
+    onClick: () -> Unit = {},
     readableBackdrop: Color = Color.Unspecified
 ) {
-    val isImage = FileUtils.isImage(attachment.mimeType, attachment.name)
-    val hasOcr = !attachment.ocrText.isNullOrBlank() || attachment.processingNote?.contains("OCR") == true
     val resolvedReadableBackdrop = readableBackdrop.takeOrElse {
         MaterialTheme.colorScheme.background
     }
@@ -1527,19 +1528,16 @@ fun AttachmentPreview(
             containerColor = attachmentTint
         ),
         border = BorderStroke(if (LocalEchoThemeStyle.current.strongOutline) 1.4.dp else 1.dp, glass.outline),
-        shape = EchoGlassSubPanelShape
+        shape = EchoGlassSubPanelShape,
+        modifier = Modifier.echoShapeClick(EchoGlassSubPanelShape, onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                when {
-                    hasOcr -> Icons.Default.DocumentScanner
-                    isImage -> Icons.Default.Image
-                    else -> Icons.Default.AttachFile
-                },
-                contentDescription = null,
+                attachmentFileIcon(attachment),
+                contentDescription = "预览附件",
                 modifier = Modifier.size(20.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
@@ -1549,7 +1547,9 @@ fun AttachmentPreview(
                     text = attachment.name,
                     style = MaterialTheme.typography.labelSmall,
                     color = attachmentTextColor,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 180.dp)
                 )
                 Text(
                     text = listOfNotNull(
@@ -1557,7 +1557,10 @@ fun AttachmentPreview(
                         attachment.processingNote
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = attachmentTextColor.copy(alpha = 0.72f)
+                    color = attachmentTextColor.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 180.dp)
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))

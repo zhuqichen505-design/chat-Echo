@@ -116,20 +116,21 @@ object ChatContextAssemblyHelper {
             index++
         }
 
-        // 3. 严格交替装填，若相邻角色相同则安全合并 content
+        // 3. 严格交替装填，若相邻角色相同则安全合并 content（兼容纯文本与多模态 ContentPart 列表）
         for (i in index until rawMessages.size) {
             val current = rawMessages[i]
-            if (current.content is String && (current.content as String).isBlank()) {
+            val isEmptyContent = when (val c = current.content) {
+                is String -> c.isBlank()
+                is List<*> -> c.isEmpty()
+                else -> false
+            }
+            if (isEmptyContent) {
                 continue
             }
 
             val last = result.lastOrNull()
             if (last != null && last.role != "system" && last.role == current.role) {
-                if (last.content is String && current.content is String) {
-                    result[result.lastIndex] = last.copy(content = "${last.content}\n\n${current.content}")
-                } else {
-                    result[result.lastIndex] = current
-                }
+                result[result.lastIndex] = last.copy(content = mergeOpenAiContents(last.content, current.content))
             } else {
                 result.add(current)
             }
@@ -141,6 +142,26 @@ object ChatContextAssemblyHelper {
         }
 
         return result
+    }
+
+    private fun mergeOpenAiContents(first: Any, second: Any): Any {
+        if (first is String && second is String) {
+            return "$first\n\n$second"
+        }
+        val parts = mutableListOf<com.aiassistant.domain.model.ContentPart>()
+        fun append(content: Any) {
+            when (content) {
+                is String -> if (content.isNotBlank()) parts += com.aiassistant.domain.model.ContentPart(type = "text", text = content)
+                is List<*> -> parts += content.filterIsInstance<com.aiassistant.domain.model.ContentPart>()
+                else -> {
+                    val str = content.toString()
+                    if (str.isNotBlank()) parts += com.aiassistant.domain.model.ContentPart(type = "text", text = str)
+                }
+            }
+        }
+        append(first)
+        append(second)
+        return if (parts.size == 1 && parts[0].type == "text") parts[0].text.orEmpty() else parts
     }
 
     fun resolveActiveContextMessages(
@@ -161,7 +182,7 @@ object ChatContextAssemblyHelper {
         if (usableMessages.size <= UNCOMPRESSED_RECENT_MESSAGE_COUNT) {
             var tokens = 0
             for (msg in usableMessages) {
-                tokens += TokenEstimationHelper.estimateTokenCount(TokenEstimationHelper.compactMessageForHistory(msg.content)) + 24
+                tokens += AttachmentContextHelper.estimateMessageTokens(msg)
             }
             return ActiveContextResolution(
                 activeMessages = usableMessages,
@@ -202,8 +223,7 @@ object ChatContextAssemblyHelper {
         val activeReversed = mutableListOf<Message>()
 
         for (message in candidateMessages.asReversed()) {
-            val compact = TokenEstimationHelper.compactMessageForHistory(message.content)
-            val cost = TokenEstimationHelper.estimateTokenCount(compact) + 24
+            val cost = AttachmentContextHelper.estimateMessageTokens(message)
 
             val isInRecentWindow = recentWindowIds.contains(message.id)
             if (!isInRecentWindow && !message.isPinned && usedTokens + cost > recentBudget) {

@@ -1,5 +1,28 @@
 # 维护记录
 
+## 2026-12-07 · 发布 Echo 2.9.17（多轮历史附件持续可读、零依赖 Office/全页 PDF 解析、放开文本/PDF 长度限制与轻量文件预览）
+
+版本由 2.9.16/251 递增至 2.9.17/252（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
+
+改动：
+1. **修复多轮对话仅首轮读取上传文件（问题 1）**：
+   - 新增 `data/repository/helpers/AttachmentContextHelper.kt`，统一 OpenAI Chat / OpenAI Responses / Anthropic 三条协议链对 `Message.attachments` 的文本拼接、视觉图片装配、Token 估算与摘要转写。
+   - 更新 `AiRepository.kt`：`sendOpenAIMessage` 与 `sendAnthropicMessage` 历史消息循环全部还原用户历史附件；`buildContextBundle`、`buildContextUsageSnapshot`、`compressConversationContext` 与 `generateRollingSummaryNow` 改用 `hasUsableContentOrAttachments`，不再过滤纯附件无文字消息；`contextBudget` 纳入当前轮附件预算；`addAnthropicHistoryMessage` 与 `ChatContextAssemblyHelper.normalizeChatMessagesRoleAlternation` 支持多模态相邻同角色消息安全合并；中途切至纯文本模型时历史图片自动安全降级为 `[历史图片附件: ...（当前模型不支持视觉输入）]`。
+   - 更新 `ContextCompressionPlanner.kt`：`messageTokens`、`summaryTranscript` 与 `chunks` 全面支持附件正文及超长附件安全分块；更新 `ChatScreen.kt`「重新编辑」用户消息回填原附件列表。
+2. **零依赖解析 `.docx` / `.xlsx` / `.pptx` / `.ppt` 与放开文本/PDF 长度限制**：
+   - 新增 `utils/DocumentContentExtractor.kt`：纯 Kotlin + JDK ZIP/SAX（防 XXE 与 ZIP 炸弹）解析 `.docx`（标题/段落/表格/脚注尾注，过滤 `<w:del>`）、`.xlsx`（工作簿顺序多工作表、共享字符串去注音、内联字符串、稀疏列对齐与公式缓存值）、`.pptx`（幻灯片顺序正文、表格与演讲者备注），并内置 OLE2/CFBF 容器解析器读取旧版二进制 `.ppt` 的 `PowerPoint Document` 流（`TextCharsAtom` / `TextBytesAtom` 并跳过母版模板占位，自动探测改后缀 ZIP/PPTX）。
+   - 新增 `utils/PdfTextExtractor.kt` 并重构 `utils/FileUtils.kt`：取消文本/代码 50,000 字符截断并支持 UTF-8 / UTF-16 BOM / GB18030 自动解码；取消 PDF 5 页上限，优先提取全页内嵌中英文文字（支持 `FlateDecode`、PNG 预测器、`ToUnicode` CMap 与 `/ObjStm`），仅对无可读文字的扫描页按页回退原生 `PdfRenderer` + OCR 并实时回传处理进度。
+   - 新增 `utils/AttachmentStorage.kt` 并在 `Models.kt` 的 `Attachment` 新增可选向后兼容字段 `localFilePath` / `textFilePath`（`ChatViewModel.kt` 落库前自动校验）：原始上传文件与超长提取正文自动外置至 `filesDir/attachments/`，彻底避免放开长度后触发 Android SQLite 2 MB `CursorWindow` 崩溃并确保重启后仍可离线预览。
+3. **零依赖轻量文件预览（问题 2）**：
+   - 新增 `ui/screens/chat/AttachmentPreviewDialog.kt`，并在 `ChatInputComponents.kt`（发送前 `AttachmentPreview`）、`ChatMessageComponents.kt`（发送后 `AttachmentChip` / `AttachmentGroupBubble`）与 `ChatScreen.kt` 接入点击预览并升级文件类型图标。
+   - 图片支持双指缩放/拖拽平移/双击复位及切换查看复制 OCR 识别文字；PDF 通过系统原生 `PdfRenderer` 逐页渲染翻页缩放并支持切换提取文字；文本/代码/Markdown/Office 正文采用 `LazyColumn` 分块流畅滚动、自由选字与安全剪贴板复制（Markdown/Office 支持排版与纯文本切换）；其他格式展示元信息并通过 `FileProvider` 一键调用系统应用打开。
+4. **单元测试与关于页同步**：
+   - 新增 `FileAttachmentPersistenceAndPreviewTest.kt`（11 项）并在 `ChatRetryRepositoryTest.kt` 补充 2 项跨协议多轮历史附件端到端回归测试，同步更新 `ApiChatExperienceUpgradesTest.kt` 与 `SettingsScreen.kt` 关于页（104 套件、1,253 → 1,266 项）。
+
+验证：冻结验收 `20261207-042233-406` 脚本 / Gradle 退出 0，594.454 秒；104 套件 / 1,266 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 19 秒（319.056 秒）；排他复制为本机发布目录 `Echo-v2.9.17.apk`（261 → 262 文件、260 → 261 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.17.apk` 46,147,147 字节（较 2.9.16 仅 +65,896 字节），SHA-256 `06dbeee51e5e9bb2762257bb4543b63f23df1a035872d7b84b1023036158562c`；`com.aiassistant`、2.9.17/252、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 6 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d`，186 张位图与 2.9.16 逐字节一致；DEX 8,622,496 字节（+94,352 字节），唯一字符串 36,099 条（较 2.9.16 +554 / -88），90 条新增可读中文与 464 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装与附件多轮/预览实测待人工复验。
+
 ## 2026-12-06 · 发布 Echo 2.9.16（修复悬浮窗模式下展开下拉列表错位、窗口边界溢出与矮小窗高度自适应）
 
 版本由 2.9.15/250 递增至 2.9.16/251（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，无 schema 与便携备份格式变更。已向用户确认纳入工作区既有的 `EchoFloatingPopupPosition.kt` 草稿并在其基础上完善。

@@ -2772,4 +2772,128 @@ class ChatRetryRepositoryTest {
             assertEquals(listOf("draft-model"), f.repository.getAllVisibleChatModelOptions().map { it.modelName })
         }
     }
+
+    @Test fun followUpTurnsRetainEarlierAttachmentContentAcrossAllProtocolsEvenWhenTurnOneHadEmptyText() = runBlocking {
+        val gson = com.google.gson.Gson()
+        val fileAtt = Attachment(
+            uri = "content://synthetic/report.docx",
+            name = "report.docx",
+            mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            size = 128,
+            textContent = "关键财务指标：Q4 净利润 8848 万元"
+        )
+        val imageAtt = Attachment(
+            uri = "content://synthetic/chart.png",
+            name = "chart.png",
+            mimeType = "image/png",
+            size = 64,
+            base64Data = "c3ludGhldGlj",
+            payloadMimeType = "image/png"
+        )
+        val attachmentsJson = gson.toJson(listOf(fileAtt, imageAtt))
+
+        for (protocol in listOf("openai", "openai_responses", "anthropic")) {
+            for (turn1Text in listOf("", "请先阅读这个文件")) {
+                Endpoint { socket, _ ->
+                    val body = when (protocol) {
+                        "anthropic" -> "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"已结合历史附件作答\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
+                        "openai_responses" -> "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"已结合历史附件作答\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n"
+                        else -> "data: {\"choices\":[{\"delta\":{\"content\":\"已结合历史附件作答\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    }
+                    socket.response("200 OK", body, "text/event-stream")
+                }.use { endpoint -> Fixture().use { f ->
+                    val (cfg, id) = f.config(endpoint.url, protocol)
+                    val visionModel = if (protocol == "anthropic") "claude-3-5-sonnet-20241022" else "gpt-4o"
+                    val visionCfg = cfg.copy(modelName = visionModel)
+                    f.db.apiConfigDao().updateConfig(visionCfg)
+                    f.db.conversationDao().updateConversation(
+                        f.db.conversationDao().getConversationById(id)!!.copy(modelName = visionModel, enableTimeline = false)
+                    )
+                    // 模拟第 1 轮已落库（携带附件）+ AI 回复 + 第 2 轮无新附件追问
+                    f.db.messageDao().insertMessage(Message(conversationId = id, role = "user", content = turn1Text, attachments = attachmentsJson, createdAt = 1L))
+                    f.db.messageDao().insertMessage(Message(conversationId = id, role = "assistant", content = "已收到文件，请提问。", createdAt = 2L))
+                    f.db.messageDao().insertMessage(Message(conversationId = id, role = "user", content = "Q4 净利润是多少？", attachments = null, createdAt = 3L))
+
+                    var completed: String? = null
+                    var error: String? = null
+                    f.repository.sendChatMessageWithConfig(
+                        config = visionCfg,
+                        conversationId = id,
+                        userMessage = "Q4 净利润是多少？",
+                        attachments = emptyList(),
+                        onToken = {},
+                        onThinkingToken = {},
+                        onComplete = { text, _, _ -> completed = text },
+                        onError = { error = it }
+                    )
+                    assertNull("Protocol $protocol failed: $error", error)
+                    assertEquals("已结合历史附件作答", completed)
+                    assertEquals(1, endpoint.payloads.size)
+
+                    val payload = endpoint.payloads.single()
+                    val json = com.google.gson.JsonParser.parseString(payload).asJsonObject
+                    when (protocol) {
+                        "openai_responses" -> {
+                            val input = json.getAsJsonArray("input")
+                            assertEquals("Turn 1 + Assistant + Turn 2 must all be present", 3, input.size())
+                            val turn1Content = input[0].asJsonObject.getAsJsonArray("content")
+                            assertTrue(turn1Content.any { it.asJsonObject["type"].asString == "input_text" && it.asJsonObject["text"].asString.contains("8848 万元") })
+                            assertTrue(turn1Content.any { it.asJsonObject["type"].asString == "input_image" })
+                        }
+                        "anthropic" -> {
+                            val messages = json.getAsJsonArray("messages")
+                            assertEquals(3, messages.size())
+                            val turn1Content = messages[0].asJsonObject.getAsJsonArray("content")
+                            assertTrue(turn1Content.any { it.asJsonObject["type"].asString == "text" && it.asJsonObject["text"].asString.contains("8848 万元") })
+                            assertTrue(turn1Content.any { it.asJsonObject["type"].asString == "image" })
+                        }
+                        else -> {
+                            val messages = json.getAsJsonArray("messages")
+                            val nonSystem = messages.filter { it.asJsonObject["role"].asString != "system" }
+                            assertEquals(3, nonSystem.size)
+                            val turn1Content = nonSystem[0].asJsonObject.getAsJsonArray("content")
+                            assertTrue(turn1Content.any { it.asJsonObject["type"].asString == "text" && it.asJsonObject["text"].asString.contains("8848 万元") })
+                            assertTrue(turn1Content.any { it.asJsonObject["type"].asString == "image_url" })
+                        }
+                    }
+                } }
+            }
+        }
+    }
+
+    @Test fun followUpTurnOnTextOnlyModelDowngradesEarlierImageAttachmentSafely() = runBlocking {
+        val gson = com.google.gson.Gson()
+        val fileAtt = Attachment("content://synthetic/a.txt", "notes.txt", "text/plain", textContent = "纯文本正文仍然保留")
+        val imageAtt = Attachment("content://synthetic/b.png", "diagram.png", "image/png", base64Data = "c3ludGhldGlj", payloadMimeType = "image/png")
+        Endpoint { socket, _ ->
+            socket.response("200 OK", "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", "text/event-stream")
+        }.use { endpoint -> Fixture().use { f ->
+            val (cfg, id) = f.config(endpoint.url, "openai")
+            val textOnlyCfg = cfg.copy(modelName = "deepseek-reasoner")
+            f.db.apiConfigDao().updateConfig(textOnlyCfg)
+            f.db.conversationDao().updateConversation(
+                f.db.conversationDao().getConversationById(id)!!.copy(modelName = "deepseek-reasoner", enableTimeline = false)
+            )
+            f.db.messageDao().insertMessage(Message(conversationId = id, role = "user", content = "", attachments = gson.toJson(listOf(fileAtt, imageAtt)), createdAt = 1L))
+            f.db.messageDao().insertMessage(Message(conversationId = id, role = "assistant", content = "收到", createdAt = 2L))
+            f.db.messageDao().insertMessage(Message(conversationId = id, role = "user", content = "继续分析", createdAt = 3L))
+
+            var error: String? = null
+            f.repository.sendChatMessageWithConfig(
+                config = textOnlyCfg,
+                conversationId = id,
+                userMessage = "继续分析",
+                attachments = emptyList(),
+                onToken = {},
+                onThinkingToken = {},
+                onComplete = { _, _, _ -> },
+                onError = { error = it }
+            )
+            assertNull(error)
+            val payload = endpoint.payloads.single()
+            assertTrue(payload.contains("纯文本正文仍然保留"))
+            assertTrue(payload.contains("当前模型不支持视觉输入"))
+            assertFalse("Text-only model must not receive image_url blocks", payload.contains("\"image_url\""))
+        } }
+    }
 }

@@ -576,6 +576,8 @@ internal fun MessageBubble(
     onToggleFavorite: (() -> Unit)? = null,
     /** P2-2 双端通用：带自定义提示的原地 Diff 精修回调 */
     onInPlaceRefine: ((com.aiassistant.domain.model.InPlaceRefinePreset?) -> Unit)? = null,
+    /** 点击消息内的已上传附件触发预览 */
+    onAttachmentClick: ((Attachment) -> Unit)? = null,
     /** P1-4 双态正则展示清洗规则 */
     regexRules: List<com.aiassistant.domain.model.RegexRuleEntity> = emptyList()
 ) {
@@ -1095,6 +1097,7 @@ internal fun MessageBubble(
                     if (attachments.isNotEmpty()) {
                         AttachmentGroupBubble(
                             attachments = attachments,
+                            onAttachmentClick = onAttachmentClick,
                             modifier = Modifier
                                 .widthIn(max = bubbleMaxWidth)
                                 .padding(bottom = if (message.content.isNotBlank() || isGenerating) 8.dp else 0.dp)
@@ -2998,10 +3001,10 @@ internal fun formatMessageClock(timestamp: Long): String {
 }
 
 @Composable
-fun AttachmentChip(attachment: Attachment) {
-    val isImage = FileUtils.isImage(attachment.mimeType, attachment.name)
-    val hasOcr = !attachment.ocrText.isNullOrBlank() || attachment.processingNote?.contains("OCR") == true
-
+fun AttachmentChip(
+    attachment: Attachment,
+    onClick: (() -> Unit)? = null
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
@@ -3010,27 +3013,30 @@ fun AttachmentChip(attachment: Attachment) {
         shape = EchoGlassControlShape,
         border = if (LocalEchoThemeStyle.current.strongOutline) {
             BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
-        } else null
+        } else null,
+        modifier = if (onClick != null) {
+            Modifier.echoShapeClick(EchoGlassControlShape, onClick = onClick)
+        } else {
+            Modifier
+        }
     ) {
         Row(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                when {
-                    hasOcr -> Icons.Default.DocumentScanner
-                    isImage -> Icons.Default.Image
-                    else -> Icons.Default.AttachFile
-                },
-                contentDescription = null,
+                attachmentFileIcon(attachment),
+                contentDescription = "预览附件",
                 modifier = Modifier.size(16.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = attachment.name,
                 style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 200.dp)
             )
         }
     }
@@ -3039,6 +3045,7 @@ fun AttachmentChip(attachment: Attachment) {
 @Composable
 internal fun AttachmentGroupBubble(
     attachments: List<Attachment>,
+    onAttachmentClick: ((Attachment) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -3055,7 +3062,10 @@ internal fun AttachmentGroupBubble(
             modifier = Modifier.padding(10.dp)
         ) {
             items(attachments) { attachment ->
-                AttachmentChip(attachment = attachment)
+                AttachmentChip(
+                    attachment = attachment,
+                    onClick = onAttachmentClick?.let { cb -> { cb(attachment) } }
+                )
             }
         }
     }

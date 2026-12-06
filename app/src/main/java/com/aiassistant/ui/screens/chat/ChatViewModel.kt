@@ -1451,9 +1451,15 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         val pendingCompressionSettingsSave = compressionSettingsSaveJob
         cancelContextOperation()
 
-        // 保存用户消息
-        val attachmentsJson = if (attachments.isNotEmpty()) {
-            gson.toJson(attachments)
+        // 保存用户消息（超大文本或多图自动外置，保障不触发 Android SQLite CursorWindow 上限）
+        val storableAttachments = if (attachments.isNotEmpty()) {
+            com.aiassistant.utils.AttachmentStorage.ensureSqliteSafeForPersistence(
+                context = runCatching { AiAssistantApp.instance }.getOrNull(),
+                attachments = attachments
+            )
+        } else emptyList()
+        val attachmentsJson = if (storableAttachments.isNotEmpty()) {
+            gson.toJson(storableAttachments)
         } else null
 
         isMessageSaved = false
@@ -1597,6 +1603,11 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
 
                 var requestOptions = ChatRequestOptions(
                     retrievalQuery = if (modelUserContent != content) content else null,
+                    supportsImageInputOverride = when (selectedOption.capability) {
+                        "text" -> false
+                        "multimodal" -> true
+                        else -> null
+                    },
                     temperature = settings?.temperature,
                     maxTokens = settings?.maxTokens,
                     topP = settings?.topP,
@@ -1650,7 +1661,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                                 if (prepared == null) prepared = repository.prepareReplyDirectionContext(
                                     effectiveConfig, conversationId, modelUserContent, requestOptions, assistantVariantGroupId)
                                 directions = repository.generateReplyDirections(effectiveConfig, conversationId, modelUserContent,
-                                    attachments, requestOptions.copy(preparedDirectionContext = prepared), count,
+                                    storableAttachments, requestOptions.copy(preparedDirectionContext = prepared), count,
                                     onStatus = { session.setStatus(it); publishGenerationState(session) })
                             }
                         } catch (e: Exception) {
@@ -1685,7 +1696,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                         config = effectiveConfig,
                         conversationId = conversationId,
                         userMessage = modelUserContent,
-                        attachments = attachments,
+                        attachments = storableAttachments,
                         options = requestOptions,
                         assistantVariantGroupId = assistantVariantGroupId,
                         assistantVariantIndex = assistantVariantIndex,
@@ -2124,13 +2135,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 // 在变更旧回复前解析，损坏的附件记录不得导致原回复丢失或静默降为纯文字请求。
                 val originalAttachments = try {
                     lastUserMessage.attachments?.takeIf { it.isNotBlank() }?.let { raw ->
-                        val parsed = gson.fromJson(raw, Array<Attachment?>::class.java)
-                        requireNotNull(parsed).map { attachment ->
-                            requireNotNull(attachment).also {
-                                require(it.name.isNotBlank() && it.mimeType.isNotBlank())
-                                require(!it.base64Data.isNullOrBlank() || !it.textContent.isNullOrBlank())
-                            }
-                        }
+                        com.aiassistant.utils.AttachmentStorage.parseAttachmentsStrict(raw)
                     } ?: emptyList()
                 } catch (_: Exception) {
                     _error.value = "原消息附件无法读取，请编辑该消息并重新添加附件后发送"

@@ -15,7 +15,7 @@ object ContextCompressionPlanner {
     )
 
     fun messageTokens(message: Message): Int =
-        TokenEstimationHelper.estimateTokenCount(message.content) + 24
+        AttachmentContextHelper.estimateMessageTokens(message)
 
     /**
      * Stable transcript representation used by rolling-summary requests.
@@ -32,7 +32,7 @@ object ContextCompressionPlanner {
                 "assistant" -> "助手"
                 else -> message.role
             }
-            "[$role · 原文ID ${message.id}] ${message.content}"
+            "[$role · 原文ID ${message.id}] ${AttachmentContextHelper.formatSummaryTranscriptMessage(message)}"
         }
 
     /**
@@ -157,13 +157,21 @@ object ContextCompressionPlanner {
         val fragments = messages.flatMap { message ->
             if (tokenCounter(message) <= budget) listOf(message) else {
                 val parts = mutableListOf<Message>()
-                var remaining = message.content
+                val base = if (!message.attachments.isNullOrBlank()) {
+                    message.copy(
+                        content = AttachmentContextHelper.formatSummaryTranscriptMessage(message),
+                        attachments = null
+                    )
+                } else {
+                    message
+                }
+                var remaining = base.content
                 while (remaining.isNotEmpty()) {
                     var low = 1
                     var high = remaining.length
                     while (low < high) {
                         val mid = (low + high + 1) / 2
-                        if (tokenCounter(message.copy(content = remaining.take(mid))) <= budget) low = mid else high = mid - 1
+                        if (tokenCounter(base.copy(content = remaining.take(mid))) <= budget) low = mid else high = mid - 1
                     }
                     val boundary = remaining.take(low).indexOfLast { it == '\n' || it in "。！？；.!?" }
                     var length = if (boundary >= low / 2) boundary + 1 else low
@@ -176,10 +184,10 @@ object ContextCompressionPlanner {
                     // the default estimate.  Ensure progress without ever emitting
                     // an empty fragment if even one source character is over budget.
                     if (length <= 0) length = 1
-                    while (length > 1 && tokenCounter(message.copy(content = remaining.take(length))) > budget) {
+                    while (length > 1 && tokenCounter(base.copy(content = remaining.take(length))) > budget) {
                         length--
                     }
-                    parts += message.copy(content = remaining.take(length))
+                    parts += base.copy(content = remaining.take(length))
                     remaining = remaining.drop(length)
                 }
                 parts

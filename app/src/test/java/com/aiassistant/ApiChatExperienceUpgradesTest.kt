@@ -746,19 +746,20 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2916() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2917() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("悬浮窗") && it.contains("下拉列表错位") })
-        assertTrue(updates.any { it.contains("悬浮窗") && it.contains("软键盘") })
-        assertTrue(updates.any { it.contains("高度动态收敛") && it.contains("搜索输入框") })
-        assertTrue(updates.any { it.contains("全屏正常模式") })
+        assertTrue(updates.any { it.contains("多轮对话") && it.contains("上传文件") })
+        assertTrue(updates.any { it.contains(".docx") && it.contains(".xlsx") && it.contains(".ppt") })
+        assertTrue(updates.any { it.contains("PDF") && it.contains("5 页上限") })
+        assertTrue(updates.any { it.contains("轻量附件预览") && it.contains("系统应用打开") })
         assertTrue(updates.any { it.contains("v40") })
 
-        assertTrue(highlights.size >= 12)
+        assertTrue(highlights.size >= 13)
         assertTrue(highlights.any { it.contains("全量可控开关体系") && it.contains("默认关闭") })
         assertTrue(highlights.any { it.contains("同页双对话快速切换") })
+        assertTrue(highlights.any { it.contains("全链路附件支持") && it.contains(".docx") && it.contains("点击预览") })
         assertTrue(highlights.any { it.contains("OpenAI Responses") && it.contains("清空已配置模型") })
         assertTrue(highlights.any { it.contains("原地 Diff 改写") })
         assertTrue(highlights.any { it.contains("EPUB 3") })
