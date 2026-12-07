@@ -2649,8 +2649,8 @@ internal fun resolveFooterInlineActions(
 }
 
 /**
- * 用户消息“重新编辑”专用矢量图标：前方为斜向编辑铅笔，后方叠映顺时针重新生成箭头圆环。
- * 与 Material 24dp 填充图标视觉权重保持一致，笔身与后方圆环留出清晰镂空边界，18dp 尺寸下仍清晰可辨。
+ * 用户消息“重新编辑”专用矢量图标：前方为居中斜向编辑铅笔，正后方同心叠映顺时针双向重新生成箭头圆环。
+ * 铅笔与后方圆环均以画布中心 (12, 12) 为同心基准，笔身交错处留出清晰镂空边界，18dp 尺寸下仍清晰可辨。
  */
 internal val EchoEditRegenerateIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -2660,40 +2660,43 @@ internal val EchoEditRegenerateIcon: ImageVector by lazy {
         viewportWidth = 24f,
         viewportHeight = 24f
     ).apply {
-        // 前景铅笔主体（左下笔尖至中上笔杆）
+        // 前景铅笔主体（以 12,12 为中心，左下笔尖 4.5,19.5 至中上笔杆）
         path(fill = SolidColor(Color.Black)) {
-            moveTo(2.0f, 18.9f)
-            lineTo(2.0f, 21.6f)
-            lineTo(4.7f, 21.6f)
-            lineTo(11.5f, 14.8f)
-            lineTo(8.8f, 12.1f)
+            moveTo(4.5f, 16.7f)
+            lineTo(4.5f, 19.5f)
+            lineTo(7.3f, 19.5f)
+            lineTo(16.5f, 10.3f)
+            lineTo(13.7f, 7.5f)
             close()
         }
-        // 前景铅笔顶帽（与笔杆保持清晰斜向分隔缝）
+        // 前景铅笔顶帽（与笔杆保持清晰斜向分隔缝，顶角 19.5,4.5 与笔尖关于中心对称）
         path(fill = SolidColor(Color.Black)) {
-            moveTo(9.6f, 11.3f)
-            lineTo(12.3f, 14.0f)
-            lineTo(13.7f, 12.6f)
-            lineTo(11.0f, 9.9f)
+            moveTo(14.6f, 6.6f)
+            lineTo(17.4f, 9.4f)
+            lineTo(19.5f, 7.3f)
+            lineTo(16.7f, 4.5f)
             close()
         }
-        // 后方重新生成圆环上半段及右上顺时针箭头（圆心 15.0,10.6，外径 6.6 / 内径 4.8）
+        // 正后方同心重新生成圆环上半段及顶部顺时针箭头（圆心 12.0,12.0，外径 9.3 / 内径 7.3）
         path(fill = SolidColor(Color.Black)) {
-            moveTo(9.02f, 7.81f)
-            arcTo(6.6f, 6.6f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19.91f, 6.18f)
-            lineTo(21.8f, 4.3f)
-            lineTo(21.8f, 9.9f)
-            lineTo(16.2f, 9.9f)
-            lineTo(18.57f, 7.39f)
-            arcTo(4.8f, 4.8f, 0f, isMoreThanHalf = false, isPositiveArc = false, 10.65f, 8.57f)
+            moveTo(3.16f, 14.87f)
+            arcTo(9.3f, 9.3f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12.0f, 2.7f)
+            lineTo(11.65f, 1.0f)
+            lineTo(15.2f, 3.7f)
+            lineTo(11.65f, 6.3f)
+            lineTo(12.0f, 4.7f)
+            arcTo(7.3f, 7.3f, 0f, isMoreThanHalf = false, isPositiveArc = false, 5.06f, 14.26f)
             close()
         }
-        // 后方重新生成圆环右下弧尾（在铅笔右下边缘后方收尾，避免视觉粘连）
+        // 正后方同心重新生成圆环下半段及底部顺时针箭头（与上半段关于 12.0,12.0 严格中心对称）
         path(fill = SolidColor(Color.Black)) {
-            moveTo(21.20f, 12.86f)
-            arcTo(6.6f, 6.6f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12.74f, 16.80f)
-            lineTo(13.36f, 15.11f)
-            arcTo(4.8f, 4.8f, 0f, isMoreThanHalf = false, isPositiveArc = false, 19.51f, 12.24f)
+            moveTo(20.84f, 9.13f)
+            arcTo(9.3f, 9.3f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12.0f, 21.3f)
+            lineTo(12.35f, 23.0f)
+            lineTo(8.8f, 20.3f)
+            lineTo(12.35f, 17.7f)
+            lineTo(12.0f, 19.3f)
+            arcTo(7.3f, 7.3f, 0f, isMoreThanHalf = false, isPositiveArc = false, 18.94f, 9.74f)
             close()
         }
     }.build()

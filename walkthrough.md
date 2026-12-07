@@ -1,5 +1,24 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-08 · 2.9.19 原地精修提示词与上下文重构、重新编辑同心图标重画、对话设置模型列表修复、全仓覆盖浮层恢复、外观开关调序与右侧范围列表重构
+
+版本 2.9.19/254；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布围绕用户提出的 6 项核心体验与交互修复完成端到端实现，同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`：
+- **原地精修遵循系统提示词与自定义修改提示**：`AiWorkbenchRuntimeHelper.kt`、`AiRepository.kt`、`ChatViewModel.kt` 与 `ChatScreen.kt` 完整承接当前对话有效系统提示词（普通对话专属/全局提示词、角色扮演/创作 `assembleRoleplayContext` 角色与场景设定、世界书、会话设定、时间线、导演便签、模式芯片、章节节拍与宏渲染），确立「系统提示词基线 + 用户自定义修改提示最高优先」层级，按 `targetMessageId` 精准定位目标消息前序轮次，并修复追问微调对照 `previousCandidate` 的零改动重试基准。
+- **重画「重新编辑」同心矢量图标**：`ChatMessageComponents.kt` 的 `EchoEditRegenerateIcon` 重绘为以画布中心 `(12, 12)` 为同心基准的前景斜向铅笔与正后方顺时针双向重新生成箭头圆环（圆环严格位于铅笔正后方并留出清晰镂空边界）。
+- **对话设置模型列表字号、间距与左侧选中标记**：`ModelOptionText` 显式统一为与原触发窗一致的 `bodyMedium` 字号，移除 `EchoUnifiedDropdownOptionRow` 中 M3 `Surface(onClick)` 48dp 隐性撑高并收紧项内/项间留白，强化当前选中模型左侧勾选标记与主色高亮并修复 `apiConfigId <= 0L` 兜底匹配与占位去重。
+- **全仓下拉恢复覆盖浮层展开**：`EchoUnifiedDropdownSelector` 默认 `expandInPlace = false`，以同形、同色、同宽的原位浮层直接覆盖下方内容而不推动下方页面滑动，并同步迁移 `SettingsUniversalModelPicker.kt`。
+- **外观设置开关调序**：`SettingsAppearanceTab.kt` 将「阅读排版也用于普通对话」移至「正文字体也用于普通对话」正上方。
+- **右侧搜索范围选择列表重构**：`EchoCompactUnifiedDropdownSelector` 新增 `triggerHeight` / `matchAnchorWidth` / `unifiedSurfaceColor` / `bodyContentPadding` / `itemSpacing`，`SideAnchorNavigator.kt` 的 `AnchorScopeFilterButton` 与搜索框统一 `36dp` 高度与描边宽度，展开态同宽同色同框无缝覆盖展开、取消左侧勾选图标并消除右侧多余大片空白。
+- **回归测试补齐**：在 `MemoryExtractionRepositoryTest.kt`（+1 项）与 `UiPolishRegressionTest.kt`（+3 项净增，含 Robolectric `ShadowWindowManagerImpl` 真实浮层窗口测量）补齐 6 项需求全覆盖回归测试并同步 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件 / 1,276 项测试）。
+
+冻结验收 `20261208-022039-500`：脚本 / Gradle 退出 0，569.765 秒；104 套件 / 1,276 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，12 分 41 秒（762.075 秒）。`Echo-v2.9.19.apk` 46,147,147 字节（较 2.9.18 +0 字节），SHA-256 `fee0a54208e5b1f1537eeb659a3b9ea3fde3f4fe140a7ca3a4226a4efbe7414a`；`com.aiassistant`、2.9.19/254、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 186 张位图均与 2.9.18 逐字节一致；DEX 8,650,356 字节（+15,116 字节），唯一字符串 36,152 条（较 2.9.18 +79 / -60），28 条新增可读中文与 51 条新增 ASCII 字符串经人工逐条核验均为本版精修提示词模板/关于页文案、XML 标签、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（263 → 264 文件，262 → 263 APK），全部历史包保留。
+
+设备边界：本次未连接真机；真机覆盖安装、原地精修真实模型生成效果、重新编辑同心图标观感、对话设置模型列表浮层与间距、全仓下拉覆盖表现、外观开关排布及右侧搜索范围选择列表实测待人工复验。
+
 ## 2026-12-07 · 2.9.18 已发文件最右对齐、右侧记录文件名标注与四范围筛选、输入框微抬、原位展开列表修复与 12 套主题细节精修
 
 版本 2.9.18/253；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布围绕用户提出的 6 项对话体验、下拉交互与全主题细节打磨需求完成端到端实现，同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`：

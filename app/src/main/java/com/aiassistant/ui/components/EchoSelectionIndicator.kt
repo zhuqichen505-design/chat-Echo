@@ -24,7 +24,7 @@ fun EchoSelectionIndicator(
 ) {
     Box(
         modifier = modifier
-            .size(22.dp)
+            .size(20.dp)
             .semantics {
                 this.selected = selected
                 if (selected) contentDescription = "当前选中"

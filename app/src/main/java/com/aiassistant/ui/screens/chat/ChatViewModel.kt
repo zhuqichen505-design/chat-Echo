@@ -3941,10 +3941,29 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         customInstruction: String,
         previousCandidate: String? = null,
         followUpTweak: String? = null,
+        targetMessageId: Long? = null,
         onResult: (Result<String>) -> Unit
     ) {
         viewModelScope.launch {
+            storySettingsSaveJob?.join()
+            systemPromptSaveJob?.join()
             val opt = _currentModelOption.value
+            val settings = if (_useTempSettings.value) _tempSettings.value else null
+            val currentRoleplaySession = _uiState.value.roleplaySession
+            val liveSystemPrompt = normalizeSystemPrompt(_uiState.value.systemPrompt)
+            val refineRequestOptions = ChatRequestOptions(
+                enableSessionMemory = settings?.enableSessionMemory ?: conversation?.enableSessionMemory ?: true,
+                enableTimeline = settings?.enableTimeline ?: conversation?.enableTimeline ?: true,
+                enableWorldBook = settings?.enableWorldBook ?: currentRoleplaySession?.enableWorldBook ?: conversation?.enableWorldBook ?: false,
+                enablePersonalization = settings?.enablePersonalization ?: conversation?.enablePersonalization ?: false,
+                activeWorldBookIds = if (settings != null) settings.activeWorldBookIds
+                    else if (currentRoleplaySession != null) currentRoleplaySession.activeWorldBookIds
+                    else conversation?.activeWorldBookIds,
+                overrideSystemPrompt = !liveSystemPrompt.isNullOrBlank(),
+                systemPromptOverride = liveSystemPrompt,
+                directorNote = settings?.directorNote?.trim()?.ifBlank { null } ?: conversation?.directorNote,
+                activeModeChips = settings?.activeModeChips?.trim()?.ifBlank { null } ?: conversation?.activeModeChips
+            )
             val res = repository.generateInPlaceRefinement(
                 conversationId = conversationId,
                 fullMessageContent = fullMessageContent,
@@ -3956,7 +3975,10 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 followUpTweak = followUpTweak,
                 apiConfigIdOverride = opt?.apiConfigId,
                 modelNameOverride = opt?.modelName,
-                targetStartOffset = targetStartOffset
+                targetStartOffset = targetStartOffset,
+                targetMessageId = targetMessageId,
+                systemPromptOverride = liveSystemPrompt,
+                requestOptionsOverride = refineRequestOptions
             )
             onResult(res)
         }

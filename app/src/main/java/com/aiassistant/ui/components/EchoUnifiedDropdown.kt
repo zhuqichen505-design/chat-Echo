@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -232,10 +233,9 @@ private class EchoAttachedDropdownPositionProvider(
 
 /**
  * 一体化向下展开选择器：
- * - 默认 [expandInPlace] = `true`：在**原有单一 Surface 容器内**直接平滑向下展开，
- *   收起态与展开态完全共享同一形状、底色、描边宽度与顶栏排版，绝不另起新窗口，
- *   特别适合弹窗（如对话设置、创作导入）与可滚动设置页。
- * - 若调用方显式指定 [expandInPlace] = `false`：在原位坐标以同色同形一体化浮层展开（靠近底缘自动向上翻转）。
+ * - 默认 [expandInPlace] = `false`：在原触发器同一像素坐标以同形、同色、同宽的浮层向下平滑伸展
+ *   （靠近底缘时无缝向上翻转），**直接覆盖下方内容而绝不推动下方布局位移**；
+ * - 若调用方显式指定 [expandInPlace] = `true`：在原容器内纵向伸展。
  */
 @Composable
 fun EchoUnifiedDropdownSelector(
@@ -249,12 +249,14 @@ fun EchoUnifiedDropdownSelector(
     borderColor: Color? = null,
     expandedBorderColor: Color? = null,
     headerPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-    contentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+    itemSpacing: Dp = 2.dp,
     maxMenuHeight: Dp = 300.dp,
     minMenuWidth: Dp = 0.dp,
     showArrow: Boolean = true,
     arrowTint: Color? = null,
-    expandInPlace: Boolean = true,
+    expandInPlace: Boolean = false,
+    scrollableBody: Boolean = true,
     header: @Composable RowScope.(isExpanded: Boolean) -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -363,13 +365,21 @@ fun EchoUnifiedDropdownSelector(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(color = glass.outline.copy(alpha = 0.28f))
-                        Column(
-                            modifier = Modifier
+                        val inlineBodyModifier = if (scrollableBody) {
+                            Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = maxMenuHeight)
                                 .verticalScroll(rememberScrollState())
-                                .padding(contentPadding),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                .padding(contentPadding)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = maxMenuHeight)
+                                .padding(contentPadding)
+                        }
+                        Column(
+                            modifier = inlineBodyModifier,
+                            verticalArrangement = Arrangement.spacedBy(itemSpacing),
                             content = content
                         )
                     }
@@ -400,8 +410,6 @@ fun EchoUnifiedDropdownSelector(
             .trackFloatingPopupAnchor(positionCorrector)
     ) {
         Surface(
-            onClick = { if (enabled) onExpandedChange(!expanded) },
-            enabled = enabled,
             shape = shape,
             color = triggerBg,
             contentColor = colors.onSurface,
@@ -415,6 +423,7 @@ fun EchoUnifiedDropdownSelector(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable(enabled = enabled) { onExpandedChange(!expanded) }
                     .padding(headerPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -524,13 +533,21 @@ fun EchoUnifiedDropdownSelector(
                                     if (!expandUpward) {
                                         HorizontalDivider(color = glass.outline.copy(alpha = 0.30f))
                                     }
-                                    Column(
-                                        modifier = Modifier
+                                    val popupBodyModifier = if (scrollableBody) {
+                                        Modifier
                                             .fillMaxWidth()
                                             .heightIn(max = effectiveMaxMenuHeight)
                                             .verticalScroll(rememberScrollState())
-                                            .padding(contentPadding),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            .padding(contentPadding)
+                                    } else {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = effectiveMaxMenuHeight)
+                                            .padding(contentPadding)
+                                    }
+                                    Column(
+                                        modifier = popupBodyModifier,
+                                        verticalArrangement = Arrangement.spacedBy(itemSpacing),
                                         content = content
                                     )
                                     if (expandUpward) {
@@ -594,6 +611,11 @@ fun EchoCompactUnifiedDropdownSelector(
     collapsedContentColor: Color? = null,
     collapsedBorder: BorderStroke? = null,
     headerPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+    bodyContentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+    itemSpacing: Dp = 2.dp,
+    triggerHeight: Dp = Dp.Unspecified,
+    matchAnchorWidth: Boolean = false,
+    unifiedSurfaceColor: Boolean = false,
     minMenuWidth: Dp = 200.dp,
     maxMenuWidth: Dp = 300.dp,
     maxMenuHeight: Dp = 300.dp,
@@ -609,7 +631,7 @@ fun EchoCompactUnifiedDropdownSelector(
 
     val rawCollapsedBg = collapsedColor ?: glass.control.copy(alpha = 0.72f)
     val solidHeaderBg = rawCollapsedBg.compositeOver(colors.surface).copy(alpha = 1f)
-    val solidBodyBg = if (collapsedColor == null) {
+    val solidBodyBg = if (unifiedSurfaceColor || collapsedColor == null) {
         solidHeaderBg
     } else {
         rawCollapsedBg.copy(alpha = (rawCollapsedBg.alpha * 0.22f).coerceIn(0.06f, 0.22f))
@@ -620,10 +642,19 @@ fun EchoCompactUnifiedDropdownSelector(
     val baseBorderWidth = collapsedBorder?.width ?: if (themeStyle.strongOutline) 1.4.dp else 0.9.dp
     val resolvedCollapsedBorder = collapsedBorder
         ?: BorderStroke(baseBorderWidth, glass.outline.copy(alpha = 0.72f))
-    val resolvedExpandedBorder = BorderStroke(
-        width = baseBorderWidth,
-        color = glass.outlineSelected
-    )
+    val resolvedExpandedBorder = if (unifiedSurfaceColor) {
+        resolvedCollapsedBorder
+    } else {
+        BorderStroke(
+            width = baseBorderWidth,
+            color = glass.outlineSelected
+        )
+    }
+    val triggerHeightModifier = if (triggerHeight != Dp.Unspecified) {
+        Modifier.height(triggerHeight)
+    } else {
+        Modifier
+    }
 
     var anchorWidthPx by remember { mutableIntStateOf(0) }
     var anchorHeightPx by remember { mutableIntStateOf(0) }
@@ -645,6 +676,7 @@ fun EchoCompactUnifiedDropdownSelector(
 
     Box(
         modifier = modifier
+            .then(triggerHeightModifier)
             .onSizeChanged { size ->
                 anchorWidthPx = size.width
                 anchorHeightPx = size.height
@@ -652,18 +684,18 @@ fun EchoCompactUnifiedDropdownSelector(
             .trackFloatingPopupAnchor(positionCorrector)
     ) {
         Surface(
-            onClick = { if (enabled) onExpandedChange(!expanded) },
-            enabled = enabled,
             shape = collapsedShape,
             color = solidHeaderBg,
             contentColor = resolvedContentColor,
             border = resolvedCollapsedBorder,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
-            modifier = Modifier.alpha(if (isPopupMounted) 0f else 1f)
+            modifier = triggerHeightModifier.alpha(if (isPopupMounted) 0f else 1f)
         ) {
             Row(
-                modifier = Modifier.padding(headerPadding),
+                modifier = triggerHeightModifier
+                    .clickable(enabled = enabled) { onExpandedChange(!expanded) }
+                    .padding(headerPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -712,6 +744,11 @@ fun EchoCompactUnifiedDropdownSelector(
                 minOf(rawWidthMax, maxAllowedDp)
             }
             val widthMin = minOf(rawWidthMin, widthMax)
+            val popupWidthModifier = if (matchAnchorWidth && anchorWidthDp > 0.dp) {
+                Modifier.width(anchorWidthDp)
+            } else {
+                Modifier.widthIn(min = widthMin, max = widthMax)
+            }
             val effectiveMaxMenuHeight = if (availableBodyHeightPx == Int.MAX_VALUE) {
                 maxMenuHeight
             } else {
@@ -725,9 +762,7 @@ fun EchoCompactUnifiedDropdownSelector(
                 properties = PopupProperties(focusable = true)
             ) {
                 Surface(
-                    modifier = Modifier
-                        .widthIn(min = widthMin, max = widthMax)
-                        .echoThemeHardShadow(shape = expandedShape),
+                    modifier = popupWidthModifier.echoThemeHardShadow(shape = expandedShape),
                     shape = expandedShape,
                     color = solidBodyBg,
                     contentColor = colors.onSurface,
@@ -771,8 +806,8 @@ fun EchoCompactUnifiedDropdownSelector(
                                             .fillMaxWidth()
                                             .heightIn(max = effectiveMaxMenuHeight)
                                             .verticalScroll(rememberScrollState())
-                                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                            .padding(bodyContentPadding),
+                                        verticalArrangement = Arrangement.spacedBy(itemSpacing),
                                         content = content
                                     )
                                     if (expandUpward) {
@@ -783,23 +818,32 @@ fun EchoCompactUnifiedDropdownSelector(
                         }
 
                         val renderHeader: @Composable () -> Unit = {
+                            val popupHeaderHeightModifier = if (triggerHeight != Dp.Unspecified) {
+                                Modifier.height(triggerHeight)
+                            } else {
+                                Modifier.defaultMinSize(minHeight = anchorHeightDp)
+                            }
                             CompositionLocalProvider(LocalContentColor provides resolvedContentColor) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(solidHeaderBg)
-                                        .defaultMinSize(minHeight = anchorHeightDp)
+                                        .then(popupHeaderHeightModifier)
+                                        .then(if (unifiedSurfaceColor) Modifier else Modifier.background(solidHeaderBg))
                                         .clickable { onExpandedChange(false) }
                                         .padding(headerPadding),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            header(true)
+                                    if (matchAnchorWidth) {
+                                        header(true)
+                                    } else {
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                header(true)
+                                            }
                                         }
                                     }
                                     if (showArrow) {
@@ -831,8 +875,8 @@ fun EchoCompactUnifiedDropdownSelector(
 }
 
 /**
- * 统一的一体化下拉列表选项行：左侧始终带对齐的 [EchoSelectionIndicator] 选中对勾，
- * 选中项自动高亮底色与细描边。
+ * 统一的一体化下拉列表选项行：默认左侧带对齐的 [EchoSelectionIndicator] 选中对勾，
+ * 选中项自动高亮底色与细描边；不使用 M3 `Surface(onClick)` 的强制 48dp 撑高，保持紧凑均衡行距。
  */
 @Composable
 fun EchoUnifiedDropdownOptionRow(
@@ -841,35 +885,39 @@ fun EchoUnifiedDropdownOptionRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     showSelectionIndicator: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+    indicatorSpacing: Dp = 6.dp,
+    contentSpacing: Dp = 1.dp,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val glass = echoGlassPalette()
     val itemShape = RoundedCornerShape(EchoTokens.Radius.sm)
     Surface(
-        onClick = onClick,
-        enabled = enabled,
         shape = itemShape,
         color = if (selected) glass.controlSelected.copy(alpha = 0.65f) else Color.Transparent,
         border = if (selected) BorderStroke(1.dp, glass.outlineSelected.copy(alpha = 0.72f)) else null,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(itemShape)
+            .clickable(enabled = enabled, onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(if (enabled) 1f else 0.5f)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(indicatorSpacing)
         ) {
             if (showSelectionIndicator) {
                 EchoSelectionIndicator(selected = selected)
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(contentSpacing),
                 content = content
             )
             if (trailingContent != null) {

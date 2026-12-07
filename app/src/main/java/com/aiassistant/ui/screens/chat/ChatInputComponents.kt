@@ -1347,12 +1347,16 @@ internal fun InputModelSelector(
                 val isSelected = option.sameModelOption(currentOption, currentLabel)
                 EchoUnifiedDropdownOptionRow(
                     selected = isSelected,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                     onClick = {
                         onModelSelected(option)
                         expanded = false
                     }
                 ) {
-                    ModelOptionText(option = option)
+                    ModelOptionText(
+                        option = option,
+                        selected = isSelected
+                    )
                 }
             }
         }
@@ -1360,14 +1364,22 @@ internal fun InputModelSelector(
 }
 
 @Composable
-internal fun ModelOptionText(option: ChatModelOption) {
+internal fun ModelOptionText(
+    option: ChatModelOption,
+    selected: Boolean = false,
+    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
+    subtitleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelSmall
+) {
     val cap = remember(option.modelName) {
         com.aiassistant.domain.model.ModelCapabilityEngine.evaluateModel(option.modelName)
     }
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = option.modelName.displayModelShortName(),
+                style = titleStyle,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
@@ -1380,9 +1392,9 @@ internal fun ModelOptionText(option: ChatModelOption) {
                 ) {
                     Text(
                         text = cap.contextWindowDisplay,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = subtitleStyle,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.dp)
                     )
                 }
             }
@@ -1400,7 +1412,7 @@ internal fun ModelOptionText(option: ChatModelOption) {
         if (badges.isNotBlank()) {
             Text(
                 text = badges,
-                style = MaterialTheme.typography.labelSmall,
+                style = subtitleStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1511,9 +1523,12 @@ internal fun ChatModelOption.sameModelOption(
     current: ChatModelOption?,
     fallbackModel: String
 ): Boolean {
-    return current?.let {
-        apiConfigId == it.apiConfigId && modelName == it.modelName
-    } ?: modelName == fallbackModel
+    if (current != null) {
+        if (apiConfigId == current.apiConfigId && modelName == current.modelName) return true
+        if (current.apiConfigId <= 0L && modelName == current.modelName) return true
+        return false
+    }
+    return modelName == fallbackModel
 }
 
 @Composable

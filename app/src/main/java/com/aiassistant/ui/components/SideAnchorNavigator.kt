@@ -844,18 +844,22 @@ private fun AnchorScopeFilterButton(
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
+    val strokeWidth = if (themeStyle.strongOutline) 1.4.dp else 0.8.dp
     EchoCompactUnifiedDropdownSelector(
         expanded = expanded,
         onExpandedChange = { expanded = it },
-        modifier = modifier.height(36.dp),
+        modifier = modifier,
+        triggerHeight = 36.dp,
+        matchAnchorWidth = true,
+        unifiedSurfaceColor = true,
         collapsedShape = shape,
         expandedShape = shape,
         collapsedColor = bgColor,
         collapsedContentColor = fgColor,
-        collapsedBorder = BorderStroke(if (themeStyle.strongOutline) 1.4.dp else 0.8.dp, borderColor),
-        headerPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        minMenuWidth = 108.dp,
-        maxMenuWidth = 132.dp,
+        collapsedBorder = BorderStroke(strokeWidth, borderColor),
+        headerPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        bodyContentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        itemSpacing = 2.dp,
         maxMenuHeight = 220.dp,
         header = {
             Text(
@@ -872,6 +876,8 @@ private fun AnchorScopeFilterButton(
             val isSelected = scopeOption == selectedScope
             EchoUnifiedDropdownOptionRow(
                 selected = isSelected,
+                showSelectionIndicator = false,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp),
                 onClick = {
                     onScopeSelected(scopeOption)
                     expanded = false
@@ -879,9 +885,11 @@ private fun AnchorScopeFilterButton(
             ) {
                 Text(
                     text = scopeOption.label,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -896,6 +904,8 @@ private fun AnchorSearchField(
     modifier: Modifier = Modifier
 ) {
     val shape = EchoGlassSubPanelShape
+    val themeStyle = LocalEchoThemeStyle.current
+    val strokeWidth = if (themeStyle.strongOutline) 1.4.dp else 0.8.dp
     val tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
     Row(
         modifier = modifier
@@ -903,7 +913,7 @@ private fun AnchorSearchField(
             .height(36.dp)
             .clip(shape)
             .background(tint, shape)
-            .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+            .border(strokeWidth, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

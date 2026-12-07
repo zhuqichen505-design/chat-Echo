@@ -79,6 +79,7 @@ import com.aiassistant.ui.components.EchoGlassCard
 import com.aiassistant.ui.components.EchoGlassDialog
 import com.aiassistant.ui.components.EchoSelectionIndicator
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
+import com.aiassistant.ui.components.EchoUnifiedDropdownSelector
 import com.aiassistant.ui.components.readableTextColorFor
 import com.aiassistant.ui.components.rememberReadableBackdropColors
 import com.aiassistant.ui.components.echoFilterChipBorder
@@ -239,87 +240,38 @@ fun UniversalModelPickerCard(
                 }
             }
 
-            // 一体化可向下展开模型选择器：收起与展开共用同一个外框窗口，无下方另起新框的割裂感
-            val reducedMotion = com.aiassistant.ui.theme.rememberReducedMotion()
-            val arrowRotation by animateFloatAsState(
-                targetValue = if (isExpanded) 180f else 0f,
-                animationSpec = if (reducedMotion) {
-                    androidx.compose.animation.core.snap()
-                } else {
-                    com.aiassistant.ui.theme.EchoMotion.tweenSpec(
-                        com.aiassistant.ui.theme.EchoMotion.Duration.standard,
-                        com.aiassistant.ui.theme.EchoMotion.Easing.emphasizedDecelerate
-                    )
-                },
-                label = "universalModelPickerArrow"
-            )
-            Surface(
+            // 一体化浮层向下展开模型选择器：展开与收起覆盖下方内容，不推动下方设置项位移
+            EchoUnifiedDropdownSelector(
+                expanded = isExpanded,
+                onExpandedChange = { isExpanded = it },
                 modifier = Modifier.fillMaxWidth(),
                 shape = SettingsInnerShape,
-                color = if (isExpanded) glass.control else glass.control.copy(alpha = 0.72f),
-                border = BorderStroke(
-                    1.dp,
-                    if (isExpanded) MaterialTheme.colorScheme.primary else glass.outline
-                )
+                collapsedColor = glass.control,
+                borderColor = glass.outline,
+                expandedBorderColor = MaterialTheme.colorScheme.primary,
+                headerPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(10.dp),
+                itemSpacing = 8.dp,
+                maxMenuHeight = 380.dp,
+                scrollableBody = false,
+                header = { active ->
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { isExpanded = !isExpanded }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = displayTitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isExpanded) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ExpandMore,
-                            contentDescription = if (isExpanded) "收起模型列表" else "展开模型列表",
-                            tint = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .rotate(arrowRotation)
-                        )
-                    }
-
-                    // 原窗口内平滑向下伸展
-                    AnimatedVisibility(
-                        visible = isExpanded,
-                        enter = expandVertically(
-                            expandFrom = Alignment.Top,
-                            animationSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec(
-                                com.aiassistant.ui.theme.EchoMotion.Duration.standard,
-                                com.aiassistant.ui.theme.EchoMotion.Easing.emphasizedDecelerate
-                            )
-                        ) + fadeIn(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast)),
-                        exit = shrinkVertically(
-                            shrinkTowards = Alignment.Top,
-                            animationSpec = com.aiassistant.ui.theme.EchoMotion.tweenSpec(
-                                com.aiassistant.ui.theme.EchoMotion.Duration.fast,
-                                com.aiassistant.ui.theme.EchoMotion.Easing.accelerate
-                            )
-                        ) + fadeOut(com.aiassistant.ui.theme.EchoMotion.tweenSpec(com.aiassistant.ui.theme.EchoMotion.Duration.fast))
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(color = glass.outline.copy(alpha = 0.32f))
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
                         if (manualInputMode) {
                             // 手动输入模式
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text("自定义手动输入模型名称：", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
@@ -598,10 +550,6 @@ fun UniversalModelPickerCard(
                                 }
                             }
                         }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

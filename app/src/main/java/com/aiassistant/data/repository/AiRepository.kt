@@ -9693,47 +9693,226 @@ class AiRepository(
         followUpTweak: String? = null,
         apiConfigIdOverride: Long? = null,
         modelNameOverride: String? = null,
-        targetStartOffset: Int? = null
+        targetStartOffset: Int? = null,
+        targetMessageId: Long? = null,
+        systemPromptOverride: String? = null,
+        requestOptionsOverride: ChatRequestOptions? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val conv = conversationDao.getConversationById(conversationId)
         val isRoleplay = isRoleplayConversation(conv)
-        val styleSummary = if (isRoleplay) {
+        val appSettings = personalizationManager.getSettings()
+        val rpSession = if (isRoleplay) {
             runCatching {
-                val rp = com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(conversationId)
+                com.aiassistant.AiAssistantApp.instance.roleplayRepository.getSessionByConversationId(conversationId)
+            }.getOrNull()
+        } else null
+
+        val allHistory = runCatching {
+            messageDao.getMessagesList(conversationId)
+                .collapseVariantsForHistory()
+                .filter { !it.isExcluded && it.role in listOf("user", "assistant") && it.content.isNotBlank() && !isErrorPlaceholderMessage(it.content) }
+        }.getOrDefault(emptyList())
+
+        val targetVariantGroup = targetMessageId?.let { id ->
+            runCatching { messageDao.getMessageById(id)?.variantGroupId?.takeIf { it.isNotBlank() } }.getOrNull()
+        }
+        val targetIndex = when {
+            targetMessageId != null -> allHistory.indexOfFirst { msg ->
+                msg.id == targetMessageId || (targetVariantGroup != null && msg.variantGroupId == targetVariantGroup)
+            }
+            else -> -1
+        }.let { idx ->
+            if (idx >= 0) idx else allHistory.indexOfLast { it.content.trim() == fullMessageContent.trim() }
+        }
+        val precedingHistory = if (targetIndex >= 0) allHistory.take(targetIndex) else allHistory
+        val recentTurns = precedingHistory.takeLast(6)
+        val lastUserPrompt = recentTurns.lastOrNull { it.role == "user" }?.content.orEmpty()
+
+        val effectiveEnableSessionMemory = requestOptionsOverride?.enableSessionMemory ?: conv?.enableSessionMemory ?: true
+        val effectiveEnableTimeline = requestOptionsOverride?.enableTimeline ?: conv?.enableTimeline ?: true
+        val effectiveEnableWorldBook = requestOptionsOverride?.enableWorldBook ?: rpSession?.enableWorldBook ?: conv?.enableWorldBook ?: false
+        val effectiveWorldBookIds = if (requestOptionsOverride != null) {
+            requestOptionsOverride.activeWorldBookIds
+        } else {
+            rpSession?.activeWorldBookIds ?: conv?.activeWorldBookIds
+        }
+        val effectiveEnablePersonalization = if (isRoleplay) {
+            false
+        } else {
+            requestOptionsOverride?.enablePersonalization ?: conv?.enablePersonalization ?: false
+        }
+        val effectiveDirectorNote = requestOptionsOverride?.directorNote?.trim()?.ifBlank { null } ?: conv?.directorNote
+        val effectiveModeChips = requestOptionsOverride?.activeModeChips?.trim()?.ifBlank { null } ?: conv?.activeModeChips
+        val explicitSystemPrompt = systemPromptOverride?.trim()?.ifBlank { null }
+            ?: requestOptionsOverride?.systemPromptOverride?.trim()?.ifBlank { null }
+
+        val refineOptions = ChatRequestOptions(
+            enableSessionMemory = effectiveEnableSessionMemory,
+            enableTimeline = effectiveEnableTimeline,
+            enableWorldBook = effectiveEnableWorldBook,
+            enablePersonalization = effectiveEnablePersonalization,
+            activeWorldBookIds = effectiveWorldBookIds,
+            overrideSystemPrompt = explicitSystemPrompt != null,
+            systemPromptOverride = explicitSystemPrompt,
+            directorNote = effectiveDirectorNote,
+            activeModeChips = effectiveModeChips
+        )
+
+        val roleplayAssembledPrompt = if (isRoleplay && rpSession != null) {
+            runCatching {
+                com.aiassistant.AiAssistantApp.instance.roleplayRepository.assembleRoleplayContext(
+                    sessionId = rpSession.id,
+                    globalSystemPrompt = explicitSystemPrompt ?: conv?.systemPrompt,
+                    userMessage = null,
+                    globalRoleplayPrompt = appSettings.globalRoleplayPrompt,
+                    queryText = listOf(lastUserPrompt, customInstruction, targetSlice).filter { it.isNotBlank() }.joinToString("\n"),
+                    includeWorldBook = false,
+                    includeTimelineContext = false,
+                    includeSessionMemories = false,
+                    includeGlobalRoleplayPrompt = appSettings.globalRoleplayPromptEnabled,
+                    includeStyleDna = appSettings.enableStyleDnaInjection,
+                    includeChapterSummaries = appSettings.enableChapterBeatInjection,
+                    includeForeshadowings = appSettings.enableForeshadowingInjection,
+                    includeCodexProgressions = appSettings.enableCodexProgressionInjection
+                )
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+        } else null
+
+        val styleSummary = if (isRoleplay && rpSession != null && appSettings.enableStyleDnaInjection && roleplayAssembledPrompt.isNullOrBlank()) {
+            runCatching {
                 com.aiassistant.utils.ProseStyleEngine.formatStyleDnaPromptBlock(
-                    StyleDnaProfile.fromJson(rp?.styleDnaJson),
-                    ProsePriorityMode.fromCode(rp?.prosePriorityMode)
+                    StyleDnaProfile.fromJson(rpSession.styleDnaJson),
+                    ProsePriorityMode.fromCode(rpSession.prosePriorityMode)
                 )
             }.getOrNull()
         } else null
-        val conversationContext = runCatching {
-            val activeSettings = memoryDao.getContextConversationMemories(conversationId)
-                .filter { it.isEnabled && it.content.isNotBlank() }
-                .take(8)
-            val recentTurns = messageDao.getMessagesList(conversationId)
-                .collapseVariantsForHistory()
-                .filter { !it.isExcluded && it.role in listOf("user", "assistant") && it.content.isNotBlank() && !isErrorPlaceholderMessage(it.content) }
-                .let { list ->
-                    if (list.lastOrNull()?.content?.trim() == fullMessageContent.trim()) list.dropLast(1) else list
+
+        val promptResolution = if (isRoleplay) {
+            val rpPrompt = roleplayAssembledPrompt ?: explicitSystemPrompt ?: conv?.systemPrompt?.trim()?.ifBlank { null }
+            Pair(rpPrompt, true)
+        } else {
+            resolveSystemPromptWithPriority(conv, refineOptions, isRoleplay = false)
+        }
+
+        val memoryAndTimelineBlock = runCatching {
+            val blocks = mutableListOf<String>()
+            val allSessionMems = if (effectiveEnableSessionMemory) {
+                memoryDao.getContextConversationMemories(conversationId)
+                    .filter { it.isEnabled && it.content.isNotBlank() }
+            } else emptyList()
+
+            if (effectiveEnableTimeline) {
+                val timelineNodes = runCatching { timelineNodeDao?.getTimelineNodes(conversationId) ?: emptyList() }.getOrDefault(emptyList())
+                val currentStoryTime = conv?.currentStoryTime?.takeIf { it.isNotBlank() && it != "未确定" }
+                    ?: allSessionMems.firstOrNull {
+                        it.content.trim().startsWith("【当前故事时间】：") || it.content.trim().startsWith("当前故事时间：")
+                    }?.content?.substringAfter("：")?.trim()
+                if (currentStoryTime != null || timelineNodes.isNotEmpty()) {
+                    val (stableNodes, _) = TimelineMemoryHelper.selectDeterministicTimelineNodesForContext(timelineNodes, 1200)
+                    val tl = TimelineMemoryHelper.buildTimelineNodesPromptContext(nodes = stableNodes, currentStoryTime = currentStoryTime)
+                    if (tl.isNotBlank()) blocks.add(tl.trim())
                 }
-                .takeLast(3)
-            buildString {
-                if (activeSettings.isNotEmpty()) {
-                    append("【已确认会话设定参考】：\n")
-                    activeSettings.forEach { append("- ").append(it.content.trim().take(120)).append('\n') }
+            }
+
+            val cleanSettings = allSessionMems
+                .filter { mem ->
+                    val trimmed = mem.content.trim()
+                    !trimmed.startsWith("【当前故事时间】：") &&
+                        !trimmed.startsWith("当前故事时间：") &&
+                        !TimelineMemoryHelper.isExplicitTimelineEvent(trimmed)
                 }
-                if (recentTurns.isNotEmpty()) {
-                    if (isNotEmpty()) append('\n')
-                    append("【近轮对话参考】：\n")
-                    recentTurns.forEach { msg ->
-                        val roleLabel = if (msg.role == "user") "用户" else "助手"
-                        append(roleLabel).append("：").append(msg.content.trim().take(260)).append('\n')
-                    }
-                }
-            }.trim().take(1200).ifBlank { null }
+                .distinctBy { SmartMemoryExtractor.sanitizeMetaLanguage(it.content.trim()) }
+                .take(24)
+            if (cleanSettings.isNotEmpty()) {
+                blocks.add(
+                    buildString {
+                        append("<session_memory>\n")
+                        cleanSettings.forEach { append("- ").append(it.content.trim()).append('\n') }
+                        append("</session_memory>")
+                    }.trim()
+                )
+            }
+            blocks.joinToString("\n\n").ifBlank { null }
         }.getOrNull()
 
-        val requestMaxTokens = maxOf(3072, (estimateTokenCount(targetSlice) * 3).coerceAtMost(16_384))
+        val worldBookBlock = if (effectiveEnableWorldBook) {
+            runCatching {
+                val bookIds = effectiveWorldBookIds?.split(",")?.mapNotNull { it.trim().toLongOrNull() }
+                val wbResult = matchWorldBookEntriesAdvanced(
+                    conversation = conv,
+                    currentMessage = listOf(lastUserPrompt, customInstruction, targetSlice).filter { it.isNotBlank() }.joinToString("\n"),
+                    historyMessages = recentTurns,
+                    activeBookIds = bookIds,
+                    commitState = false
+                )
+                com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.formatWorldBookBlock(
+                    (wbResult.zone1Entries + wbResult.zone3Entries).distinctBy { it.id }
+                )
+            }.getOrNull()
+        } else null
+
+        val macroContext = buildMacroContextIfNeeded(
+            conversation = conv,
+            isRoleplay = isRoleplay,
+            lastUserMessage = lastUserPrompt.ifBlank { customInstruction },
+            enabled = appSettings.macroEngineEnabled
+        )
+        val rawConversationSystemPrompt = buildEffectiveSystemPrompt(
+            customPrompt = promptResolution.first,
+            olderSummary = null,
+            memoryBlock = memoryAndTimelineBlock,
+            options = refineOptions,
+            isConversationSpecific = promptResolution.second,
+            isRoleplay = isRoleplay,
+            worldBookBlock = worldBookBlock
+        )
+        val conversationSystemPrompt = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            rawConversationSystemPrompt,
+            macroContext,
+            appSettings.macroEngineEnabled
+        ) {}
+
+        val (rawDirNote, modeChipsText) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.resolveDirectorAndModeTail(
+            conv, refineOptions, isRoleplay, appSettings
+        )
+        val renderedDirNote = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.applyMacroIfEnabled(
+            rawDirNote, macroContext, appSettings.macroEngineEnabled
+        ) {}
+        val chapterBeatNote = if (isRoleplay && appSettings.enableChapterBeatInjection) {
+            runCatching {
+                com.aiassistant.AiAssistantApp.instance.roleplayRepository.buildActiveChapterBeatPrompt(conversationId)
+            }.getOrNull()
+        } else null
+        val extraGuidanceBlock = buildString {
+            if (!renderedDirNote.isNullOrBlank()) {
+                append("【导演便签】：\n").append(renderedDirNote.trim()).append("\n\n")
+            }
+            if (!modeChipsText.isNullOrBlank()) {
+                append("【风格/模式约束】：\n").append(modeChipsText.trim()).append("\n\n")
+            }
+            if (!chapterBeatNote.isNullOrBlank()) {
+                append(chapterBeatNote.trim())
+            }
+        }.trim().ifBlank { null }
+
+        val conversationContext = if (recentTurns.isNotEmpty()) {
+            buildString {
+                append("【前序对话记录（待精修内容紧接在最后一条消息之后）】：\n")
+                recentTurns.forEachIndexed { idx, msg ->
+                    val roleLabel = if (msg.role == "user") "用户" else "助手"
+                    val isImmediateTrigger = idx == recentTurns.lastIndex
+                    val limit = if (isImmediateTrigger) 1200 else 500
+                    append(roleLabel).append("：").append(msg.content.trim().take(limit)).append('\n')
+                }
+            }.trim().take(3600).ifBlank { null }
+        } else null
+
+        val changeBaseline = if (!previousCandidate.isNullOrBlank() && !followUpTweak.isNullOrBlank()) {
+            previousCandidate
+        } else {
+            targetSlice
+        }
+        val requestMaxTokens = maxOf(4096, (estimateTokenCount(targetSlice) * 4).coerceAtMost(16_384))
         val (sys, usr) = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.buildInPlaceRefinePrompt(
             fullMessage = fullMessageContent,
             targetSlice = targetSlice,
@@ -9746,7 +9925,9 @@ class AiRepository(
             isRoleplay = isRoleplay,
             conversationContext = conversationContext,
             targetStartOffset = targetStartOffset,
-            forceDistinctRetry = false
+            forceDistinctRetry = false,
+            conversationSystemPrompt = conversationSystemPrompt,
+            extraGuidanceBlock = extraGuidanceBlock
         )
         val firstResult = executeAuxiliaryTextRequest(
             systemPrompt = sys,
@@ -9764,7 +9945,7 @@ class AiRepository(
             com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.sanitizeInPlaceRefineOutput(text)
         }
         val firstText = firstResult.getOrElse { return@withContext Result.failure(it) }
-        if (com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.hasSubstantiveTextChange(targetSlice, firstText)) {
+        if (com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.hasSubstantiveTextChange(changeBaseline, firstText)) {
             return@withContext Result.success(firstText)
         }
 
@@ -9780,7 +9961,9 @@ class AiRepository(
             isRoleplay = isRoleplay,
             conversationContext = conversationContext,
             targetStartOffset = targetStartOffset,
-            forceDistinctRetry = true
+            forceDistinctRetry = true,
+            conversationSystemPrompt = conversationSystemPrompt,
+            extraGuidanceBlock = extraGuidanceBlock
         )
         executeAuxiliaryTextRequest(
             systemPrompt = retrySys,
@@ -9796,7 +9979,7 @@ class AiRepository(
             avoidSummaryReasoningThrottle = true
         ).mapCatching { (text, _) ->
             val retryText = com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.sanitizeInPlaceRefineOutput(text)
-            if (!com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.hasSubstantiveTextChange(targetSlice, retryText)) {
+            if (!com.aiassistant.data.repository.helpers.AiWorkbenchRuntimeHelper.hasSubstantiveTextChange(changeBaseline, retryText)) {
                 error("模型返回的内容与原文完全一致，未产生实质改动；请补充更具体的修改指令后重试")
             }
             retryText

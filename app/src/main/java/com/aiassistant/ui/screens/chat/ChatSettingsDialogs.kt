@@ -267,14 +267,19 @@ fun ChatSettingsDialog(
         else -> generationListState
     }
     val modelOptions = remember(currentOption, fallbackModel, availableOptions) {
-        val fallback = currentOption ?: ChatModelOption(
-            apiConfigId = 0,
-            configName = "当前对话",
-            provider = "",
-            apiType = "",
-            modelName = fallbackModel
-        )
-        (availableOptions + fallback)
+        val hasMatch = availableOptions.any { it.sameModelOption(currentOption, fallbackModel) }
+        val fallback = if (hasMatch) {
+            null
+        } else {
+            currentOption ?: ChatModelOption(
+                apiConfigId = 0,
+                configName = "当前对话",
+                provider = "",
+                apiType = "",
+                modelName = fallbackModel
+            )
+        }
+        (availableOptions + listOfNotNull(fallback))
             .filter { it.modelName.isNotBlank() }
             .distinctBy { "${it.apiConfigId}:${it.modelName}" }
     }

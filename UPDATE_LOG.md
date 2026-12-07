@@ -1,5 +1,30 @@
 # 维护记录
 
+## 2026-12-08 · 发布 Echo 2.9.19（原地精修提示词与上下文重构、重新编辑同心图标重画、对话设置模型列表排版修复、全仓覆盖浮层恢复、外观开关调序与右侧范围列表重构）
+
+版本由 2.9.18/253 递增至 2.9.19/254（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
+
+改动：
+1. **全面修复「原地精修」提示词与上下文装配（需求 1）**：
+   - 重构 `AiWorkbenchRuntimeHelper.kt`（`buildInPlaceRefinePrompt` / `sanitizeInPlaceRefineOutput`）：将当前对话生效的系统提示词通过 `<conversation_system_prompt>` 置顶注入 `system` 作为最高基线约束，叠加本轮附加创作/风格指令与局部手术式原地精修协议；在 `user` 中将 `<user_edit_instruction>` 置于 `<quick_presets>` 之前并明确冲突时以用户自定义修改提示为准；追问微调显式区分 `<original_text>`、`<current_draft>` 与 `<follow_up_tweak>`，输出清洗兼容剥离 `<revised>`/`<current_draft>` 等包裹标签。
+   - 重构 `AiRepository.kt`（`generateInPlaceRefinement`）并接入 `ChatViewModel.kt` 与 `ChatScreen.kt`：完整承接当前对话有效系统提示词（普通对话专属/全局系统提示词、个人化偏好开关、创作/角色扮演 `assembleRoleplayContext` 角色与场景设定、世界书非侵入匹配、会话设定、时间线、导演便签、模式芯片、章节节拍与宏渲染）；按 `targetMessageId` 精准截取目标消息之前的真实前序轮次（最多 6 轮且不混入后续消息）；追问微调的零改动检测基准改为对比 `previousCandidate` 而非最初原文，确保未落实微调时正确触发纠偏重试。
+2. **重画用户消息「重新编辑」图标（需求 2）**：
+   - 更新 `ChatMessageComponents.kt` 的 `EchoEditRegenerateIcon`：将原先偏左下的铅笔与偏右上的圆弧整体重构为以画布中心 `(12, 12)` 为同心基准的前景斜向铅笔与正后方顺时针双向重新生成箭头圆环，笔身交错处留出清晰镂空边界，18dp 与 24dp 尺寸下均均衡易辨。
+3. **修复对话设置模型列表字号、间距与左侧当前选中标记（需求 3）**：
+   - 更新 `ChatInputComponents.kt`（`ModelOptionText` / `sameModelOption`）、`ChatModelSelectors.kt`（`ChatSettingsModelSelector` / `ModelSelector`）与 `ChatSettingsDialogs.kt`：显式指定模型选项主标题为与原触发窗一致的 `MaterialTheme.typography.bodyMedium`（消除回落 `bodyLarge` 导致的字号偏大）并收紧行高与项内/项间留白；`EchoUnifiedDropdownOptionRow` 改用非交互 `Surface` + `clickable` 彻底移除 Material 3 `Surface(onClick)` 带来的 48dp 隐性撑高；强化当前选中模型左侧 `EchoSelectionIndicator` 勾选标记、主色高亮与 `apiConfigId <= 0L` 兜底匹配，同时消除 `modelOptions` 潜在重复占位行。
+4. **恢复全仓下拉列表为覆盖下方内容的浮层展开（需求 4）**：
+   - 更新 `EchoUnifiedDropdown.kt`：`EchoUnifiedDropdownSelector` 默认 `expandInPlace = false`，在原触发器同一像素坐标以同形、同色、同宽的浮层向下平滑覆盖展开（靠近底缘自动向上翻转），展开与收起绝不推动下方内容滑动；同步将 `SettingsUniversalModelPicker.kt` 迁移至 `EchoUnifiedDropdownSelector(scrollableBody = false)` 统一浮层体系。
+5. **调整外观设置开关位置（需求 5）**：
+   - 更新 `SettingsAppearanceTab.kt`：将「阅读排版也用于普通对话」开关移动至 `StoryReadingPreviewCard` 下方、「正文字体也用于普通对话」开关正上方。
+6. **重构对话页右侧搜索范围选择列表（需求 6）**：
+   - 扩展 `EchoUnifiedDropdown.kt` 的 `EchoCompactUnifiedDropdownSelector`（新增 `triggerHeight` / `matchAnchorWidth` / `unifiedSurfaceColor` / `bodyContentPadding` / `itemSpacing` 并消除折叠触发器 `Surface(onClick)` 尺寸畸变），并重构 `SideAnchorNavigator.kt` 的 `AnchorScopeFilterButton` 与 `AnchorSearchField`：收起态严格统一为 `36dp` 高度与一致描边宽度；展开态保持同宽、同底色、同圆角、同字号无缝覆盖向下展开，显式关闭左侧勾选图标（`showSelectionIndicator = false`）并彻底消除右侧多余空白。
+7. **单元测试与 Robolectric 回归**：
+   - 在 `MemoryExtractionRepositoryTest.kt`（+1 项）与 `UiPolishRegressionTest.kt`（+3 项净增，升级浮层窗口测量与图标同心几何校验）补齐全部 6 项需求的单元与 Robolectric 回归测试，同步更新 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件、1,272 → 1,276 项）。
+
+验证：冻结验收 `20261208-022039-500` 脚本 / Gradle 退出 0，569.765 秒；104 套件 / 1,276 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，12 分 41 秒（762.075 秒）；排他复制为本机发布目录 `Echo-v2.9.19.apk`（263 → 264 文件、262 → 263 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.19.apk` 46,147,147 字节（较 2.9.18 +0 字节），SHA-256 `fee0a54208e5b1f1537eeb659a3b9ea3fde3f4fe140a7ca3a4226a4efbe7414a`；`com.aiassistant`、2.9.19/254、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 186 张位图均与 2.9.18 逐字节一致；DEX 8,650,356 字节（+15,116 字节），唯一字符串 36,152 条（较 2.9.18 +79 / -60），28 条新增可读中文与 51 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装及 6 项实机体验待人工复验。
+
 ## 2026-12-07 · 发布 Echo 2.9.18（已发文件最右对齐、右侧记录文件名标注与四范围筛选、输入框微抬、原位展开列表修复与 12 套主题细节精修）
 
 版本由 2.9.17/252 递增至 2.9.18/253（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。

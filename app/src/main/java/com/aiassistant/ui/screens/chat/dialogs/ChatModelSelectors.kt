@@ -150,12 +150,16 @@ fun ModelSelector(
                 val isSelected = option.sameModelOption(currentOption, currentLabel)
                 EchoUnifiedDropdownOptionRow(
                     selected = isSelected,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
                     onClick = {
                         onModelSelected(option)
                         expanded = false
                     }
                 ) {
-                    ModelOptionText(option = option)
+                    ModelOptionText(
+                        option = option,
+                        selected = isSelected
+                    )
                 }
             }
         }
@@ -315,6 +319,8 @@ internal fun ChatSettingsModelSelector(
             maxMenuHeight = 280.dp,
             arrowTint = secondaryColor,
             headerPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+            itemSpacing = 1.dp,
             header = {
                 Icon(
                     Icons.Default.AutoAwesome,
@@ -346,17 +352,30 @@ internal fun ChatSettingsModelSelector(
                     )
                 }
             } else {
+                val compactTitleStyle = MaterialTheme.typography.bodyMedium.copy(
+                    lineHeight = MaterialTheme.typography.bodyMedium.fontSize * 1.25f
+                )
+                val compactSubtitleStyle = MaterialTheme.typography.labelSmall.copy(
+                    lineHeight = MaterialTheme.typography.labelSmall.fontSize * 1.25f
+                )
                 options.forEach { option ->
                     val isSelected = option.sameModelOption(currentOption, currentLabel)
                     EchoUnifiedDropdownOptionRow(
                         selected = isSelected,
                         enabled = option.apiConfigId > 0,
+                        showSelectionIndicator = true,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         onClick = {
                             onModelSelected(option)
                             expanded = false
                         }
                     ) {
-                        ModelOptionText(option = option)
+                        ModelOptionText(
+                            option = option,
+                            selected = isSelected,
+                            titleStyle = compactTitleStyle,
+                            subtitleStyle = compactSubtitleStyle
+                        )
                     }
                 }
             }

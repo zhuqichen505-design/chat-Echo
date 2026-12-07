@@ -746,16 +746,16 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2918() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2919() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("最右侧") && it.contains("文件") })
-        assertTrue(updates.any { it.contains("真实文件名") && it.contains("文件") })
-        assertTrue(updates.any { it.contains("全部 / 提问 / 回复 / 文件") })
-        assertTrue(updates.any { it.contains("输入框") && it.contains("上移") })
-        assertTrue(updates.any { it.contains("展开列表") && it.contains("Surface") })
-        assertTrue(updates.any { it.contains("墨白") && it.contains("12 套主题") })
+        assertTrue(updates.any { it.contains("原地精修") && it.contains("系统提示词") && it.contains("自定义修改提示") })
+        assertTrue(updates.any { it.contains("重新编辑") && it.contains("正后方") })
+        assertTrue(updates.any { it.contains("模型列表") && it.contains("bodyMedium") && it.contains("左侧") })
+        assertTrue(updates.any { it.contains("浮层覆盖") && it.contains("不推动下方") || it.contains("不再推动下方") })
+        assertTrue(updates.any { it.contains("阅读排版也用于普通对话") && it.contains("正文字体也用于普通对话") })
+        assertTrue(updates.any { it.contains("搜索范围") && it.contains("36dp") && it.contains("空白") })
         assertTrue(updates.any { it.contains("v40") })
 
         assertTrue(highlights.size >= 13)

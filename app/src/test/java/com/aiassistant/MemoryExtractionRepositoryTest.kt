@@ -3937,4 +3937,109 @@ class MemoryExtractionRepositoryTest {
         } }
     }
 
+    @Test fun inPlaceRefinementHonorsSystemPromptCustomInstructionPrecedingContextAndFollowUpBaseline() = runBlocking {
+        // 1. 普通对话：验证对话专属系统提示词注入 system、自定义修改提示优先于预设、按 targetMessageId 仅携带前序轮次（不混入后续消息）
+        val firstTurnReply = "旧版本答复正文，措辞平淡。"
+        Endpoint { socket, _ ->
+            memoryReply(socket, "严格按武侠古风改写后的新版正文。")
+        }.use { endpoint -> Fixture().use { f ->
+            val (config, id) = f.conversation(endpoint.url, "synthetic-refine-sys")
+            val conv = f.db.conversationDao().getConversationById(id)!!
+            f.db.conversationDao().updateConversation(
+                conv.copy(systemPrompt = "你必须始终使用古典武侠口吻回复，严禁使用现代网络用语。")
+            )
+            f.db.messageDao().insertMessage(Message(conversationId = id, role = "user", content = "第一轮前序提问：介绍剑法来历。", createdAt = 100L))
+            val targetMsgId = f.db.messageDao().insertMessage(Message(conversationId = id, role = "assistant", content = firstTurnReply, createdAt = 200L))
+            f.db.messageDao().insertMessage(Message(conversationId = id, role = "user", content = "后续无关提问：今天天气如何？", createdAt = 300L))
+            f.db.messageDao().insertMessage(Message(conversationId = id, role = "assistant", content = "后续无关回复：晴空万里。", createdAt = 400L))
+
+            val refined = f.repository.generateInPlaceRefinement(
+                conversationId = id,
+                fullMessageContent = firstTurnReply,
+                targetSlice = firstTurnReply,
+                isWholeMessage = true,
+                selectedPresets = listOf(InPlaceRefinePreset.SHORTEN),
+                customInstruction = "把整体口吻改成古风武侠并补充出招细节",
+                apiConfigIdOverride = config.id,
+                modelNameOverride = config.modelName,
+                targetMessageId = targetMsgId
+            ).getOrThrow()
+            assertEquals("严格按武侠古风改写后的新版正文。", refined)
+
+            val msgs = endpoint.payloads.single().getAsJsonArray("messages")
+            val systemContent = msgs[0].asJsonObject.get("content").asString
+            val userContent = msgs[1].asJsonObject.get("content").asString
+            assertTrue("system 必须完整携带当前对话系统提示词", systemContent.contains("古典武侠口吻"))
+            assertTrue("system 必须声明系统提示词基线约束", systemContent.contains("<conversation_system_prompt>"))
+            assertTrue("user 必须包含用户自定义修改提示块", userContent.contains("<user_edit_instruction>"))
+            assertTrue("user 中自定义修改提示必须位于快捷预设之前以突出最高优先级",
+                userContent.indexOf("<user_edit_instruction>") < userContent.indexOf("<quick_presets>"))
+            assertTrue("前序对话记录必须包含目标消息之前的真实提问", userContent.contains("第一轮前序提问：介绍剑法来历。"))
+            assertFalse("精修历史消息时不得把目标消息之后的轮次混入前序上下文", userContent.contains("后续无关提问"))
+        } }
+
+        // 2. 追问微调：当模型原样复读上一版候选稿（即使与最初原文不同）时，必须触发纠偏重试而非放行零改动结果
+        val originalText = "原始段落：天气很冷。"
+        val candidateOne = "候选一：寒风刺骨，屋檐挂满冰棱。"
+        val calls = AtomicInteger(0)
+        Endpoint { socket, _ ->
+            val reply = if (calls.incrementAndGet() == 1) candidateOne else "候选二：寒风刺骨，屋檐挂满冰棱，他缩紧了领口。"
+            memoryReply(socket, reply)
+        }.use { endpoint -> Fixture().use { f ->
+            val (config, id) = f.conversation(endpoint.url, "synthetic-refine-followup")
+            val refined = f.repository.generateInPlaceRefinement(
+                conversationId = id,
+                fullMessageContent = originalText,
+                targetSlice = originalText,
+                isWholeMessage = true,
+                selectedPresets = emptyList(),
+                customInstruction = "增强画面感",
+                previousCandidate = candidateOne,
+                followUpTweak = "在结尾补一个人物动作细节",
+                apiConfigIdOverride = config.id,
+                modelNameOverride = config.modelName
+            ).getOrThrow()
+            assertEquals("候选二：寒风刺骨，屋檐挂满冰棱，他缩紧了领口。", refined)
+            assertEquals("追问微调若原样复读上一版候选稿，必须自动触发纠偏重试", 2, endpoint.payloads.size)
+            val firstUser = endpoint.payloads[0].getAsJsonArray("messages")[1].asJsonObject.get("content").asString
+            assertTrue("追问微调必须显式传递 <current_draft>", firstUser.contains("<current_draft>"))
+            assertTrue("追问微调必须显式传递 <follow_up_tweak>", firstUser.contains("<follow_up_tweak>"))
+            val retryUser = endpoint.payloads[1].getAsJsonArray("messages")[1].asJsonObject.get("content").asString
+            assertTrue("追问微调重试必须附带重要纠偏提示", retryUser.contains("重要纠偏"))
+        } }
+
+        // 3. 角色扮演会话隔离：不读取普通对话全局系统提示词，但必须保留角色扮演会话专属系统提示词
+        Endpoint { socket, _ ->
+            memoryReply(socket, "角色按冷峻人设改写后的回应。")
+        }.use { endpoint -> Fixture().use { f ->
+            f.settings.saveSettings(
+                f.settings.getSettings().copy(
+                    globalSystemPromptEnabled = true,
+                    globalSystemPrompt = "GLOBAL_ORDINARY_ONLY_SENTINEL"
+                )
+            )
+            val (config, id) = f.conversation(endpoint.url, "synthetic-refine-rp")
+            val conv = f.db.conversationDao().getConversationById(id)!!
+            f.db.conversationDao().updateConversation(
+                conv.copy(
+                    tags = "roleplay",
+                    systemPrompt = "ROLEPLAY_EXCLUSIVE_PROMPT_SENTINEL"
+                )
+            )
+            f.repository.generateInPlaceRefinement(
+                conversationId = id,
+                fullMessageContent = "旧台词。",
+                targetSlice = "旧台词。",
+                isWholeMessage = true,
+                selectedPresets = emptyList(),
+                customInstruction = "语气更冷峻克制",
+                apiConfigIdOverride = config.id,
+                modelNameOverride = config.modelName
+            ).getOrThrow()
+            val rpSystem = endpoint.payloads.single().getAsJsonArray("messages")[0].asJsonObject.get("content").asString
+            assertTrue("角色扮演原地精修必须注入本故事专属系统提示词", rpSystem.contains("ROLEPLAY_EXCLUSIVE_PROMPT_SENTINEL"))
+            assertFalse("角色扮演原地精修不得泄露普通对话全局系统提示词", rpSystem.contains("GLOBAL_ORDINARY_ONLY_SENTINEL"))
+        } }
+    }
+
 }

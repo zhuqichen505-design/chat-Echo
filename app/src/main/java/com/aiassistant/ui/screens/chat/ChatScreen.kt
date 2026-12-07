@@ -3097,6 +3097,7 @@ private fun ChatScreenContent(
                     customInstruction = instruction,
                     previousCandidate = prev,
                     followUpTweak = tweak,
+                    targetMessageId = targetMsg.id,
                     onResult = onRes
                 )
             },

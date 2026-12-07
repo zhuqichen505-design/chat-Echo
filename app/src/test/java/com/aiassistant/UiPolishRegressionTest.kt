@@ -1373,7 +1373,44 @@ class UiPolishRegressionTest {
         assertEquals(24f, icon.viewportHeight, 0.01f)
         assertEquals(24.dp, icon.defaultWidth)
         assertEquals(24.dp, icon.defaultHeight)
-        assertEquals("复合矢量图标应包含铅笔主体、笔帽与后方双段重新生成圆弧箭头", 4, icon.root.size)
+        assertEquals("复合矢量图标应包含铅笔主体、笔帽与正后方双段同心圆弧箭头", 4, icon.root.size)
+
+        fun pathBounds(node: androidx.compose.ui.graphics.vector.VectorNode): FloatArray {
+            val vp = node as androidx.compose.ui.graphics.vector.VectorPath
+            var minX = Float.POSITIVE_INFINITY
+            var maxX = Float.NEGATIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY
+            var maxY = Float.NEGATIVE_INFINITY
+            fun record(x: Float, y: Float) {
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+            vp.pathData.forEach { cmd ->
+                when (cmd) {
+                    is androidx.compose.ui.graphics.vector.PathNode.MoveTo -> record(cmd.x, cmd.y)
+                    is androidx.compose.ui.graphics.vector.PathNode.LineTo -> record(cmd.x, cmd.y)
+                    is androidx.compose.ui.graphics.vector.PathNode.ArcTo -> record(cmd.arcStartX, cmd.arcStartY)
+                    else -> Unit
+                }
+            }
+            return floatArrayOf(minX, minY, maxX, maxY)
+        }
+
+        val penBody = pathBounds(icon.root[0])
+        val penCap = pathBounds(icon.root[1])
+        val penCenterX = (minOf(penBody[0], penCap[0]) + maxOf(penBody[2], penCap[2])) / 2f
+        val penCenterY = (minOf(penBody[1], penCap[1]) + maxOf(penBody[3], penCap[3])) / 2f
+        assertEquals("前景铅笔水平中心应居中于画布 12.0", 12.0f, penCenterX, 0.25f)
+        assertEquals("前景铅笔垂直中心应居中于画布 12.0", 12.0f, penCenterY, 0.25f)
+
+        val ringUpper = pathBounds(icon.root[2])
+        val ringLower = pathBounds(icon.root[3])
+        val ringCenterX = (minOf(ringUpper[0], ringLower[0]) + maxOf(ringUpper[2], ringLower[2])) / 2f
+        val ringCenterY = (minOf(ringUpper[1], ringLower[1]) + maxOf(ringUpper[3], ringLower[3])) / 2f
+        assertEquals("后方圆环水平中心应与铅笔同心居中（而非偏右上）", 12.0f, ringCenterX, 0.25f)
+        assertEquals("后方圆环垂直中心应与铅笔同心居中（而非偏右上）", 12.0f, ringCenterY, 0.25f)
     }
 
     @Test fun footerTooltipOffsetCentersAboveAnchorAndClampsEdges() {
@@ -2071,22 +2108,41 @@ class UiPolishRegressionTest {
     ) {
 
         private fun rootViews(): List<Pair<androidx.compose.ui.node.RootForTest, androidx.compose.ui.semantics.SemanticsNode>> {
-            val rootView = if (useDialogWindow) {
+            val topViews = mutableListOf<android.view.View>()
+            val primaryView = if (useDialogWindow) {
                 org.robolectric.shadows.ShadowDialog.getLatestDialog()?.window?.decorView
             } else {
                 activity.window.decorView
-            } ?: return emptyList()
+            }
+            if (primaryView != null) topViews += primaryView
+            runCatching {
+                val wmShadow = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(activity.windowManager)
+                wmShadow.views.forEach { v ->
+                    if (v !in topViews) topViews += v
+                }
+            }
             val composeRoots = mutableListOf<androidx.compose.ui.node.RootForTest>()
             fun walk(view: android.view.View) {
-                if (view is androidx.compose.ui.node.RootForTest) composeRoots += view
+                if (view is androidx.compose.ui.node.RootForTest && view !in composeRoots) composeRoots += view
                 if (view is android.view.ViewGroup) {
                     for (i in 0 until view.childCount) walk(view.getChildAt(i))
                 }
             }
-            walk(rootView)
+            topViews.forEach(::walk)
             return composeRoots.mapNotNull { root ->
                 runCatching { root to root.semanticsOwner.rootSemanticsNode }.getOrNull()
             }
+        }
+
+        fun allContentDescriptions(): List<String> {
+            val prop = androidx.compose.ui.semantics.SemanticsProperties.ContentDescription
+            return allNodes().flatMap { node ->
+                if (prop in node.config) node.config[prop] else emptyList()
+            }
+        }
+
+        fun findBoundsByTextContains(needle: String): Rect? {
+            return allNodes().firstOrNull { nodeOwnText(it).contains(needle) }?.boundsInRoot
         }
 
         private fun roots(): List<androidx.compose.ui.semantics.SemanticsNode> = rootViews().map { it.second }
@@ -2248,8 +2304,12 @@ class UiPolishRegressionTest {
             }
         }
         val recomposerJob = kotlinx.coroutines.Job()
+        var recomposerError: Throwable? = null
+        val errHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, throwable ->
+            recomposerError = throwable
+        }
         val recomposer = androidx.compose.runtime.Recomposer(dispatcher + frameClock + recomposerJob)
-        val recomposerScope = kotlinx.coroutines.CoroutineScope(dispatcher + frameClock + recomposerJob)
+        val recomposerScope = kotlinx.coroutines.CoroutineScope(dispatcher + frameClock + recomposerJob + errHandler)
         recomposerScope.launch {
             recomposer.runRecomposeAndApplyChanges()
         }
@@ -2281,7 +2341,22 @@ class UiPolishRegressionTest {
                         decor.layout(0, 0, width, height)
                     }
                 }
+                runCatching {
+                    val wmShadow = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(activity.windowManager)
+                    val wmViews = wmShadow.views.toList()
+                    val primaryDecor = activity.window.decorView
+                    val dialogDecor = if (useDialogWindow) org.robolectric.shadows.ShadowDialog.getLatestDialog()?.window?.decorView else null
+                    val atMostW = android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.AT_MOST)
+                    val atMostH = android.view.View.MeasureSpec.makeMeasureSpec(height, android.view.View.MeasureSpec.AT_MOST)
+                    wmViews.forEach { v ->
+                        if (v !== primaryDecor && v !== dialogDecor) {
+                            v.measure(atMostW, atMostH)
+                            v.layout(0, 0, v.measuredWidth.coerceAtLeast(1), v.measuredHeight.coerceAtLeast(1))
+                        }
+                    }
+                }
                 mainLooper.idle()
+                recomposerError?.let { throw AssertionError("Recomposer failed: ${it.message}", it) }
             }
             pumpFrames()
             composeView.measure(widthSpec, heightSpec)
@@ -3223,17 +3298,22 @@ class UiPolishRegressionTest {
         assertEquals(16.dp, com.aiassistant.ui.screens.chat.ChatInputBarBottomPadding)
     }
 
+    @org.robolectric.annotation.Config(shadows = [MaterialStringFallbackResources::class])
     @Test
-    fun unifiedDropdownSelectorExpandsInPlaceInsideSameSurfaceWithoutDetachedWindow() {
-        // 1. 验证点击交互在原视图树内原位展开/收起，不生成额外 Dialog/Popup 窗口
+    fun unifiedDropdownSelectorOverlaysBelowWithoutShiftingContent() {
+        // 1. 验证默认浮层模式展开/收起不推动下方内容位置，同时支持在浮层内点击选中
         var expandedState by mutableStateOf(false)
         var pickedOption by mutableStateOf("DeepSeek")
+        var belowBounds: Rect? = null
         renderInteractiveCompose(
             useDialogWindow = false,
             width = 360,
             height = 640,
             content = {
-                Box(Modifier.fillMaxSize().padding(16.dp)) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                ) {
                     com.aiassistant.ui.components.EchoUnifiedDropdownSelector(
                         expanded = expandedState,
                         onExpandedChange = { expandedState = it },
@@ -3261,81 +3341,212 @@ class UiPolishRegressionTest {
                             androidx.compose.material3.Text("选项二：Claude")
                         }
                     }
+                    androidx.compose.material3.Text(
+                        text = "下方固定参照内容",
+                        modifier = Modifier.onGloballyPositioned { belowBounds = it.boundsInRoot() }
+                    )
                 }
             }
         ) { h ->
+            val collapsedBelowTop = requireNotNull(belowBounds).top
             assertFalse("收起态不应显示下拉选项", h.allText().contains("选项二：Claude"))
-            assertTrue("点击触发器应能原位展开", h.invokeSemanticsClickByText("当前模型：DeepSeek"))
-            assertTrue("展开态必须在原窗口内显示选项", h.allText().contains("选项二：Claude"))
-            assertTrue("点击选项应能选中并收起", h.invokeSemanticsClickByText("选项二：Claude"))
+            assertTrue("点击触发器应能浮层展开", h.invokeSemanticsClickByText("当前模型：DeepSeek"))
+            assertTrue("展开态浮层中必须显示选项", h.allText().contains("选项二：Claude"))
+            val expandedBelowTop = requireNotNull(belowBounds).top
+            assertEquals("展开下拉浮层后严禁推动下方内容向下位移", collapsedBelowTop, expandedBelowTop, 0.5f)
+            assertTrue("点击浮层选项应能选中并收起", h.invokeSemanticsClickByText("选项二：Claude"))
             assertEquals("Claude", pickedOption)
             assertFalse("选完选项后应自动收起", expandedState)
+            val reCollapsedBelowTop = requireNotNull(belowBounds).top
+            assertEquals("收起下拉浮层后下方内容位置同样保持不变", collapsedBelowTop, reCollapsedBelowTop, 0.5f)
+        }
+    }
+
+    @org.robolectric.annotation.Config(shadows = [MaterialStringFallbackResources::class])
+    @Test
+    fun chatSettingsModelSelectorMatchesHeaderTypographyCompactSpacingAndLeftIndicator() {
+        val optA = com.aiassistant.domain.model.ChatModelOption(
+            apiConfigId = 1L,
+            configName = "主线路",
+            provider = "OpenAI",
+            apiType = "openai",
+            modelName = "gpt-5"
+        )
+        val optB = com.aiassistant.domain.model.ChatModelOption(
+            apiConfigId = 2L,
+            configName = "备用线路",
+            provider = "Anthropic",
+            apiType = "anthropic",
+            modelName = "claude-sonnet-4-6"
+        )
+        var selectedOption by mutableStateOf<com.aiassistant.domain.model.ChatModelOption?>(optA)
+        var belowItemTop: Float? = null
+        val rowHeights = mutableMapOf<String, Float>()
+        var headerFontSp: Float? = null
+        var optionFontSp: Float? = null
+
+        renderInteractiveCompose(
+            useDialogWindow = false,
+            width = 360,
+            height = 640,
+            content = {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                ) {
+                    headerFontSp = androidx.compose.material3.MaterialTheme.typography.bodyMedium.fontSize.value
+                    com.aiassistant.ui.screens.chat.ChatSettingsModelSelector(
+                        currentOption = selectedOption,
+                        fallbackModel = "gpt-5",
+                        availableOptions = listOf(optA, optB),
+                        contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                        secondaryColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                        onModelSelected = { selectedOption = it }
+                    )
+                    androidx.compose.material3.Text(
+                        text = "思考模式参照项",
+                        modifier = Modifier.onGloballyPositioned { belowItemTop = it.boundsInRoot().top }
+                    )
+                }
+            }
+        ) { h ->
+            val topBeforeExpand = requireNotNull(belowItemTop)
+            val optADisplay = com.aiassistant.domain.model.ModelDisplayName.format(optA.modelName)
+            val optBDisplay = com.aiassistant.domain.model.ModelDisplayName.format(optB.modelName)
+            assertTrue("点击对话设置模型选择器应展开列表", h.invokeSemanticsClickByText(optADisplay))
+            assertTrue("展开后应列出其他可用模型", h.allText().contains(optBDisplay) && h.allText().contains("备用线路"))
+            assertEquals("对话设置模型列表展开不得推动下方思考模式项位移", topBeforeExpand, requireNotNull(belowItemTop), 0.5f)
+            assertTrue("当前选中模型左侧必须显示“当前选中”勾选标记", h.allContentDescriptions().contains("当前选中"))
+
+            val optBoundsA = h.findBoundsByTextContains("主线路")
+            val optBoundsB = h.findBoundsByTextContains("备用线路")
+            assertTrue("展开浮层中应定位到两个模型项", optBoundsA != null && optBoundsB != null)
+            val verticalPitch = kotlin.math.abs(optBoundsB!!.top - optBoundsA!!.top)
+            assertTrue("模型列表项垂直间距应保持紧凑（实测 pitch=$verticalPitch, A=$optBoundsA, B=$optBoundsB）", verticalPitch < 90f)
         }
 
-        // 2. 验证收起态与展开态共享同一左缘、顶缘与宽度，仅在原容器内向下增长高度
-        fun measureSelectorBounds(expanded: Boolean): Rect {
-            val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-            val activity = controller.get()
-            val composeView = ComposeView(activity)
-            val scaleKey = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
-            val previousScale = android.provider.Settings.Global.getFloat(activity.contentResolver, scaleKey, 1f)
-            android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, 0f)
-            var measured: Rect? = null
-            try {
-                composeView.setContent {
-                    CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
-                        androidx.compose.material3.MaterialTheme {
-                            Box(Modifier.fillMaxSize().padding(16.dp)) {
-                                com.aiassistant.ui.components.EchoUnifiedDropdownSelector(
-                                    expanded = expanded,
-                                    onExpandedChange = {},
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .onGloballyPositioned { measured = it.boundsInRoot() },
-                                    header = {
-                                        androidx.compose.material3.Text("当前模型：DeepSeek", modifier = Modifier.weight(1f))
-                                    }
-                                ) {
-                                    com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(selected = true, onClick = {}) {
-                                        androidx.compose.material3.Text("选项一：DeepSeek")
-                                    }
-                                    com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(selected = false, onClick = {}) {
-                                        androidx.compose.material3.Text("选项二：Claude")
-                                    }
-                                }
-                            }
+        // 同时验证 ModelOptionText 显式使用与原窗口一致的 bodyMedium 字号，且紧凑行高显著低于旧版 8dp 留白
+        renderInteractiveCompose(
+            useDialogWindow = false,
+            width = 320,
+            height = 300,
+            content = {
+                androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier.onGloballyPositioned { rowHeights["compact"] = it.size.height.toFloat() }
+                    ) {
+                        optionFontSp = androidx.compose.material3.MaterialTheme.typography.bodyMedium.fontSize.value
+                        com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(
+                            selected = true,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            onClick = {}
+                        ) {
+                            com.aiassistant.ui.screens.chat.ModelOptionText(
+                                option = optA,
+                                selected = true,
+                                titleStyle = androidx.compose.material3.MaterialTheme.typography.bodyMedium.copy(
+                                    lineHeight = androidx.compose.material3.MaterialTheme.typography.bodyMedium.fontSize * 1.25f
+                                ),
+                                subtitleStyle = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(
+                                    lineHeight = androidx.compose.material3.MaterialTheme.typography.labelSmall.fontSize * 1.25f
+                                )
+                            )
+                        }
+                    }
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier.onGloballyPositioned { rowHeights["loose"] = it.size.height.toFloat() }
+                    ) {
+                        com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(
+                            selected = true,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            onClick = {}
+                        ) {
+                            com.aiassistant.ui.screens.chat.ModelOptionText(
+                                option = optA,
+                                selected = true,
+                                titleStyle = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                            )
                         }
                     }
                 }
-                activity.setContentView(composeView, android.widget.FrameLayout.LayoutParams(360, 640))
-                val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-                mainLooper.idleFor(java.time.Duration.ofMillis(32))
-                val wSpec = android.view.View.MeasureSpec.makeMeasureSpec(360, android.view.View.MeasureSpec.EXACTLY)
-                val hSpec = android.view.View.MeasureSpec.makeMeasureSpec(640, android.view.View.MeasureSpec.EXACTLY)
-                repeat(2) {
-                    composeView.measure(wSpec, hSpec)
-                    composeView.layout(0, 0, 360, 640)
-                    mainLooper.idleFor(java.time.Duration.ofMillis(16))
-                }
-                return requireNotNull(measured)
-            } finally {
-                runCatching { composeView.disposeComposition() }
-                runCatching { controller.pause().stop().destroy() }
-                android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, previousScale)
-                runCatching {
-                    val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-                    mainLooper.idleFor(java.time.Duration.ofMillis(64))
-                    mainLooper.idle()
-                }
             }
+        ) { _ ->
+            assertEquals("展开模型选项字号必须与原触发窗 bodyMedium 完全一致", headerFontSp, optionFontSp)
+            val compactH = requireNotNull(rowHeights["compact"])
+            val looseH = requireNotNull(rowHeights["loose"])
+            assertTrue("紧凑选项行高必须比旧版 8dp 留白至少收紧 8dp（compact=$compactH, loose=$looseH）", compactH <= looseH - 8f)
         }
+    }
 
-        val collapsed = measureSelectorBounds(expanded = false)
-        val expanded = measureSelectorBounds(expanded = true)
-        assertEquals("原位展开左边界不得偏移", collapsed.left, expanded.left, 0.5f)
-        assertEquals("原位展开顶边界不得偏移", collapsed.top, expanded.top, 0.5f)
-        assertEquals("原位展开宽度必须与原窗口完全一致", collapsed.width, expanded.width, 0.5f)
-        assertTrue("原位展开应在原容器内向下增长高度", expanded.height > collapsed.height + 40f)
+    @org.robolectric.annotation.Config(shadows = [MaterialStringFallbackResources::class])
+    @Test
+    fun sideAnchorScopeFilterMatchesSearchFieldHeightUniformWidthAndOmitsCheckmark() {
+        val anchorItems = listOf(
+            com.aiassistant.ui.components.SideAnchorItem(
+                title = "需求文档.pdf",
+                itemIndex = 0,
+                number = 1,
+                roleLabel = "提问",
+                searchText = "需求文档.pdf",
+                attachmentNames = listOf("需求文档.pdf")
+            )
+        )
+        renderInteractiveCompose(
+            useDialogWindow = false,
+            width = 360,
+            height = 720,
+            content = {
+                com.aiassistant.ui.components.ExpandedAnchorPanel(
+                    items = anchorItems,
+                    searchItems = anchorItems,
+                    currentIndex = 0,
+                    hazeState = null,
+                    enableSearchScopeFilter = true,
+                    initialScope = com.aiassistant.ui.components.SideAnchorSearchScope.ALL,
+                    onDismiss = {},
+                    onSelected = {}
+                )
+            }
+        ) { h ->
+            val scopeBoundsCollapsed = requireNotNull(h.findBoundsByTextContains("全部"))
+            val searchBounds = requireNotNull(h.findBoundsByTextContains("搜索"))
+            assertEquals(
+                "搜索范围按钮收起态中心垂直对齐搜索框（二者均为 36dp 等高）",
+                searchBounds.center.y,
+                scopeBoundsCollapsed.center.y,
+                2.0f
+            )
+            val listItemBefore = requireNotNull(h.findBoundsByTextContains("需求文档.pdf"))
+
+            assertTrue("点击搜索范围按钮应展开范围选项", h.invokeSemanticsClickByText("全部"))
+            assertFalse("搜索范围展开列表左侧不得出现打钩选中标记", h.allContentDescriptions().contains("当前选中"))
+            // 点击浮层中的“回复”选项，真实验证 Popup 已挂载并可切换范围
+            assertTrue("展开浮层中应能点击切换到“回复”范围", h.invokeSemanticsClickByText("回复"))
+            assertTrue("切换后结果提示应反映已选中“回复”范围", h.allText().contains("暂无回复记录"))
+
+            val listItemAfter = h.findBoundsByTextContains("暂无回复记录")
+            assertTrue("切换到回复范围后应渲染提示", listItemAfter != null)
+            // 再重新展开验证不会推动下方内容
+            val hintTopBefore = listItemAfter!!.top
+            assertTrue("再次点击范围按钮展开列表", h.invokeSemanticsClickByText("回复"))
+            assertFalse("二次展开左侧仍不得出现打钩标记", h.allContentDescriptions().contains("当前选中"))
+            val hintTopAfter = requireNotNull(h.findBoundsByTextContains("暂无回复记录")).top
+            assertEquals("展开搜索范围浮层不得推动下方记录区位移", hintTopBefore, hintTopAfter, 0.5f)
+        }
+    }
+
+    @Test
+    fun settingsAppearanceTabOrdersReadingStyleSwitchDirectlyAboveFontSwitch() {
+        val source = java.io.File("src/main/java/com/aiassistant/ui/screens/settings/SettingsAppearanceTab.kt").readText()
+        val previewIdx = source.indexOf("StoryReadingPreviewCard(")
+        val readingStyleSwitchIdx = source.indexOf("\"阅读排版也用于普通对话\"")
+        val readingFontSwitchIdx = source.indexOf("\"正文字体也用于普通对话\"")
+        assertTrue(previewIdx > 0 && readingStyleSwitchIdx > previewIdx && readingFontSwitchIdx > readingStyleSwitchIdx)
+        val between = source.substring(readingStyleSwitchIdx, readingFontSwitchIdx)
+        assertFalse(
+            "「阅读排版也用于普通对话」应紧贴位于「正文字体也用于普通对话」正上方，中间不得再夹杂正文字体选择或预览卡",
+            between.contains("StoryReadingPreviewCard") || between.contains("选择正文字体")
+        )
     }
 
     @Test

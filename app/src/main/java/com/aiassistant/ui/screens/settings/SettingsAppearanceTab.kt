@@ -594,9 +594,6 @@ fun AppearanceTab(
                         saveVisualPreference("正文排版方式已切换为$label") { it.copy(storyReadingStyle = value) }
                     }
                 )
-                HomeLayoutSwitch("阅读排版也用于普通对话", "普通对话可使用沉浸、书页、剧本等排版布局。", settings.applyReadingStyleToChats) { enabled ->
-                    saveVisualPreference("普通对话阅读排版已更新") { it.copy(applyReadingStyleToChats = enabled) }
-                }
                 Spacer(Modifier.height(10.dp))
                 Text("正文字体", style = MaterialTheme.typography.titleSmall)
                 Text("默认跟随手机系统字体，其余 7 款均内置完整中文字库；设置与操作按钮保持界面字体。", style = MaterialTheme.typography.bodySmall,
@@ -643,6 +640,9 @@ fun AppearanceTab(
                     chatFontSize = chatFontSize,
                     glass = glass
                 )
+                HomeLayoutSwitch("阅读排版也用于普通对话", "普通对话可使用沉浸、书页、剧本等排版布局。", settings.applyReadingStyleToChats) { enabled ->
+                    saveVisualPreference("普通对话阅读排版已更新") { it.copy(applyReadingStyleToChats = enabled) }
+                }
                 HomeLayoutSwitch("正文字体也用于普通对话", "同时用于消息正文与展开的思考内容。", settings.applyReadingFontToChats) { enabled ->
                     saveVisualPreference("普通对话字体已更新") { it.copy(applyReadingFontToChats = enabled) }
                 }
