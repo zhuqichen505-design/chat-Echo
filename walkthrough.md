@@ -17,6 +17,8 @@ Release 构建 `assembleRelease --no-daemon` 退出 0，12 分 41 秒（762.075 
 
 APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 186 张位图均与 2.9.18 逐字节一致；DEX 8,650,356 字节（+15,116 字节），唯一字符串 36,152 条（较 2.9.18 +79 / -60），28 条新增可读中文与 51 条新增 ASCII 字符串经人工逐条核验均为本版精修提示词模板/关于页文案、XML 标签、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（263 → 264 文件，262 → 263 APK），全部历史包保留。
 
+发布核验：版本提交 `1746a3d` 与 annotated 标签 `v2.9.19`（对象 `c2ab44b`）已推送，远端 main 与 peeled 标签一致；GitHub Release 为 Latest，唯一附件 `Echo-v2.9.19.apk` 平台 digest、独立下载 SHA-256 与大小（46,147,147 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；远端旧 `v2.9.18` Release 及远端旧标签 `v2.9.18` 已撤，本机全部历史标签与全部历史 APK 保留。
+
 设备边界：本次未连接真机；真机覆盖安装、原地精修真实模型生成效果、重新编辑同心图标观感、对话设置模型列表浮层与间距、全仓下拉覆盖表现、外观开关排布及右侧搜索范围选择列表实测待人工复验。
 
 ## 2026-12-07 · 2.9.18 已发文件最右对齐、右侧记录文件名标注与四范围筛选、输入框微抬、原位展开列表修复与 12 套主题细节精修
