@@ -77,7 +77,6 @@ import com.aiassistant.ui.components.EchoGlassIconButtonShape
 import com.aiassistant.ui.components.EchoGlassControlShape
 import com.aiassistant.ui.components.echoThemeHardShadow
 import com.aiassistant.ui.theme.LocalEchoThemeStyle
-import com.aiassistant.ui.theme.echoThemeFrameOrnament
 import com.aiassistant.ui.components.EchoTextToolbar
 import com.aiassistant.ui.components.EchoTextToolbarHost
 import androidx.compose.ui.layout.onSizeChanged
@@ -1787,7 +1786,8 @@ private fun ChatScreenContent(
                                     shape = toolbarShape,
                                     tint = toolbarTint,
                                     blurRadius = 16.dp,
-                                    highlightAlpha = 0.025f
+                                    highlightAlpha = 0.025f,
+                                    showOrnament = false
                                 ),
                             shape = toolbarShape,
                             color = Color.Transparent,
@@ -1945,8 +1945,7 @@ private fun ChatScreenContent(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .echoThemeHardShadow(shape = bannerShape)
-                            .echoThemeFrameOrnament(cornerRadius = themeStyle.panelCornerRadius, compact = true),
+                            .echoThemeHardShadow(shape = bannerShape),
                         shape = bannerShape,
                         color = tintColor,
                         contentColor = bannerContentColor,
@@ -2022,8 +2021,7 @@ private fun ChatScreenContent(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .echoThemeHardShadow(shape = errorShape)
-                            .echoThemeFrameOrnament(cornerRadius = themeStyle.panelCornerRadius, compact = true),
+                            .echoThemeHardShadow(shape = errorShape),
                         shape = errorShape,
                         color = errorTint,
                         contentColor = errorContentColor,
@@ -2124,8 +2122,7 @@ private fun ChatScreenContent(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .echoThemeHardShadow(shape = infoShape)
-                            .echoThemeFrameOrnament(cornerRadius = themeStyle.panelCornerRadius, compact = true),
+                            .echoThemeHardShadow(shape = infoShape),
                         shape = infoShape,
                         color = tintColor,
                         contentColor = bannerContentColor,
@@ -2216,7 +2213,8 @@ private fun ChatScreenContent(
                 visible = showScrollControls,
                 hazeState = hazeState,
                 listLabel = "提问",
-                searchPlaceholder = "搜索提问或回复内容",
+                searchPlaceholder = "搜索提问、回复或文件",
+                enableSearchScopeFilter = true,
                 modifier = Modifier
                     .matchParentSize()
                     .padding(end = 4.dp + storyContextInset)

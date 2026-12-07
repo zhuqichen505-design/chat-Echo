@@ -3,6 +3,7 @@ package com.aiassistant
 import com.aiassistant.ui.components.SmoothReorderState
 import com.aiassistant.ui.components.echoContentInset
 import com.aiassistant.ui.components.echoContentInsetFor
+import com.aiassistant.ui.components.echoHazePanel
 import com.aiassistant.ui.screens.settings.cleanModelNames
 import com.aiassistant.ui.screens.settings.parseModelList
 import com.aiassistant.ui.screens.settings.apiModelDiscoveryEntries
@@ -32,6 +33,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -3040,6 +3044,349 @@ class UiPolishRegressionTest {
             0.01f
         )
         assertTrue(com.aiassistant.ui.screens.chat.CHAT_ERROR_CARD_BODY_MAX_HEIGHT_DP in 180..320)
+    }
+
+    @org.robolectric.annotation.Config(shadows = [MaterialStringFallbackResources::class])
+    @Test
+    fun sentFileAttachmentsAlignFarRightInBubbleAndBorderlessModes() {
+        val gson = com.google.gson.Gson()
+        val attJson = gson.toJson(
+            listOf(
+                com.aiassistant.domain.model.Attachment(
+                    uri = "content://test/a.pdf",
+                    name = "a.pdf",
+                    mimeType = "application/pdf"
+                )
+            )
+        )
+        fun measureChipBounds(isStory: Boolean): Rect {
+            val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            val activity = controller.get()
+            val composeView = ComposeView(activity)
+            val scaleKey = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
+            val previousScale = android.provider.Settings.Global.getFloat(activity.contentResolver, scaleKey, 1f)
+            android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, 0f)
+            try {
+                composeView.setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                        androidx.compose.material3.MaterialTheme {
+                            com.aiassistant.ui.screens.chat.MessageBubble(
+                                message = com.aiassistant.domain.model.Message(
+                                    id = 99L,
+                                    conversationId = 1L,
+                                    role = "user",
+                                    content = "",
+                                    attachments = attJson
+                                ),
+                                isStory = isStory,
+                                onCopy = {},
+                                onCopyThinking = {}
+                            )
+                        }
+                    }
+                }
+                activity.setContentView(composeView, android.widget.FrameLayout.LayoutParams(400, 300))
+                val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                mainLooper.idleFor(java.time.Duration.ofMillis(32))
+                val wSpec = android.view.View.MeasureSpec.makeMeasureSpec(400, android.view.View.MeasureSpec.EXACTLY)
+                val hSpec = android.view.View.MeasureSpec.makeMeasureSpec(300, android.view.View.MeasureSpec.EXACTLY)
+                repeat(2) {
+                    composeView.measure(wSpec, hSpec)
+                    composeView.layout(0, 0, 400, 300)
+                    mainLooper.idleFor(java.time.Duration.ofMillis(16))
+                }
+                var chipRect: Rect? = null
+                fun walk(node: androidx.compose.ui.semantics.SemanticsNode) {
+                    val texts = node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }
+                    if (chipRect == null && texts?.any { it.text == "a.pdf" } == true) {
+                        chipRect = node.boundsInRoot
+                    }
+                    node.children.forEach(::walk)
+                }
+                fun collectRoots(view: android.view.View) {
+                    if (view is androidx.compose.ui.node.RootForTest) walk(view.semanticsOwner.rootSemanticsNode)
+                    if (view is android.view.ViewGroup) {
+                        for (i in 0 until view.childCount) collectRoots(view.getChildAt(i))
+                    }
+                }
+                collectRoots(composeView)
+                return requireNotNull(chipRect) { "未找到已发送附件名称节点" }
+            } finally {
+                runCatching { composeView.disposeComposition() }
+                runCatching { controller.pause().stop().destroy() }
+                android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, previousScale)
+                runCatching {
+                    val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                    mainLooper.idleFor(java.time.Duration.ofMillis(64))
+                    mainLooper.idle()
+                }
+            }
+        }
+
+        // 普通气泡模式（右侧紧挨 36dp 头像 + 8dp 间距，文件胶囊贴靠右侧而非被 LazyRow 拉在最左侧）
+        val bubbleChip = measureChipBounds(isStory = false)
+        assertTrue("普通气泡模式下发出的文件应位于右半屏靠右显示，实测 left=${bubbleChip.left}", bubbleChip.left > 200f)
+        assertTrue("普通气泡模式下文件胶囊右缘应贴近用户头像左侧，实测 right=${bubbleChip.right}", bubbleChip.right >= 320f)
+
+        // 故事无气泡模式（无右侧头像，发出的文件应贴靠最右缘显示）
+        val borderlessChip = measureChipBounds(isStory = true)
+        assertTrue("无气泡阅读模式下发出的文件仍须靠最右侧显示，实测 left=${borderlessChip.left}", borderlessChip.left > 250f)
+        assertTrue("无气泡阅读模式下文件右缘应紧贴容器最右侧，实测 right=${borderlessChip.right}", borderlessChip.right >= 370f)
+    }
+
+    @Test
+    fun expandedAnchorPanelRendersFileBadgeAndLeftScopeFilter() {
+        val anchorItems = listOf(
+            com.aiassistant.ui.components.SideAnchorItem(
+                title = "周报汇总.xlsx",
+                itemIndex = 0,
+                number = 1,
+                searchText = "周报汇总.xlsx",
+                roleLabel = "提问",
+                attachmentNames = listOf("周报汇总.xlsx"),
+                attachmentSearchText = "周报汇总.xlsx"
+            ),
+            com.aiassistant.ui.components.SideAnchorItem(
+                title = "普通文本问题",
+                itemIndex = 2,
+                number = 2,
+                searchText = "普通文本问题",
+                roleLabel = "提问"
+            )
+        )
+        val searchItems = listOf(
+            anchorItems[0],
+            com.aiassistant.ui.components.SideAnchorItem(
+                title = "模型答复正文",
+                itemIndex = 1,
+                number = 1,
+                searchText = "模型答复正文",
+                roleLabel = "回复"
+            ),
+            anchorItems[1]
+        )
+
+        renderInteractiveCompose(
+            useDialogWindow = false,
+            width = 360,
+            height = 800,
+            content = {
+                com.aiassistant.ui.components.ExpandedAnchorPanel(
+                    items = anchorItems,
+                    searchItems = searchItems,
+                    currentIndex = 0,
+                    hazeState = null,
+                    enableSearchScopeFilter = true,
+                    initialScope = com.aiassistant.ui.components.SideAnchorSearchScope.ALL,
+                    onDismiss = {},
+                    onSelected = {}
+                )
+            }
+        ) { h ->
+            val text = h.allText()
+            assertTrue("右侧记录列表应显示真实文件名", text.contains("周报汇总.xlsx"))
+            assertTrue("含文件记录应显示“文件”标注徽章", text.contains("文件"))
+            assertTrue("搜索框左侧应显示范围筛选“全部”入口", text.contains("全部"))
+        }
+
+        renderInteractiveCompose(
+            useDialogWindow = false,
+            width = 360,
+            height = 800,
+            content = {
+                com.aiassistant.ui.components.ExpandedAnchorPanel(
+                    items = anchorItems,
+                    searchItems = searchItems,
+                    currentIndex = 0,
+                    hazeState = null,
+                    enableSearchScopeFilter = true,
+                    initialScope = com.aiassistant.ui.components.SideAnchorSearchScope.FILE,
+                    onDismiss = {},
+                    onSelected = {}
+                )
+            }
+        ) { h ->
+            val text = h.allText()
+            assertTrue("筛选文件范围时保留含文件记录", text.contains("周报汇总.xlsx"))
+            assertFalse("筛选文件范围时过滤掉不含文件的提问", text.contains("普通文本问题"))
+            assertFalse("筛选文件范围时过滤掉不含文件的回复", text.contains("模型答复正文"))
+        }
+    }
+
+    @Test
+    fun chatInputBarPaddingLiftsInputSlightlyUpward() {
+        assertTrue(
+            "底部留白须大于顶部留白以将输入框整体略微上移",
+            com.aiassistant.ui.screens.chat.ChatInputBarBottomPadding > com.aiassistant.ui.screens.chat.ChatInputBarTopPadding
+        )
+        assertEquals(6.dp, com.aiassistant.ui.screens.chat.ChatInputBarTopPadding)
+        assertEquals(16.dp, com.aiassistant.ui.screens.chat.ChatInputBarBottomPadding)
+    }
+
+    @Test
+    fun unifiedDropdownSelectorExpandsInPlaceInsideSameSurfaceWithoutDetachedWindow() {
+        // 1. 验证点击交互在原视图树内原位展开/收起，不生成额外 Dialog/Popup 窗口
+        var expandedState by mutableStateOf(false)
+        var pickedOption by mutableStateOf("DeepSeek")
+        renderInteractiveCompose(
+            useDialogWindow = false,
+            width = 360,
+            height = 640,
+            content = {
+                Box(Modifier.fillMaxSize().padding(16.dp)) {
+                    com.aiassistant.ui.components.EchoUnifiedDropdownSelector(
+                        expanded = expandedState,
+                        onExpandedChange = { expandedState = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        header = {
+                            androidx.compose.material3.Text("当前模型：$pickedOption", modifier = Modifier.weight(1f))
+                        }
+                    ) {
+                        com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(
+                            selected = pickedOption == "DeepSeek",
+                            onClick = {
+                                pickedOption = "DeepSeek"
+                                expandedState = false
+                            }
+                        ) {
+                            androidx.compose.material3.Text("选项一：DeepSeek")
+                        }
+                        com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(
+                            selected = pickedOption == "Claude",
+                            onClick = {
+                                pickedOption = "Claude"
+                                expandedState = false
+                            }
+                        ) {
+                            androidx.compose.material3.Text("选项二：Claude")
+                        }
+                    }
+                }
+            }
+        ) { h ->
+            assertFalse("收起态不应显示下拉选项", h.allText().contains("选项二：Claude"))
+            assertTrue("点击触发器应能原位展开", h.invokeSemanticsClickByText("当前模型：DeepSeek"))
+            assertTrue("展开态必须在原窗口内显示选项", h.allText().contains("选项二：Claude"))
+            assertTrue("点击选项应能选中并收起", h.invokeSemanticsClickByText("选项二：Claude"))
+            assertEquals("Claude", pickedOption)
+            assertFalse("选完选项后应自动收起", expandedState)
+        }
+
+        // 2. 验证收起态与展开态共享同一左缘、顶缘与宽度，仅在原容器内向下增长高度
+        fun measureSelectorBounds(expanded: Boolean): Rect {
+            val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            val activity = controller.get()
+            val composeView = ComposeView(activity)
+            val scaleKey = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
+            val previousScale = android.provider.Settings.Global.getFloat(activity.contentResolver, scaleKey, 1f)
+            android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, 0f)
+            var measured: Rect? = null
+            try {
+                composeView.setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                        androidx.compose.material3.MaterialTheme {
+                            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                                com.aiassistant.ui.components.EchoUnifiedDropdownSelector(
+                                    expanded = expanded,
+                                    onExpandedChange = {},
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { measured = it.boundsInRoot() },
+                                    header = {
+                                        androidx.compose.material3.Text("当前模型：DeepSeek", modifier = Modifier.weight(1f))
+                                    }
+                                ) {
+                                    com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(selected = true, onClick = {}) {
+                                        androidx.compose.material3.Text("选项一：DeepSeek")
+                                    }
+                                    com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow(selected = false, onClick = {}) {
+                                        androidx.compose.material3.Text("选项二：Claude")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                activity.setContentView(composeView, android.widget.FrameLayout.LayoutParams(360, 640))
+                val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                mainLooper.idleFor(java.time.Duration.ofMillis(32))
+                val wSpec = android.view.View.MeasureSpec.makeMeasureSpec(360, android.view.View.MeasureSpec.EXACTLY)
+                val hSpec = android.view.View.MeasureSpec.makeMeasureSpec(640, android.view.View.MeasureSpec.EXACTLY)
+                repeat(2) {
+                    composeView.measure(wSpec, hSpec)
+                    composeView.layout(0, 0, 360, 640)
+                    mainLooper.idleFor(java.time.Duration.ofMillis(16))
+                }
+                return requireNotNull(measured)
+            } finally {
+                runCatching { composeView.disposeComposition() }
+                runCatching { controller.pause().stop().destroy() }
+                android.provider.Settings.Global.putFloat(activity.contentResolver, scaleKey, previousScale)
+                runCatching {
+                    val mainLooper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                    mainLooper.idleFor(java.time.Duration.ofMillis(64))
+                    mainLooper.idle()
+                }
+            }
+        }
+
+        val collapsed = measureSelectorBounds(expanded = false)
+        val expanded = measureSelectorBounds(expanded = true)
+        assertEquals("原位展开左边界不得偏移", collapsed.left, expanded.left, 0.5f)
+        assertEquals("原位展开顶边界不得偏移", collapsed.top, expanded.top, 0.5f)
+        assertEquals("原位展开宽度必须与原窗口完全一致", collapsed.width, expanded.width, 0.5f)
+        assertTrue("原位展开应在原容器内向下增长高度", expanded.height > collapsed.height + 40f)
+    }
+
+    @Test
+    fun allTwelveThemeOrnamentsAndOrnamentTierRuleRenderCleanlyInBothModes() {
+        val presets = com.aiassistant.utils.EchoAppearancePreset.values
+        assertEquals(12, presets.size)
+        listOf(false, true).forEach { dark ->
+            presets.forEach { preset ->
+                val scheme = com.aiassistant.ui.theme.echoColorScheme(preset, dark)
+                val style = com.aiassistant.ui.theme.echoThemeStyleFor(preset)
+                renderInteractiveCompose(
+                    useDialogWindow = false,
+                    width = 320,
+                    height = 240,
+                    content = {
+                        CompositionLocalProvider(com.aiassistant.ui.theme.LocalEchoThemeStyle provides style) {
+                            androidx.compose.material3.MaterialTheme(colorScheme = scheme) {
+                                androidx.compose.foundation.layout.Column(
+                                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                                ) {
+                                    // 主内容卡片：启用主题边饰
+                                    com.aiassistant.ui.components.EchoGlassCard(
+                                        modifier = Modifier.fillMaxWidth().height(72.dp),
+                                        showOrnament = true
+                                    ) {
+                                        androidx.compose.material3.Text("Card-$preset")
+                                    }
+                                    // 功能控件/输入面板：关闭主题边饰保持纯净
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .echoHazePanel(
+                                                hazeState = null,
+                                                showOrnament = false
+                                            )
+                                    ) {
+                                        androidx.compose.material3.Text("Control-$preset")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ) { h ->
+                    val rendered = h.allText()
+                    assertTrue(rendered.contains("Card-$preset"))
+                    assertTrue(rendered.contains("Control-$preset"))
+                }
+            }
+        }
     }
 }
 

@@ -148,23 +148,55 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 
 
+private fun extractAnchorAttachmentMetadata(rawAttachments: String?): Pair<List<String>, String?> {
+    if (rawAttachments.isNullOrBlank()) return emptyList<String>() to null
+    val parsed = com.aiassistant.utils.AttachmentStorage.parseAttachments(rawAttachments)
+    if (parsed.isEmpty()) return emptyList<String>() to null
+    val names = parsed.map { attachment ->
+        attachment.name.trim().ifBlank {
+            if (attachment.mimeType.startsWith("image/", ignoreCase = true)) "未命名图片" else "未命名文件"
+        }
+    }
+    val searchParts = buildList {
+        parsed.forEachIndexed { idx, attachment ->
+            add(names[idx])
+            attachment.processingNote?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            attachment.ocrText?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it.take(2000)) }
+            attachment.textContent?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it.take(2000)) }
+        }
+    }
+    return names to searchParts.joinToString("\n").takeIf { it.isNotBlank() }
+}
+
 internal fun buildChatAnchorItems(displayMessages: List<DisplayMessageItem>): List<SideAnchorItem> {
     var inputNumber = 0
     return displayMessages.mapIndexedNotNull { index, item ->
         val message = item.message
         if (message.role != "user") return@mapIndexedNotNull null
         inputNumber += 1
+        val (attachmentNames, attachmentSearchText) = extractAnchorAttachmentMetadata(message.attachments)
+        val title = when {
+            message.content.isNotBlank() -> anchorTitle(message.content)
+            attachmentNames.isNotEmpty() -> com.aiassistant.ui.components.formatAnchorAttachmentSummary(attachmentNames)
+            else -> "我的提问"
+        }
+        val combinedSearchText = listOfNotNull(
+            message.content.takeIf { it.isNotBlank() },
+            attachmentSearchText
+        ).joinToString("\n")
         SideAnchorItem(
-            title = anchorTitle(message.content),
+            title = title,
             itemIndex = index,
             number = inputNumber,
-            searchText = message.content,
-            roleLabel = "提问"
+            searchText = combinedSearchText,
+            roleLabel = "提问",
+            attachmentNames = attachmentNames,
+            attachmentSearchText = attachmentSearchText
         )
     }
 }
 
-/** 对话页内搜索索引：包含全部提问与回复内容（含思考过程），命中后可直接定位到对应消息。 */
+/** 对话页内搜索索引：包含全部提问、回复（含思考过程）与文件附件，命中后可直接定位到对应消息。 */
 internal fun buildChatSearchAnchorItems(displayMessages: List<DisplayMessageItem>): List<SideAnchorItem> {
     var turnNumber = 0
     return displayMessages.mapIndexedNotNull { index, item ->
@@ -173,20 +205,29 @@ internal fun buildChatSearchAnchorItems(displayMessages: List<DisplayMessageItem
         val isAssistant = message.role == "assistant"
         if (!isUser && !isAssistant) return@mapIndexedNotNull null
         if (isUser) turnNumber += 1
+        val (attachmentNames, attachmentSearchText) = extractAnchorAttachmentMetadata(message.attachments)
         val searchable = listOfNotNull(
             message.content.takeIf { it.isNotBlank() },
-            message.thinkingContent?.takeIf { it.isNotBlank() }
+            message.thinkingContent?.takeIf { it.isNotBlank() },
+            attachmentSearchText
         ).joinToString("\n")
-        if (searchable.isBlank()) return@mapIndexedNotNull null
-        SideAnchorItem(
-            title = anchorTitle(
-                value = message.content.ifBlank { message.thinkingContent.orEmpty() },
+        if (searchable.isBlank() && attachmentNames.isEmpty()) return@mapIndexedNotNull null
+        val title = when {
+            message.content.isNotBlank() -> anchorTitle(message.content)
+            attachmentNames.isNotEmpty() -> com.aiassistant.ui.components.formatAnchorAttachmentSummary(attachmentNames)
+            else -> anchorTitle(
+                value = message.thinkingContent.orEmpty(),
                 fallback = if (isUser) "我的提问" else "AI 回复"
-            ),
+            )
+        }
+        SideAnchorItem(
+            title = title,
             itemIndex = index,
             number = turnNumber.takeIf { it > 0 },
             searchText = searchable,
-            roleLabel = if (isUser) "提问" else "回复"
+            roleLabel = if (isUser) "提问" else "回复",
+            attachmentNames = attachmentNames,
+            attachmentSearchText = attachmentSearchText
         )
     }
 }

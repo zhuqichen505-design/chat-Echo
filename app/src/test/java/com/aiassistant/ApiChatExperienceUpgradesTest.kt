@@ -746,14 +746,16 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2917() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2918() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 6)
-        assertTrue(updates.any { it.contains("多轮对话") && it.contains("上传文件") })
-        assertTrue(updates.any { it.contains(".docx") && it.contains(".xlsx") && it.contains(".ppt") })
-        assertTrue(updates.any { it.contains("PDF") && it.contains("5 页上限") })
-        assertTrue(updates.any { it.contains("轻量附件预览") && it.contains("系统应用打开") })
+        assertTrue(updates.any { it.contains("最右侧") && it.contains("文件") })
+        assertTrue(updates.any { it.contains("真实文件名") && it.contains("文件") })
+        assertTrue(updates.any { it.contains("全部 / 提问 / 回复 / 文件") })
+        assertTrue(updates.any { it.contains("输入框") && it.contains("上移") })
+        assertTrue(updates.any { it.contains("展开列表") && it.contains("Surface") })
+        assertTrue(updates.any { it.contains("墨白") && it.contains("12 套主题") })
         assertTrue(updates.any { it.contains("v40") })
 
         assertTrue(highlights.size >= 13)

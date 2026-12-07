@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aiassistant.domain.model.ChatModelOption
 import com.aiassistant.ui.components.EchoCompactUnifiedDropdownSelector
+import com.aiassistant.ui.components.EchoGlassSubPanelShape
 import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
 import com.aiassistant.ui.components.EchoUnifiedDropdownSelector
 
@@ -32,7 +33,8 @@ fun ModelSelector(
         expanded = expanded,
         onExpandedChange = { expanded = it },
         modifier = Modifier.padding(top = 2.dp),
-        collapsedShape = RoundedCornerShape(999.dp),
+        collapsedShape = EchoGlassSubPanelShape,
+        expandedShape = EchoGlassSubPanelShape,
         collapsedColor = MaterialTheme.colorScheme.secondaryContainer,
         collapsedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         collapsedBorder = null,
@@ -113,7 +115,8 @@ fun ModelSelector(
         expanded = expanded,
         onExpandedChange = { expanded = it },
         modifier = Modifier.padding(top = 2.dp),
-        collapsedShape = RoundedCornerShape(999.dp),
+        collapsedShape = EchoGlassSubPanelShape,
+        expandedShape = EchoGlassSubPanelShape,
         collapsedColor = MaterialTheme.colorScheme.secondaryContainer,
         collapsedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         collapsedBorder = null,
@@ -308,7 +311,7 @@ internal fun ChatSettingsModelSelector(
             expanded = expanded,
             onExpandedChange = { expanded = it },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = EchoGlassSubPanelShape,
             maxMenuHeight = 280.dp,
             arrowTint = secondaryColor,
             headerPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),

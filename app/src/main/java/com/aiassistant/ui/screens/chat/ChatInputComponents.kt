@@ -176,6 +176,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.getValue
 
 
+internal val ChatInputBarTopPadding = 6.dp
+internal val ChatInputBarBottomPadding = 16.dp
+
 @Composable
 fun ChatInputBar(
     hazeState: dev.chrisbanes.haze.HazeState,
@@ -279,7 +282,12 @@ fun ChatInputBar(
             .fillMaxWidth()
             .imePadding()
             .navigationBarsPadding()
-            .padding(horizontal = horizontalInset, vertical = 8.dp)
+            .padding(
+                start = horizontalInset,
+                top = ChatInputBarTopPadding,
+                end = horizontalInset,
+                bottom = ChatInputBarBottomPadding
+            )
     ) {
         // 先保证输入区高度；思考卡片在剩余空间内自然收缩，紧贴输入框上方。
         if (showThinkingPopover && hasIntensityChoice && !isBarsHidden) {
@@ -375,7 +383,8 @@ fun ChatInputBar(
                             shape = inputShape,
                             tint = inputTint,
                             blurRadius = 16.dp,
-                            highlightAlpha = 0.025f
+                            highlightAlpha = 0.025f,
+                            showOrnament = false
                     ),
                     shape = inputShape,
                     color = Color.Transparent,
@@ -1274,7 +1283,8 @@ internal fun InputModelSelector(
     EchoCompactUnifiedDropdownSelector(
         expanded = expanded,
         onExpandedChange = { expanded = it },
-        collapsedShape = RoundedCornerShape(999.dp),
+        collapsedShape = EchoGlassSubPanelShape,
+        expandedShape = EchoGlassSubPanelShape,
         collapsedColor = if (isCurrentInvalid) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f) else glass.controlSelected,
         collapsedContentColor = if (isCurrentInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer,
         collapsedBorder = BorderStroke(

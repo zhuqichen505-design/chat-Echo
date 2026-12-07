@@ -79,7 +79,8 @@ fun EchoGlassTopAppBar(
                 hazeState = hazeState,
                 shape = androidx.compose.ui.graphics.RectangleShape,
                 tint = MaterialTheme.colorScheme.surface.copy(alpha = EchoTokens.Glass.panelAlphaLight),
-                blurRadius = EchoTokens.Glass.blurRadiusStandard
+                blurRadius = EchoTokens.Glass.blurRadiusStandard,
+                showOrnament = false
             ),
         color = Color.Transparent
     ) {

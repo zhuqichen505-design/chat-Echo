@@ -656,19 +656,7 @@ internal fun MessageBubble(
 
     // 解析附件
     val attachments = remember(message.attachments) {
-        if (message.attachments.isNullOrBlank()) {
-            emptyList()
-        } else {
-            try {
-                val gson = com.google.gson.Gson()
-                val type = com.google.gson.reflect.TypeToken.getParameterized(
-                    List::class.java, Attachment::class.java
-                ).type
-                gson.fromJson<List<Attachment>>(message.attachments, type)
-            } catch (e: Exception) {
-                emptyList()
-            }
-        }
+        com.aiassistant.utils.AttachmentStorage.parseAttachments(message.attachments)
     }
 
     val toolCallsList = remember(message.toolCalls) {
@@ -1082,181 +1070,235 @@ internal fun MessageBubble(
             else (maxWidth - 52.dp).coerceAtLeast(160.dp).coerceAtMost(360.dp)
 
         if (isUser) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = if (borderlessUserMessage) Arrangement.Start else Arrangement.End,
-                verticalAlignment = Alignment.Top
-            ) {
+            if (borderlessUserMessage) {
+                val fileOnlyBorderless = attachments.isNotEmpty() && message.content.isBlank() && !isGenerating
                 Column(
-                    modifier = Modifier.widthIn(max = bubbleMaxWidth).then(
-                        if (borderlessUserMessage) Modifier.fillMaxWidth().padding(start = 22.dp, top = 8.dp, bottom = 8.dp)
-                        else Modifier
-                    ),
-                    horizontalAlignment = if (borderlessUserMessage) Alignment.Start else Alignment.End
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.Start
                 ) {
                     if (attachments.isNotEmpty()) {
-                        AttachmentGroupBubble(
-                            attachments = attachments,
-                            onAttachmentClick = onAttachmentClick,
+                        Box(
                             modifier = Modifier
-                                .widthIn(max = bubbleMaxWidth)
-                                .padding(bottom = if (message.content.isNotBlank() || isGenerating) 8.dp else 0.dp)
-                        )
-                    }
-
-                    if (message.content.isNotBlank() || isGenerating) {
-                        when (userPresentationStyle) {
-                            StoryUserMessageStyle.QuoteLine -> {
-                                val quoteLineColor = MaterialTheme.colorScheme.primary
-                                Box(Modifier.fillMaxWidth().drawBehind {
-                                    val stroke = 1.dp.toPx()
-                                    drawLine(quoteLineColor, Offset(stroke / 2, 0f), Offset(stroke / 2, size.height), stroke)
-                                }) {
-                                    MessageContent(textColor)
-                                }
-                            }
-                            StoryUserMessageStyle.BookIndent -> {
-                                val primaryLine = MaterialTheme.colorScheme.primary
-                                val secondaryLine = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f))
-                                        .drawBehind {
-                                            drawLine(primaryLine, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 1.5.dp.toPx())
-                                            drawLine(secondaryLine, Offset(4.dp.toPx(), 4.dp.toPx()), Offset(4.dp.toPx(), size.height - 4.dp.toPx()), 0.6.dp.toPx())
-                                        }
-                                ) {
-                                    MessageContent(textColor)
-                                }
-                            }
-                            StoryUserMessageStyle.ScriptCue -> {
-                                val cueColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .drawBehind {
-                                            val stroke = 0.8.dp.toPx()
-                                            drawLine(cueColor, Offset(0f, 0f), Offset(size.width, 0f), stroke)
-                                            drawLine(cueColor, Offset(0f, size.height), Offset(size.width, size.height), stroke)
-                                        }
-                                        .padding(top = 6.dp, bottom = 2.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(start = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary)
-                                        )
-                                        Text(
-                                            text = "行动 / 对白",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    MessageContent(textColor)
-                                }
-                            }
-                            StoryUserMessageStyle.Bubble -> {
-                        Surface(
-                            modifier = Modifier
-                                .echoThemeHardShadow(offset = 3.dp, shape = bubbleShape)
-                                .echoThemeFrameOrnament(
-                                    cornerRadius = bubbleCornerRadius,
-                                    compact = true,
-                                    isUserBubble = true
-                                )
-                                .then(
-                                    if (!themeStyle.flatSurfaces) {
-                                        val counterGlow = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                        Modifier.drawWithContent {
-                                            drawContent()
-                                            if (size.width > 42.dp.toPx()) {
-                                                drawLine(
-                                                    brush = Brush.horizontalGradient(
-                                                        listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
-                                                        startX = 16.dp.toPx(),
-                                                        endX = size.width * 0.62f
-                                                    ),
-                                                    start = Offset(16.dp.toPx(), 1.dp.toPx()),
-                                                    end = Offset(size.width * 0.62f, 1.dp.toPx()),
-                                                    strokeWidth = 1.1.dp.toPx(),
-                                                    cap = StrokeCap.Round
-                                                )
-                                                if (size.height > 28.dp.toPx()) {
-                                                    drawLine(
-                                                        brush = Brush.horizontalGradient(
-                                                            listOf(Color.Transparent, counterGlow, Color.Transparent),
-                                                            startX = size.width * 0.28f,
-                                                            endX = size.width - 14.dp.toPx()
-                                                        ),
-                                                        start = Offset(size.width * 0.28f, size.height - 1.2.dp.toPx()),
-                                                        end = Offset(size.width - 14.dp.toPx(), size.height - 1.2.dp.toPx()),
-                                                        strokeWidth = 0.9.dp.toPx()
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    } else Modifier
-                                ),
-                            color = bubbleColor,
-                            contentColor = textColor,
-                            shape = bubbleShape,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 0.dp,
-                            border = BorderStroke(
-                                width = when {
-                                    themeStyle.strongOutline -> 1.5.dp
-                                    themeStyle.frameOrnament == EchoFrameOrnament.BlueprintBrackets -> 1.dp
-                                    else -> 0.8.dp
-                                },
-                                color = (if (themeStyle.strongOutline) glass.outline else glass.outlineSelected).copy(
-                                    alpha = when {
-                                        themeStyle.strongOutline -> 0.78f
-                                        themeStyle.frameOrnament != EchoFrameOrnament.None -> 0.45f
-                                        else -> 0.35f
-                                    }
-                                )
-                            )
+                                .fillMaxWidth()
+                                .padding(bottom = if (message.content.isNotBlank() || isGenerating) 8.dp else 0.dp),
+                            contentAlignment = Alignment.CenterEnd
                         ) {
-                            MessageContent(textColor)
-                        }
-                            }
+                            AttachmentGroupBubble(
+                                attachments = attachments,
+                                onAttachmentClick = onAttachmentClick,
+                                modifier = Modifier.widthIn(max = bubbleMaxWidth)
+                            )
                         }
                     }
 
-                    MessageFooter(
-                        isUser = true,
-                        message = message,
-                        backdropContentColor = readableTextColorFor(resolvedReadableBackdrop),
-                        variantInfo = variantInfo,
-                        onVariantSelected = onVariantSelected,
-                        onCopy = onCopy,
-                        onQuote = onQuote,
-                        onBranch = null,
-                        onRegenerate = onRegenerate,
-                        onEdit = onEdit,
-                        onEditInPlace = onEditInPlace,
-                        onDelete = onDelete,
-                        onTogglePin = onTogglePin?.let { cb -> { cb(message) } },
-                        onToggleExclude = onToggleExclude?.let { cb -> { cb(message) } },
-                        isFavorite = isFavorite,
-                        onToggleFavorite = onToggleFavorite,
-                        endAlignMetadata = !borderlessUserMessage,
+                    Column(
                         modifier = Modifier
                             .widthIn(max = bubbleMaxWidth)
                             .fillMaxWidth()
-                            .then(if (borderlessUserMessage) Modifier.padding(start = 14.dp) else Modifier)
-                    )
-                }
+                            .then(if (fileOnlyBorderless) Modifier else Modifier.padding(start = 22.dp)),
+                        horizontalAlignment = if (fileOnlyBorderless) Alignment.End else Alignment.Start
+                    ) {
+                        if (message.content.isNotBlank() || isGenerating) {
+                            when (userPresentationStyle) {
+                                StoryUserMessageStyle.QuoteLine -> {
+                                    val quoteLineColor = MaterialTheme.colorScheme.primary
+                                    Box(Modifier.fillMaxWidth().drawBehind {
+                                        val stroke = 1.dp.toPx()
+                                        drawLine(quoteLineColor, Offset(stroke / 2, 0f), Offset(stroke / 2, size.height), stroke)
+                                    }) {
+                                        MessageContent(textColor)
+                                    }
+                                }
+                                StoryUserMessageStyle.BookIndent -> {
+                                    val primaryLine = MaterialTheme.colorScheme.primary
+                                    val secondaryLine = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f))
+                                            .drawBehind {
+                                                drawLine(primaryLine, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 1.5.dp.toPx())
+                                                drawLine(secondaryLine, Offset(4.dp.toPx(), 4.dp.toPx()), Offset(4.dp.toPx(), size.height - 4.dp.toPx()), 0.6.dp.toPx())
+                                            }
+                                    ) {
+                                        MessageContent(textColor)
+                                    }
+                                }
+                                StoryUserMessageStyle.ScriptCue -> {
+                                    val cueColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .drawBehind {
+                                                val stroke = 0.8.dp.toPx()
+                                                drawLine(cueColor, Offset(0f, 0f), Offset(size.width, 0f), stroke)
+                                                drawLine(cueColor, Offset(0f, size.height), Offset(size.width, size.height), stroke)
+                                            }
+                                            .padding(top = 6.dp, bottom = 2.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary)
+                                            )
+                                            Text(
+                                                text = "行动 / 对白",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        MessageContent(textColor)
+                                    }
+                                }
+                                StoryUserMessageStyle.Bubble -> Unit
+                            }
+                        }
 
-                if (!borderlessUserMessage) {
+                        MessageFooter(
+                            isUser = true,
+                            message = message,
+                            backdropContentColor = readableTextColorFor(resolvedReadableBackdrop),
+                            variantInfo = variantInfo,
+                            onVariantSelected = onVariantSelected,
+                            onCopy = onCopy,
+                            onQuote = onQuote,
+                            onBranch = null,
+                            onRegenerate = onRegenerate,
+                            onEdit = onEdit,
+                            onEditInPlace = onEditInPlace,
+                            onDelete = onDelete,
+                            onTogglePin = onTogglePin?.let { cb -> { cb(message) } },
+                            onToggleExclude = onToggleExclude?.let { cb -> { cb(message) } },
+                            isFavorite = isFavorite,
+                            onToggleFavorite = onToggleFavorite,
+                            endAlignMetadata = fileOnlyBorderless,
+                            modifier = Modifier
+                                .widthIn(max = bubbleMaxWidth)
+                                .fillMaxWidth()
+                                .then(if (fileOnlyBorderless) Modifier else Modifier.padding(start = 14.dp))
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.widthIn(max = bubbleMaxWidth),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        if (attachments.isNotEmpty()) {
+                            AttachmentGroupBubble(
+                                attachments = attachments,
+                                onAttachmentClick = onAttachmentClick,
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .widthIn(max = bubbleMaxWidth)
+                                    .padding(bottom = if (message.content.isNotBlank() || isGenerating) 8.dp else 0.dp)
+                            )
+                        }
+
+                        if (message.content.isNotBlank() || isGenerating) {
+                            Surface(
+                                modifier = Modifier
+                                    .echoThemeHardShadow(offset = 3.dp, shape = bubbleShape)
+                                    .echoThemeFrameOrnament(
+                                        cornerRadius = bubbleCornerRadius,
+                                        compact = true,
+                                        isUserBubble = true
+                                    )
+                                    .then(
+                                        if (!themeStyle.flatSurfaces) {
+                                            val counterGlow = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            Modifier.drawWithContent {
+                                                drawContent()
+                                                if (size.width > 42.dp.toPx()) {
+                                                    drawLine(
+                                                        brush = Brush.horizontalGradient(
+                                                            listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                                                            startX = 16.dp.toPx(),
+                                                            endX = size.width * 0.62f
+                                                        ),
+                                                        start = Offset(16.dp.toPx(), 1.dp.toPx()),
+                                                        end = Offset(size.width * 0.62f, 1.dp.toPx()),
+                                                        strokeWidth = 1.1.dp.toPx(),
+                                                        cap = StrokeCap.Round
+                                                    )
+                                                    if (size.height > 28.dp.toPx()) {
+                                                        drawLine(
+                                                            brush = Brush.horizontalGradient(
+                                                                listOf(Color.Transparent, counterGlow, Color.Transparent),
+                                                                startX = size.width * 0.28f,
+                                                                endX = size.width - 14.dp.toPx()
+                                                            ),
+                                                            start = Offset(size.width * 0.28f, size.height - 1.2.dp.toPx()),
+                                                            end = Offset(size.width - 14.dp.toPx(), size.height - 1.2.dp.toPx()),
+                                                            strokeWidth = 0.9.dp.toPx()
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } else Modifier
+                                    ),
+                                color = bubbleColor,
+                                contentColor = textColor,
+                                shape = bubbleShape,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp,
+                                border = BorderStroke(
+                                    width = when {
+                                        themeStyle.strongOutline -> 1.5.dp
+                                        themeStyle.frameOrnament == EchoFrameOrnament.BlueprintBrackets -> 1.dp
+                                        else -> 0.8.dp
+                                    },
+                                    color = (if (themeStyle.strongOutline) glass.outline else glass.outlineSelected).copy(
+                                        alpha = when {
+                                            themeStyle.strongOutline -> 0.78f
+                                            themeStyle.frameOrnament != EchoFrameOrnament.None -> 0.45f
+                                            else -> 0.35f
+                                        }
+                                    )
+                                )
+                            ) {
+                                MessageContent(textColor)
+                            }
+                        }
+
+                        MessageFooter(
+                            isUser = true,
+                            message = message,
+                            backdropContentColor = readableTextColorFor(resolvedReadableBackdrop),
+                            variantInfo = variantInfo,
+                            onVariantSelected = onVariantSelected,
+                            onCopy = onCopy,
+                            onQuote = onQuote,
+                            onBranch = null,
+                            onRegenerate = onRegenerate,
+                            onEdit = onEdit,
+                            onEditInPlace = onEditInPlace,
+                            onDelete = onDelete,
+                            onTogglePin = onTogglePin?.let { cb -> { cb(message) } },
+                            onToggleExclude = onToggleExclude?.let { cb -> { cb(message) } },
+                            isFavorite = isFavorite,
+                            onToggleFavorite = onToggleFavorite,
+                            endAlignMetadata = true,
+                            modifier = Modifier
+                                .widthIn(max = bubbleMaxWidth)
+                                .fillMaxWidth()
+                        )
+                    }
+
                     Spacer(modifier = Modifier.width(8.dp))
                     ChatAvatar(isUser = true)
                 }
@@ -2973,7 +3015,10 @@ fun TypingIndicator(
 @Composable
 internal fun rememberChatPersonalizationSettings(): com.aiassistant.utils.PersonalizationSettings {
     val context = LocalContext.current.applicationContext
-    val manager = AiAssistantApp.instance.personalizationManager
+    val manager = remember(context) {
+        runCatching { AiAssistantApp.instance.personalizationManager }.getOrNull()
+            ?: com.aiassistant.utils.PersonalizationManager(context)
+    }
     var settings by remember(manager) { mutableStateOf(manager.getSettings()) }
     DisposableEffect(context, manager) {
         val prefs = context.getSharedPreferences("personalization_settings", android.content.Context.MODE_PRIVATE)
@@ -3057,11 +3102,15 @@ internal fun AttachmentGroupBubble(
             BorderStroke(1.4.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
         } else null
     ) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(10.dp)
+        // 使用包裹内容宽度的可横向滚动 Row 替代 LazyRow，避免外层容器在有限宽度约束下被撑满导致单文件偏向左侧
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(attachments) { attachment ->
+            attachments.forEach { attachment ->
                 AttachmentChip(
                     attachment = attachment,
                     onClick = onAttachmentClick?.let { cb -> { cb(attachment) } }

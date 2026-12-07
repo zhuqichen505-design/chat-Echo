@@ -233,7 +233,8 @@ internal fun DualConversationBar(
                         shape = EchoGlassInputShape,
                         tint = toolbarTint,
                         blurRadius = 16.dp,
-                        highlightAlpha = 0.025f
+                        highlightAlpha = 0.025f,
+                        showOrnament = false
                     ),
                 shape = EchoGlassInputShape,
                 color = Color.Transparent,

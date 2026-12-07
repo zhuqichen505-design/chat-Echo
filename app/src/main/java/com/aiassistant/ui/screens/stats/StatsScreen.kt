@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.aiassistant.ui.theme.EchoChartPalette
 import com.aiassistant.ui.theme.rememberEchoChartColors
 import com.aiassistant.ui.components.EchoGlassPagePanelShape
+import com.aiassistant.ui.components.EchoGlassSubPanelShape
 import com.aiassistant.ui.components.EchoCompactUnifiedDropdownSelector
 import com.aiassistant.ui.components.EchoGlassDropdownMenu
 import com.aiassistant.ui.components.EchoUnifiedDropdownOptionRow
@@ -372,7 +373,8 @@ fun StatsScreen(
                             shape = toolbarShape,
                             tint = toolbarTint,
                             blurRadius = 16.dp,
-                            highlightAlpha = 0.025f
+                            highlightAlpha = 0.025f,
+                            showOrnament = false
                         ),
                     shape = toolbarShape,
                     color = Color.Transparent,
@@ -560,7 +562,8 @@ private fun StatsFilterDropdown(
                     hazeState = hazeState,
                     shape = capsuleShape,
                     tint = capsuleTint,
-                    blurRadius = 16.dp
+                    blurRadius = 16.dp,
+                    showOrnament = false
                 )
                 .background(capsuleTint, capsuleShape)
                 .border(
@@ -2234,11 +2237,11 @@ private fun ModernModelStatsTable(
                 EchoCompactUnifiedDropdownSelector(
                     expanded = sortMenuExpanded,
                     onExpandedChange = { sortMenuExpanded = it },
-                    collapsedShape = RoundedCornerShape(8.dp),
-                    expandedShape = RoundedCornerShape(12.dp),
-                    collapsedColor = glass.control.copy(alpha = 0.6f),
+                    collapsedShape = EchoGlassSubPanelShape,
+                    expandedShape = EchoGlassSubPanelShape,
+                    collapsedColor = glass.control.copy(alpha = 0.72f),
                     collapsedContentColor = content.copy(alpha = 0.85f),
-                    collapsedBorder = BorderStroke(0.6.dp, glass.outline.copy(alpha = 0.6f)),
+                    collapsedBorder = BorderStroke(0.8.dp, glass.outline.copy(alpha = 0.65f)),
                     headerPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     minMenuWidth = 148.dp,
                     maxMenuHeight = 260.dp,

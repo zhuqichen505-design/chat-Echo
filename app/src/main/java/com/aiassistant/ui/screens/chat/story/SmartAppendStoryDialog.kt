@@ -230,7 +230,7 @@ fun SmartAppendStoryDialog(
                             onExpandedChange = { configMenu = it },
                             enabled = !isAnalyzing,
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = com.aiassistant.ui.components.EchoGlassSubPanelShape,
                             maxMenuHeight = 260.dp,
                             header = {
                                 Text(

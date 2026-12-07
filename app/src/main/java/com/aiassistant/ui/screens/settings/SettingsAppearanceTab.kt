@@ -522,17 +522,17 @@ fun AppearanceTab(
                 Column(Modifier.fillMaxWidth().selectableGroup()) {
                     val presets = listOf(
                         AppearancePresetOption(EchoAppearancePreset.EXISTING, "经典", "液态光学玻璃、双缘微光折射、柔和圆角与经典 Echo 配色"),
-                        AppearancePresetOption(EchoAppearancePreset.CLEAR_SKY, "晴空", "双层气流与晨光晕弧、渐隐露点地平线、清晰细黑体与舒展排版"),
-                        AppearancePresetOption(EchoAppearancePreset.NIGHT_VOYAGE, "夜航", "航海图经纬与大圆航向弧、黄铜四芒星、铆钉日志与航程分隔"),
-                        AppearancePresetOption(EchoAppearancePreset.INDEX, "索引", "目录卡朱红双栏与中央归档孔、穿孔挂签气泡、衬线标题与等宽标签"),
-                        AppearancePresetOption(EchoAppearancePreset.MONO, "墨白", "瑞士四栏网格、纯粹黑白语法与反色表头、厚重版式线与直角秩序"),
-                        AppearancePresetOption(EchoAppearancePreset.DECKLE, "毛边文库", "暖黄古籍毛边纸、胡桃棕墨与橄榄书签、线装针脚与全篇宋体 2em 缩进"),
-                        AppearancePresetOption(EchoAppearancePreset.COTTON, "棉纸诗笺", "乌丝栏花笺与折角回钩、小薇清雅诗题、三点诗节分隔与留白呼吸"),
-                        AppearancePresetOption(EchoAppearancePreset.BAUHAUS, "构型", "红蓝黄三原色几何轴与三色引文柱、粗描边、实体硬阴影与方正版式"),
-                        AppearancePresetOption(EchoAppearancePreset.CELADON, "青瓷", "天青金丝铁线冰裂釉、玉釉渐隐高光与暖金唇边、小薇宋题与涟漪玉环"),
-                        AppearancePresetOption(EchoAppearancePreset.BLUEPRINT, "蓝图", "双轴工程标尺与右下 CAD 图签格、红铅基准点、斜刻尺寸线与等宽标注"),
-                        AppearancePresetOption(EchoAppearancePreset.LACQUER, "漆匣", "淡朱砂绢帛/黑漆描金双境、朱金四角回纹双框、小薇匾额标题与圆润器形"),
-                        AppearancePresetOption(EchoAppearancePreset.EDITION, "晨刊", "冷灰新闻纸与铅墨青印、三栏分栏与十字套准靶、宋体刊头配晰黑正文")
+                        AppearancePresetOption(EchoAppearancePreset.CLEAR_SKY, "晴空", "双层气流与晨光晕弧、贴顶露点地平线、清晰细黑体与舒展排版"),
+                        AppearancePresetOption(EchoAppearancePreset.NIGHT_VOYAGE, "夜航", "航海图经纬与大圆航向弧、居中黄铜罗盘微标、四角微铆与航程分隔"),
+                        AppearancePresetOption(EchoAppearancePreset.INDEX, "索引", "目录卡朱红双栏与齐边索引帽、贴顶档案红线、衬线标题与等宽标签"),
+                        AppearancePresetOption(EchoAppearancePreset.MONO, "墨白", "瑞士四栏网格、纯粹黑白语法与反色表头、对称精密内细线与直角秩序"),
+                        AppearancePresetOption(EchoAppearancePreset.DECKLE, "毛边文库", "暖黄古籍毛边纸、胡桃棕墨与橄榄书签、贴边线装折痕与全篇宋体 2em 缩进"),
+                        AppearancePresetOption(EchoAppearancePreset.COTTON, "棉纸诗笺", "贴边乌丝栏诗笺竖线与端饰折钩、小薇清雅诗题、三点诗节分隔与留白呼吸"),
+                        AppearancePresetOption(EchoAppearancePreset.BAUHAUS, "构型", "红蓝黄三原色精密顶缘条与三色引文柱、粗描边、实体硬阴影与方正版式"),
+                        AppearancePresetOption(EchoAppearancePreset.CELADON, "青瓷", "天青金丝铁线冰裂釉、玉釉渐隐高光与轻盈玉唇细框、小薇宋题与涟漪玉环"),
+                        AppearancePresetOption(EchoAppearancePreset.BLUEPRINT, "蓝图", "双轴工程标尺与四角精密对准角标、红铅微基准点、斜刻尺寸线与等宽标注"),
+                        AppearancePresetOption(EchoAppearancePreset.LACQUER, "漆匣", "淡朱砂绢帛/黑漆描金双境、克制描金内双框与贴框金钉、小薇匾额标题"),
+                        AppearancePresetOption(EchoAppearancePreset.EDITION, "晨刊", "冷灰新闻纸与铅墨青印、报刊双线眉栏与印刷微刻、宋体刊头配晰黑正文")
                     )
                     presets.forEach { preset ->
                         val selected = settings.appearancePreset == preset.id
@@ -1605,8 +1605,8 @@ private fun ThemePresetMiniPreview(
                         cubicTo(w * .3f, h * .22f, w * .68f, h * .46f, w, h * .30f)
                     }
                     drawPath(arc, colors.primary.copy(alpha = .32f), style = Stroke(width = .8.dp.toPx()))
-                    drawLine(colors.primary.copy(alpha = .45f), Offset(8.dp.toPx(), 4.dp.toPx()), Offset(w - 8.dp.toPx(), 4.dp.toPx()), .7.dp.toPx())
-                    drawCircle(colors.secondary, 1.8.dp.toPx(), Offset(w * .74f, 4.dp.toPx()))
+                    drawLine(colors.primary.copy(alpha = .42f), Offset(8.dp.toPx(), 3.dp.toPx()), Offset(w - 8.dp.toPx(), 3.dp.toPx()), .65.dp.toPx())
+                    drawCircle(colors.secondary.copy(alpha = .72f), 1.4.dp.toPx(), Offset(w * .5f, 3.dp.toPx()))
                 }
                 EchoFrameOrnament.VoyageCompass -> {
                     drawLine(colors.primary.copy(alpha = .24f), Offset(w * .5f, 0f), Offset(w * .5f, h), .55.dp.toPx())
@@ -1623,9 +1623,11 @@ private fun ThemePresetMiniPreview(
                     drawRect(colors.primary.copy(alpha = .75f), Offset(w - 16.dp.toPx(), 2.dp.toPx()), Size(11.dp.toPx(), 3.5.dp.toPx()))
                 }
                 EchoFrameOrnament.SwissRule -> {
-                    drawLine(colors.onSurface.copy(alpha = .14f), Offset(w * .33f, 0f), Offset(w * .33f, h), .5.dp.toPx())
-                    drawLine(colors.onSurface.copy(alpha = .14f), Offset(w * .66f, 0f), Offset(w * .66f, h), .5.dp.toPx())
-                    drawRect(colors.primary, Offset(3.dp.toPx(), 2.dp.toPx()), Size(18.dp.toPx(), 2.6.dp.toPx()))
+                    drawLine(colors.onSurface.copy(alpha = .12f), Offset(w * .33f, 0f), Offset(w * .33f, h), .5.dp.toPx())
+                    drawLine(colors.onSurface.copy(alpha = .12f), Offset(w * .66f, 0f), Offset(w * .66f, h), .5.dp.toPx())
+                    val ruleIns = 5.dp.toPx()
+                    drawLine(colors.primary.copy(alpha = .48f), Offset(ruleIns, 3.dp.toPx()), Offset(w - ruleIns, 3.dp.toPx()), .7.dp.toPx())
+                    drawLine(colors.primary.copy(alpha = .34f), Offset(ruleIns, h - 3.dp.toPx()), Offset(w - ruleIns, h - 3.dp.toPx()), .6.dp.toPx())
                 }
                 EchoFrameOrnament.DeckleSpine -> {
                     drawLine(colors.primary.copy(alpha = .50f), Offset(5.dp.toPx(), 3.dp.toPx()), Offset(5.dp.toPx(), h - 3.dp.toPx()), .9.dp.toPx())
@@ -1643,9 +1645,9 @@ private fun ThemePresetMiniPreview(
                     drawCircle(colors.primary.copy(alpha = .65f), 1.dp.toPx(), Offset(w * .5f + 3.dp.toPx(), h - 5.dp.toPx()))
                 }
                 EchoFrameOrnament.BauhausBlock -> {
-                    drawRect(colors.primary, Offset(0f, 0f), Size(18.dp.toPx(), 3.2.dp.toPx()))
-                    drawRect(colors.secondary, Offset(18.dp.toPx(), 0f), Size(9.dp.toPx(), 3.2.dp.toPx()))
-                    drawRect(colors.tertiary, Offset(27.dp.toPx(), 0f), Size(6.dp.toPx(), 3.2.dp.toPx()))
+                    drawRect(colors.primary.copy(alpha = .90f), Offset(0f, 0f), Size(16.dp.toPx(), 2.4.dp.toPx()))
+                    drawRect(colors.secondary.copy(alpha = .86f), Offset(16.dp.toPx(), 0f), Size(8.dp.toPx(), 2.4.dp.toPx()))
+                    drawRect(colors.tertiary.copy(alpha = .90f), Offset(24.dp.toPx(), 0f), Size(4.8.dp.toPx(), 2.4.dp.toPx()))
                 }
                 EchoFrameOrnament.CeramicRim -> {
                     drawLine(colors.primary.copy(alpha = .24f), Offset(8.dp.toPx(), 6.dp.toPx()), Offset(24.dp.toPx(), 18.dp.toPx()), .6.dp.toPx())
@@ -1680,14 +1682,10 @@ private fun ThemePresetMiniPreview(
                     drawCircle(colors.primary, 1.2.dp.toPx(), Offset(w - ins - 2.dp.toPx(), ins + 2.dp.toPx()))
                 }
                 EchoFrameOrnament.CropMarks -> {
-                    val p = 2.5.dp.toPx()
-                    val arm = 4.5.dp.toPx()
-                    drawLine(colors.primary, Offset(p, p), Offset(p + arm, p), .9.dp.toPx())
-                    drawLine(colors.primary, Offset(p, p), Offset(p, p + arm), .9.dp.toPx())
-                    drawLine(colors.primary, Offset(w - p - arm, p), Offset(w - p, p), .9.dp.toPx())
-                    drawLine(colors.primary, Offset(w - p, p), Offset(w - p, p + arm), .9.dp.toPx())
-                    drawLine(colors.onBackground.copy(alpha = .55f), Offset(6.dp.toPx(), 6.5.dp.toPx()), Offset(w - 6.dp.toPx(), 6.5.dp.toPx()), 1.dp.toPx())
-                    drawLine(colors.primary.copy(alpha = .60f), Offset(6.dp.toPx(), 8.5.dp.toPx()), Offset(w - 6.dp.toPx(), 8.5.dp.toPx()), .55.dp.toPx())
+                    drawLine(colors.primary.copy(alpha = .68f), Offset(5.dp.toPx(), 4.dp.toPx()), Offset(w - 5.dp.toPx(), 4.dp.toPx()), .9.dp.toPx())
+                    drawLine(colors.onBackground.copy(alpha = .36f), Offset(5.dp.toPx(), 6.dp.toPx()), Offset(w - 5.dp.toPx(), 6.dp.toPx()), .45.dp.toPx())
+                    drawLine(colors.onBackground.copy(alpha = .40f), Offset(3.dp.toPx(), h - 3.dp.toPx()), Offset(7.dp.toPx(), h - 3.dp.toPx()), .6.dp.toPx())
+                    drawLine(colors.onBackground.copy(alpha = .40f), Offset(w - 7.dp.toPx(), h - 3.dp.toPx()), Offset(w - 3.dp.toPx(), h - 3.dp.toPx()), .6.dp.toPx())
                 }
             }
             // 2. 微缩对话内容块（右对齐用户气泡 + 左侧两行回复墨线）

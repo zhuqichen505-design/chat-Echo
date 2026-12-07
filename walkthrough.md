@@ -1,5 +1,23 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-07 · 2.9.18 已发文件最右对齐、右侧记录文件名标注与四范围筛选、输入框微抬、原位展开列表修复与 12 套主题细节精修
+
+版本 2.9.18/253；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布围绕用户提出的 6 项对话体验、下拉交互与全主题细节打磨需求完成端到端实现，同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`：
+- **已发文件最右对齐**：`ChatMessageComponents.kt` 将 `AttachmentGroupBubble` 的 `LazyRow` 替换为包裹内容宽度的可横滑 `Row`，修复有限宽度下容器撑满导致文件偏左的问题，并修正无气泡阅读模式下的用户附件左对齐缩进（纯文件底栏同步右对齐）。
+- **右侧发送记录文件名显示、文件标注与左侧四范围筛选**：`SideAnchorNavigator.kt` 与 `ChatContextComponents.kt` 解析 `Message.attachments`，纯文件记录直接显示真实文件名并附带「文件 / 文件×N」徽章、图文/文字+文件同步显示附件名副行，并在搜索框左侧接入「全部 / 提问 / 回复 / 文件」范围筛选器（空词即时过滤、带词范围内多词 AND 匹配）。
+- **对话页输入框微抬**：`ChatInputComponents.kt` 调整 `ChatInputBar` 垂直留白（顶 `6dp` / 底 `16dp`），整体柔和上移 `8dp`。
+- **全仓展开列表原位展开与外观统一**：`EchoUnifiedDropdown.kt` 默认启用原位单一 `Surface` 向下展开（`expandInPlace = true`），修复对话设置模型切换等弹窗选择器生成异形异色新窗口的缺陷；统一全仓 15 处下拉的圆角、底色、顶栏内边距与描边宽度，去除展开时突兀追加的装饰线。
+- **12 套主题细节工艺与装饰层级重塑**：重构「墨白 (`SwissRule`)」移除失衡的左上长线与右上短线改为对称精密上下建筑内细线，逐套精修全部 12 套主题边饰并同步 `SettingsAppearanceTab.kt` 微缩材质预览；在 `EchoHaze.kt` / `EchoGlassCard.kt` 新增 `showOrnament` 确立统一装饰层级（仅主内容卡片、主弹窗与用户气泡启用边饰，输入框/顶栏/切换条/下拉/按钮/搜索框/横幅/指标小卡关闭边饰）。
+- **回归测试补齐**：在 `ChatNavigationAndFavoritesTest.kt`（+1 项）与 `UiPolishRegressionTest.kt`（+5 项）新增 6 项单元与 Robolectric 界面测试并同步 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件 / 1,272 项测试）。
+
+冻结验收 `20261207-192544-028`：脚本 / Gradle 退出 0，391.642 秒；104 套件 / 1,272 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 13 秒。`Echo-v2.9.18.apk` 46,147,147 字节（较 2.9.17 +0 字节），SHA-256 `b35f8a35f0174fddd381df8112cc743895f48ede3fa18b42359264e1cda82a59`；`com.aiassistant`、2.9.18/253、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：446 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 181 张位图均与 2.9.17 逐字节一致；DEX 8,635,240 字节（+12,744 字节），唯一字符串 36,133 条（较 2.9.17 +102 / -68），36 条新增可读中文与 66 条新增 ASCII 字符串经人工逐条核验均为本版导航筛选/主题说明/关于页文案、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（262 → 263 文件，261 → 262 APK），全部历史包保留。
+
+设备边界：本次未连接真机；真机覆盖安装、已发文件右对齐、右侧记录文件名标注与四范围筛选、输入框微抬观感、原位下拉展开动画及 12 套主题细节实测待人工复验。
+
 ## 2026-12-07 · 2.9.17 多轮历史附件持续可读、零依赖 Office/全页 PDF 解析、放开长度限制与轻量文件预览
 
 版本 2.9.17/252；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布修复多轮对话仅首轮读取上传文件的问题，新增 `.docx`/`.xlsx`/`.pptx`/`.ppt` 零依赖解析、放开文本/代码与 PDF 内容长度限制并接入零依赖轻量文件预览，同步更新「设置 → 关于 → 本次更新 / 功能特性」：

@@ -147,7 +147,7 @@ internal fun SmartAnalyzeStudioDialog(
                         onExpandedChange = { configMenuExpanded = it },
                         enabled = !isAnalyzing,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = com.aiassistant.ui.components.EchoGlassSubPanelShape,
                         headerPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         maxMenuHeight = 280.dp,
                         header = {

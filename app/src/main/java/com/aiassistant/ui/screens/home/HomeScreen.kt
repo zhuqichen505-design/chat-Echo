@@ -78,7 +78,6 @@ import com.aiassistant.ui.components.EchoGlassSubPanelShape
 import com.aiassistant.ui.components.echoThemeHardShadow
 import com.aiassistant.ui.theme.EchoThemedWordmark
 import com.aiassistant.ui.theme.LocalEchoThemeStyle
-import com.aiassistant.ui.theme.echoThemeFrameOrnament
 import com.aiassistant.ui.components.echoContentInset
 import com.aiassistant.ui.components.EchoGlassCard
 import com.aiassistant.ui.components.EchoGlassDialog
@@ -1308,8 +1307,7 @@ fun HomeMetric(
     Surface(
         modifier = clickableModifier
             .height(64.dp)
-            .echoThemeHardShadow(shape = metricShape)
-            .echoThemeFrameOrnament(cornerRadius = themeStyle.panelCornerRadius, compact = true),
+            .echoThemeHardShadow(shape = metricShape),
         shape = metricShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1545,8 +1543,8 @@ fun ConfigSelector(
     EchoCompactUnifiedDropdownSelector(
         expanded = expanded,
         onExpandedChange = { expanded = it },
-        collapsedShape = RoundedCornerShape(10.dp),
-        expandedShape = RoundedCornerShape(14.dp),
+        collapsedShape = EchoGlassSubPanelShape,
+        expandedShape = EchoGlassSubPanelShape,
         headerPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         minMenuWidth = 220.dp,
         maxMenuHeight = 280.dp,

@@ -348,8 +348,8 @@ fun StoryUnifiedSettingsDialog(
                                             EchoCompactUnifiedDropdownSelector(
                                                 expanded = templateMenu,
                                                 onExpandedChange = { templateMenu = it },
-                                                collapsedShape = RoundedCornerShape(10.dp),
-                                                expandedShape = RoundedCornerShape(14.dp),
+                                                collapsedShape = com.aiassistant.ui.components.EchoGlassSubPanelShape,
+                                                expandedShape = com.aiassistant.ui.components.EchoGlassSubPanelShape,
                                                 headerPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                 minMenuWidth = 200.dp,
                                                 maxMenuHeight = 260.dp,

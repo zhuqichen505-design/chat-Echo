@@ -1,5 +1,32 @@
 # 维护记录
 
+## 2026-12-07 · 发布 Echo 2.9.18（已发文件最右对齐、右侧记录文件名标注与四范围筛选、输入框微抬、原位展开列表修复与 12 套主题细节精修）
+
+版本由 2.9.17/252 递增至 2.9.18/253（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
+
+改动：
+1. **已发送文件紧贴最右侧显示（需求 1）**：
+   - 更新 `ChatMessageComponents.kt`：`AttachmentGroupBubble` 将占满整宽的 `LazyRow` 替换为包裹内容宽度的可横向滚动 `Row`（`Arrangement.spacedBy(8.dp, Alignment.End)`）；同步修复 `borderlessUserMessage`（创作模式及沉浸/书页/剧本无气泡排版）下用户附件随左缩进靠左的问题，统一以满宽 `Alignment.CenterEnd` 贴靠最右侧显示，纯文件无气泡消息的底部操作栏同步右对齐；`MessageBubble` 统一改走 `AttachmentStorage.parseAttachments`。
+2. **右侧发送记录显示真实文件名并标注含文件（需求 2）**：
+   - 扩展 `SideAnchorNavigator.kt` 的 `SideAnchorItem`（新增可选 `attachmentNames` / `attachmentSearchText` / `hasAttachments`）与 `formatAnchorAttachmentSummary`。
+   - 更新 `ChatContextComponents.kt` 的 `buildChatAnchorItems` 与 `buildChatSearchAnchorItems`：解析 `Message.attachments`，纯文件提问直接显示真实文件名而非“我的提问”且不再被全量搜索索引丢弃；右侧导航面板新增 `AnchorFileBadge`（`AttachFile` 图标 + `文件` / `文件×N`），文字+文件消息同时展示提问摘要、文件徽章与附件名副行。
+3. **右侧发送列表搜索左侧范围筛选（需求 3）**：
+   - `SideAnchorNavigator.kt` 新增 `SideAnchorSearchScope`（`全部 / 提问 / 回复 / 文件`）、`filterAnchorItemsByScope` 与左侧筛选下拉 `AnchorScopeFilterButton`（通过 `enableSearchScopeFilter` 开关控制，`ChatScreen.kt` 启用，`HomeScreen.kt` 保持原简洁形态），支持空关键词即时按范围过滤与输入关键词后在所选范围内多词 AND 匹配。
+4. **对话页输入框整体略微上移（需求 4）**：
+   - 更新 `ChatInputComponents.kt`：`ChatInputBar` 外层竖向留白由 `vertical = 8.dp` 调整为 `ChatInputBarTopPadding = 6.dp`、`ChatInputBarBottomPadding = 16.dp`，整体柔和上移 `8.dp` 并由 `Scaffold` 自动同步消息列表底距与悬浮控件位置。
+5. **修复全仓有缺陷的展开列表动画与外观（需求 5）**：
+   - 重构 `EchoUnifiedDropdown.kt`：`EchoUnifiedDropdownSelector` 默认启用 `expandInPlace = true`，在原位单一 `Surface` 容器内以 `expandVertically(Alignment.Top)` 平滑向下展开（附带 `BackHandler` 与平滑边框色过渡），彻底消除对话设置模型切换等弹窗选择器生成异形异色独立新窗口的缺陷；同步修复浮层模式、`EchoCompactUnifiedDropdownSelector`（收起/展开统一形状、顶栏同色同内边距同高与和谐不透明展开区）及 `EchoUnifiedSearchDropdown`（统一主题圆角与收起/展开底色），并移除下拉浮层上突兀追加的 `echoThemeFrameOrnament`。
+   - 全仓排查并统一更新全部 15 处调用方（`ChatModelSelectors.kt`、`ChatInputComponents.kt`、`SmartAppendStoryDialog.kt`、`StoryUnifiedSettingsDialog.kt`、`CharacterEditorScreen.kt`、`ScenarioEditorScreen.kt`、`StudioImportDialogs.kt`、`SettingsScreen.kt`、`SettingsAppearanceTab.kt`、`SettingsPromptsMemoryTab.kt`、`SettingsApiConfigDialog.kt`、`HomeScreen.kt`、`StatsScreen.kt`）为一致的主题自适应圆角 `EchoGlassSubPanelShape` 或设置卡片圆角。
+6. **全面精修 12 套主题细节工艺与窗口装饰层级（需求 6）**：
+   - 在 `EchoHaze.kt`（`echoHazePanel` / `EchoGlassPanel`）与 `EchoGlassCard.kt` 新增显式 `showOrnament: Boolean = true` 机制，确立清晰统一的边饰层级规则：仅主内容卡片、主弹窗（`EchoGlassDialog`）与用户消息气泡应用主题边饰；输入框（`ChatInputComponents.kt`）、顶部导航栏与双对话切换条（`ChatScreen.kt` / `EchoScaffold.kt` / `ChatDualSwitcher.kt` / `SettingsScreen.kt` / `StatsScreen.kt`）、搜索栏（`HistoryScreen.kt`）、右侧导航面板（`SideAnchorNavigator.kt`）、下拉选择器与弹出菜单（`EchoUnifiedDropdown.kt` / `EchoHaze.kt`）、主操作按钮/FAB（`HomePresentationComponents.kt` / `FolderManagerScreen.kt`）、临时通知/报错横幅（`ChatScreen.kt`）、筛选胶囊（`StatsScreen.kt`）与统计小卡（`HomeScreen.kt`）统一关闭边饰。
+   - 重构 `EchoPaperTexture.kt` 全部 12 套主题的边框工艺：移除「墨白 (`SwissRule`)」失衡的左上粗条+右上短线改为左右对称精密上下建筑内细线；同步精修晴空、青瓷、蓝图、漆匣、索引、晨刊、夜航、毛边文库、棉纸诗笺、构型与经典细节，严守容器外缘不侵入内容区，并同步更新 `SettingsAppearanceTab.kt` 的预设文案与 `ThemePresetMiniPreview` 及 `UI_THEME_DESIGN_SPEC.md`。
+7. **单元测试与 Robolectric 回归**：
+   - 在 `ChatNavigationAndFavoritesTest.kt`（+1 项）与 `UiPolishRegressionTest.kt`（+5 项）新增 6 项回归测试并同步 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件、1,266 → 1,272 项）。
+
+验证：冻结验收 `20261207-192544-028` 脚本 / Gradle 退出 0，391.642 秒；104 套件 / 1,272 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，5 分 13 秒；排他复制为本机发布目录 `Echo-v2.9.18.apk`（262 → 263 文件、261 → 262 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.18.apk` 46,147,147 字节（较 2.9.17 +0 字节），SHA-256 `b35f8a35f0174fddd381df8112cc743895f48ede3fa18b42359264e1cda82a59`；`com.aiassistant`、2.9.18/253、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；446 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 181 张位图均与 2.9.17 逐字节一致；DEX 8,635,240 字节（+12,744 字节），唯一字符串 36,133 条（较 2.9.17 +102 / -68），36 条新增可读中文与 66 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装及 6 项视觉交互实测待人工复验。
+
 ## 2026-12-07 · 发布 Echo 2.9.17（多轮历史附件持续可读、零依赖 Office/全页 PDF 解析、放开文本/PDF 长度限制与轻量文件预览）
 
 版本由 2.9.16/251 递增至 2.9.17/252（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。

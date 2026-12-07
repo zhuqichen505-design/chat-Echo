@@ -51,6 +51,7 @@ fun EchoGlassCard(
     hazeState: HazeState? = null,
     highlight: Boolean = false,
     showBorder: Boolean = true,
+    showOrnament: Boolean = true,
     emphasis: CardEmphasis = CardEmphasis.Standard,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -71,7 +72,14 @@ fun EchoGlassCard(
                     shape
                 ) else Modifier
             )
-            .then(if (showBorder) Modifier.echoThemeFrameOrnament(cornerRadius = ornamentRadius) else Modifier),
+            .then(
+                if (showBorder && showOrnament) {
+                    Modifier.echoThemeFrameOrnament(
+                        cornerRadius = ornamentRadius,
+                        compact = emphasis == CardEmphasis.Subdued
+                    )
+                } else Modifier
+            ),
             content = content)
         return
     }

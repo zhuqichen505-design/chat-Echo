@@ -1,7 +1,7 @@
 # Echo UI 与主题设计流程及规范
 
-> **最后同步日期**：2026-12-04
-> **同步基线**：Echo v2.9.16/251（悬浮窗下拉列表/菜单定位校正与矮小窗高度自适应）
+> **最后同步日期**：2026-12-07
+> **同步基线**：Echo v2.9.18/253（已发文件右对齐、右侧记录文件名标注与范围筛选、输入框微抬、原位一体化展开列表与 12 套主题细节精修）
 > **权威状态**：本文档是 Echo 项目 UI 与主题设计的单一事实规范；源码实现与本文档发生冲突时，以仓库实际代码和用户最新指令为准，并**必须立即回写更新本文档**。
 
 ---
@@ -112,9 +112,9 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 11. **界面排版韵律 (`Type.kt` -> `echoTypographyFor`)**：结合内置 `PaperFontFamily`（思源宋体：毛边文库全文、晨刊粗体刊头、索引标题）、`ClassicalSlenderFontFamily`（站酷小薇体：棉纸诗笺/青瓷/漆匣标题）、`CrispSansFontFamily`（霞鹜新晰黑：晴空/墨白/构型标题与晴空/晨刊正文）、系统无衬线（漆匣正文）与等宽标签塑造字体差异
 12. **段落缩进、对话气泡与实时微缩预览 (`MarkdownText.kt`、`ChatMessageComponents.kt`、`SettingsAppearanceTab.kt`)**：毛边文库保留 2.0em 典籍首行缩进与两端对齐，漆匣与晨刊取消首行缩进采用左对齐以强化三者区隔 + 用户气泡专属方向圆角与边饰 + 设置页实时响应浅深模式的微缩材质预览卡（`ThemePresetMiniPreview`）
 
-### 3.1 主题差异化红线
+### 3.1 主题差异化与装饰层级红线
 - **全维唯一约束**：全部 **12 套活跃主题**在 `surfacePattern`、`frameOrnament`、`headerStyle`、`dividerStyle`、`markdownHeadingStyle`、`messageMetaStyle` 与 `codeSyntaxStyle` 七个维度上**必须各自互异**，由 `UiPolishRegressionTest.allTwelvePresetsHaveUniqueStructuralChromeAndReadableSyntaxPalettes` 自动守护。
-- **反干扰约束**：所有 `echoPaperTexture`、`echoThemeFrameOrnament` 与 `echoThemeHardShadow` 均运行在 `drawBehind` / `drawWithContent` 绘制层，**严禁拦截触控点击或文本划选**；纹理保持固定确定性种子与低对比度，保证长文阅读不刺眼。
+- **反干扰与边饰层级约束**：所有 `echoPaperTexture`、`echoThemeFrameOrnament` 与 `echoThemeHardShadow` 均运行在 `drawBehind` / `drawWithContent` 绘制层，**严禁拦截触控点击或文本划选**；边框工艺细节须严格收敛在容器外缘 `1.5–4.5dp` 范围内，绝不侵占标题或按钮区域。`echoThemeFrameOrnament` 遵循统一的容器层级规则：**仅主内容卡片（`EchoGlassCard` / 内容类 `echoHazePanel` / `HomeStorySpotlight`）、主弹窗（`EchoGlassDialog`）与用户消息气泡启用主题边饰**；输入框、顶部导航栏、双对话切换条、下拉选择器与弹出菜单、主操作按钮、搜索框、临时提示/报错横幅及紧凑指标小卡必须关闭边饰（`showOrnament = false`），保持功能控件纯净利落。
 
 ### 3.2 现行 12 套活跃主题预设对照表
 
@@ -124,14 +124,14 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 | `clear_sky` | 晴空 | 24 / 16 / 28 | `SkyMist` | `SkyCurrents` | `SkyHorizon` | `AiryHorizon` | 双层气流与晨光晕弧 + 霞鹜晰黑 + 露点计时 `AiryNote` |
 | `night_voyage` | 夜航 | 12 / 8 / 16 | `NauticalVellum` | `NauticalChart` | `VoyageCompass` | `NauticalLog` | 大圆航向弧 + 黄铜四芒星 + 航程分隔 `NauticalRhumb` |
 | `index` | 索引 | 6 / 4 / 8 | `IndexStock` | `IndexCatalogue` | `IndexTab` | `CatalogueBar` | `strongOutline` + 朱红双栏 + 中央归档圆孔 + 挂签 |
-| `mono` | 墨白 | 4 / 3 / 6 | `None` | `SwissGrid` | `SwissRule` | `SwissEditorial` | `isMonochrome` + 纯黑白代码高亮 + 反色表头 + `SwissHeading` |
-| `deckle` | 毛边文库 | 6 / 6 / 12 | `Deckle` | `DeckleEdge` | `DeckleSpine` | `BookPlate` | 暖旧羊皮书页 + 鞍褐/苔绿 + 全书宋 + 2em 典籍缩进 + 双层毛边与针脚孔眼 |
-| `cotton` | 棉纸诗笺 | 8 / 8 / 14 | `Cotton` | `LetterColumns` | `LetterSlip` | `VerseSlip` | 乌丝栏折角回钩 + 小薇诗题 + 四端折饰 + 三点诗节 |
-| `bauhaus` | 构型 | 3 / 3 / 4 | `None` | `BauhausGeometry` | `BauhausBlock` | `BauhausBar` | `hardShadow` + `strongOutline` + 三色引文柱 + `BauhausTriad` |
-| `celadon` | 青瓷 | 20 / 14 / 24 | `Celadon` | `CeladonCrackle` | `CeramicRim` | `CeladonSeal` | 金丝铁线冰裂 + 小薇宋题 + 渐隐玉釉/暖金双唇 + 涟漪玉环 |
-| `blueprint` | 蓝图 | 2 / 2 / 4 | `None` | `BlueprintDraft` | `BlueprintBrackets` | `BlueprintSpec` | 双轴标尺 + 右下 CAD 图签格 + 红铅基准点 + `DraftStamp` |
-| `lacquer` | 漆匣 | 12 / 8 / 16 | `Lacquer` | `LacquerFrame` | `LacquerDoubleFrame` | `LacquerPlaque` | 绯红绢底/黑曜深漆 + 朱红/镏金/碧玉 + 小薇标头配无衬线正文 + 无首行缩进 + 四角回纹 |
-| `edition` | 晨刊 | 2 / 2 / 4 | `Newsprint` | `NewsRegister` | `CropMarks` | `NewspaperMasthead` | 冷灰蓝新闻纸/深夜印厂灰蓝 + 油墨青灰/赭石 + 粗宋刊头配晰黑正文与等宽电讯标 + 无缩进 + `⊕` 套准靶 |
+| `mono` | 墨白 | 4 / 3 / 6 | `None` | `SwissGrid` | `SwissRule` | `SwissEditorial` | `isMonochrome` + 纯黑白代码高亮 + 反色表头 + 对称精密上下建筑内细线 |
+| `deckle` | 毛边文库 | 6 / 6 / 12 | `Deckle` | `DeckleEdge` | `DeckleSpine` | `BookPlate` | 暖旧羊皮书页 + 鞍褐/苔绿 + 全书宋 + 2em 典籍缩进 + 贴边双折痕与微针脚 |
+| `cotton` | 棉纸诗笺 | 8 / 8 / 14 | `Cotton` | `LetterColumns` | `LetterSlip` | `VerseSlip` | 乌丝栏折角回钩 + 小薇诗题 + 贴边对称折饰 + 三点诗节 |
+| `bauhaus` | 构型 | 3 / 3 / 4 | `None` | `BauhausGeometry` | `BauhausBlock` | `BauhausBar` | `hardShadow` + `strongOutline` + 顶缘三原色精密比例条 + `BauhausTriad` |
+| `celadon` | 青瓷 | 20 / 14 / 24 | `Celadon` | `CeladonCrackle` | `CeramicRim` | `CeladonSeal` | 金丝铁线冰裂 + 小薇宋题 + 渐隐玉釉/暖金双唇与轻盈内框 + 涟漪玉环 |
+| `blueprint` | 蓝图 | 2 / 2 / 4 | `None` | `BlueprintDraft` | `BlueprintBrackets` | `BlueprintSpec` | 双轴标尺 + 四角精密对准角标 + 右下微基准点 + `DraftStamp` |
+| `lacquer` | 漆匣 | 12 / 8 / 16 | `Lacquer` | `LacquerFrame` | `LacquerDoubleFrame` | `LacquerPlaque` | 绯红绢底/黑曜深漆 + 朱红/镏金/碧玉 + 小薇标头配无衬线正文 + 克制描金内双框与贴框金钉 |
+| `edition` | 晨刊 | 2 / 2 / 4 | `Newsprint` | `NewsRegister` | `CropMarks` | `NewspaperMasthead` | 冷灰蓝新闻纸/深夜印厂灰蓝 + 油墨青灰/赭石 + 报刊双线眉栏与底角微刻 + `⊕` 套准靶 |
 
 > 已归档备用主题（不打包进 APK，源码备份位于 `design/archived-themes/`）：`screening`（放映室）、`sonar`（声呐）、`folio`（拾页）。
 
@@ -144,10 +144,10 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
   - `flatSurfaces == false`（经典主题）：启用 Haze 实时模糊、半透明叠色、45° 折射高光与渐变微光描边；
   - `flatSurfaces == true`（11 套风格主题）：转为不透明纸质/实体表面，叠加 `echoThemeHardShadow`、`echoPaperTexture()`、自适应描边（`strongOutline` 时 `1.6.dp`）与 `echoThemeFrameOrnament()`。
 - **一体化向下展开选择器与浮层防斑块规范 (`EchoUnifiedDropdown.kt` / `EchoSelectionIndicator.kt`)**：
-  - `EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector` 与 `EchoGlassDropdownMenu` / `EchoAnchoredDropdownPopup` 必须保持不透明自绘 `Popup`（`surfaceTint` 5% 合成 `surface`），`tonalElevation = 0.dp`、`shadowElevation = 0.dp`，消除半透明菜单透字与黑边；
-  - 列表型选择器（对话设置模型列表、输入栏选模、API 配置默认 API / 全部 API、外观设置排版与字体、记忆/向量渠道、统计排序、创作/角色工坊模型选择等）统一采用**原窗口一体化向下展开**（在触发器同一坐标与连续外框上以 `expandVertically(Alignment.Top)` 平滑展开，靠近屏幕底部自动翻转向上展开，不另起割裂窗口且不挤压下方内容）；
+  - 全宽列表型选择器（`EchoUnifiedDropdownSelector`，含对话设置模型切换、创作/角色/场景弹窗、设置页默认 API / 外观排版与字体 / 向量嵌入渠道等）默认启用 **`expandInPlace = true`**：在**原位单一 `Surface` 容器内**以 `expandVertically(Alignment.Top)` 平滑向下伸展，收起与展开态完全共享同一圆角形状（统一采用主题自适应 `EchoGlassSubPanelShape` 或 `SettingsInnerShape`/`SettingsPanelShape`）、同一底色与描边宽度，绝不另起异形异色新窗口；
+  - 紧凑行内触发器（`EchoCompactUnifiedDropdownSelector`，含聊天顶栏/输入栏选模、首页配置、全部 API、统计排序、故事模板与右侧记录范围筛选）以及 `EchoGlassDropdownMenu` / `EchoAnchoredDropdownPopup` 必须保持不透明自绘 `Popup`（`tonalElevation = 0.dp`、`shadowElevation = 0.dp`），收起与展开态严格使用**相同形状（`EchoGlassSubPanelShape`）、相同顶栏底色/文字色/内边距/高度与描边宽度**，禁止展开时突兀追加主题边框装饰线；
   - 选中态选项行统一通过 `EchoUnifiedDropdownOptionRow` + `EchoSelectionIndicator` 在**左侧**渲染对勾标记（`Icons.Default.Check`），禁止在右侧重复堆叠额外勾号；
-  - 搜索框内嵌下拉（如 API 编辑页读取模型列表 `EchoUnifiedSearchDropdown`）将展开/收起按钮收纳至搜索框内，下拉列表贴合搜索框下缘无缝浮层展开，保持输入焦点且不推动下方页面；
+  - 搜索框内嵌下拉（如 API 编辑页读取模型列表 `EchoUnifiedSearchDropdown`）将展开/收起按钮收纳至搜索框内，采用主题自适应圆角与收起/展开完全一致的不透明底色，下拉列表贴合搜索框下缘无缝浮层展开，保持输入焦点且不推动下方页面；
   - **悬浮窗（自由小窗）浮层定位与高度自适应 (`EchoFloatingPopupPosition.kt`)**：所有基于 Compose `Popup` 的下拉选择器、搜索框浮层、玻璃菜单与底部长按悬浮提示统一接入 `FloatingPopupPositionCorrector`；在悬浮窗宿主或实测存在 `positionInWindow()` 坐标漂移时，按实时 `positionInRoot() + hostView.locationInWindow`（或宿主变换矩阵逆变换）还原宿主窗口局部锚点并按 `minOf(windowSize, hostWindowSize)` 钳制可用窗口边界（保留 IME 收缩高度），同时在较矮/较窄悬浮窗内动态收敛列表正文高度与胶囊最大宽度，确保头部与搜索框紧贴原触发位不跳移，全屏正常模式保持零侵入直通；
   - **同页双对话切换条与限高报错窗口**：聊天页 `DualConversationBar` 悬浮衔接顶栏下方并纳入 `topFloatingBarHeight` 避让；顶部报错横幅（`computeChatErrorBannerBodyMaxHeightDp` 钳制至 `140–220dp`）、消息内报错卡（正文上限 `260dp`）及实时 Key 异常明细（上限 `180dp`）均须支持内部纵向滑动且固定标题与操作栏，禁止超长错误撑满全屏。
 
@@ -244,3 +244,4 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 | 2026-12-04 | 归档下线「放映室」「声呐」「拾页」三套主题至 `design/archived-themes/`（不编入 APK，旧值安全回落 `existing`），活跃主题精简为 12 套（7 维仍 100% 互异）；重设「毛边文库 / 漆匣 / 晨刊」浅深双模式色板、字族体系、圆角、段落缩进与代码高亮实现高辨识度区隔；外观设置「正文排版方式」与「正文字体」改为 `EchoAnchoredDropdownPopup` 悬浮展开列表；API 配置卡片略微收紧上下与行间留白、接入 `ReorderAutoScrollController` 边缘拖拽自动滚动并在标题栏右侧新增可展开的「全部 API」快捷入口。 | Echo v2.9.14/249 |
 | 2026-12-05 | 制定全应用一体化向下展开选择器规范（`EchoUnifiedDropdownSelector` / `EchoCompactUnifiedDropdownSelector` / `EchoUnifiedSearchDropdown`），统一在原窗口连续外框上向下伸展动画并将 `EchoSelectionIndicator` 升级为左侧对勾标记；补充聊天页同页双对话切换条 `DualConversationBar` 顶栏避让规范及对话页顶部报错横幅/消息报错卡/实时 Key 报错明细的限高内部滑动规范。 | Echo v2.9.15/250 |
 | 2026-12-06 | 新增悬浮窗（自由小窗）`Popup` 定位校正与矮小窗高度自适应规范（`EchoFloatingPopupPosition.kt`），全仓下拉选择器、搜索框模型下拉、玻璃菜单与底栏长按悬浮提示统一消除悬浮窗坐标漂移、按宿主窗口钳制边界并动态收敛剩余高度，全屏正常模式零侵入直通。 | Echo v2.9.16/251 |
+| 2026-12-07 | 确立全应用主题边饰层级规则（仅主内容卡片、主弹窗与用户气泡应用 `echoThemeFrameOrnament`，输入框/导航栏/切换条/下拉菜单/按钮/搜索框/横幅/指标小卡关闭边饰）；重构「墨白」主题边框工艺为对称精密建筑内细线并全面精修 12 套主题边饰细节；将全仓全宽下拉选择器升级为原位单一 `Surface` 展开（`expandInPlace = true`），并统一全部紧凑与搜索下拉的收起/展开形状、底色、内边距与描边一致性；同步调整聊天页输入栏底缘留白（`6dp / 16dp`）及发送文件气泡右对齐与右侧导航记录范围筛选。 | Echo v2.9.18/253 |

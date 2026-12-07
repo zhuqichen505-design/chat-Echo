@@ -257,13 +257,13 @@ internal val V254UserUpdates = listOf(
 )
 
 internal val CurrentVersionUserUpdates = listOf(
-    "修复多轮对话仅首轮读取上传文件的问题：OpenAI Chat、OpenAI Responses 与 Anthropic 全链路在拼装历史上下文时统一还原已上传附件，纯文件无文字消息不再被过滤，Token 预算、滚动摘要与“重新编辑”同步保留历史附件；切换至纯文本模型时历史图片自动安全降级为文字占位",
-    "零依赖解析 Office 文档：原生纯 Kotlin 支持读取 .docx（标题/段落/表格/脚注）、.xlsx（多工作表/稀疏列与公式缓存值）、.pptx（按页序正文/表格/备注）及旧版二进制 .ppt 幻灯片内容",
-    "放开文本/代码与 PDF 内容长度限制：移除文本 50,000 字符截断并支持 UTF-8 / UTF-16 / GB18030 自动解码；移除 PDF 5 页上限，优先全页提取内嵌中英文文字（FlateDecode + ToUnicode CMap），扫描页自动按页回退 OCR 并显示进度",
-    "大附件外置防溢出保护：原始上传文件与超长提取正文自动外置至应用私有目录，规避 Android SQLite 2 MB 行限制风险并保证重启后离线可读",
-    "新增零依赖轻量附件预览：发送前输入栏与发送后消息气泡中的附件均支持点击预览——图片支持缩放平移与切换 OCR 文字、PDF 原生逐页翻阅与切换提取文字、长文本/代码/Markdown/Office 分块流畅滚动与一键复制，其他格式支持一键调用系统应用打开",
-    "Room 数据库保持 v40（25 个实体）与便携备份格式不变，零新增第三方依赖，直接无缝覆盖升级",
-    "延续 v2.9.16 全部能力：悬浮窗展开下拉列表定位校正、矮小窗高度收敛、同页双对话 A/B 切换与 OpenAI Responses 协议"
+    "优化已发送文件气泡排版：将消息内附件容器由占满整宽的 LazyRow 改为自适应内容宽度的可横滑 Row，并同步修正沉浸/书页/剧本等无气泡阅读模式下的左对齐问题，发出的文件在全部模式下均紧贴最右侧显示",
+    "升级右侧发送记录的文件显示与标注：发送的纯文件消息不再显示“我的提问”，改为直接显示真实文件名并附带清晰“文件”标识徽章；图文/文字+文件消息同时展示提问摘要、文件标注与附件名",
+    "新增右侧发送列表搜索范围筛选：搜索框左侧新增筛选器，支持在“全部 / 提问 / 回复 / 文件”四个范围间一键切换并即时筛选与检索，兼顾空关键词按范围浏览与多词精准定位",
+    "微调对话页底部输入框位置：适度增加输入框底缘留白，使整体输入栏略微上移，与系统导航栏和键盘边缘保持更舒适的呼吸间距",
+    "修复全仓展开列表动画与外观割裂：将对话设置模型选择器、创作/角色/场景弹窗及设置页下拉选择器升级为原位单一 Surface 内平滑向下展开（不再生成异形异色的新窗口），统一收起与展开态的圆角、底色、描边宽度与顶栏间距，修复顶栏/输入栏/首页/统计等紧凑下拉的形状与颜色跳变",
+    "全面精修 12 套主题细节工艺与装饰层级：重构“墨白”主题，移除原先失衡的左上长线与右上短线改为对称精密建筑内细线；同步精修晴空、青瓷、蓝图、漆匣、索引、晨刊、夜航、毛边文库、棉纸诗笺、构型与经典共 12 套主题的边框细部，并确立清晰一致的装饰应用规则（仅主内容卡片、弹窗与用户气泡应用主题边饰，输入框、顶栏、按钮、下拉菜单、报错横幅与统计小卡保持纯净利落）",
+    "Room 数据库保持 v40（25 个实体）与便携备份格式不变，延续 v2.9.17 全链路多轮附件上下文、Office/全页 PDF 零依赖解析与轻量预览能力，直接无缝覆盖升级"
 )
 
 internal val V260UserUpdates = listOf(
@@ -789,7 +789,8 @@ fun SettingsScreen(
                             shape = toolbarShape,
                             tint = toolbarTint,
                             blurRadius = 16.dp,
-                            highlightAlpha = 0.025f
+                            highlightAlpha = 0.025f,
+                            showOrnament = false
                         ),
                     shape = toolbarShape,
                     color = Color.Transparent,
@@ -1238,9 +1239,9 @@ fun ApiConfigTab(
                 EchoCompactUnifiedDropdownSelector(
                     expanded = isApiQuickListExpanded,
                     onExpandedChange = { isApiQuickListExpanded = it },
-                    collapsedShape = RoundedCornerShape(10.dp),
-                    expandedShape = RoundedCornerShape(14.dp),
-                    collapsedColor = glass.control.copy(alpha = 0.65f),
+                    collapsedShape = com.aiassistant.ui.components.EchoGlassSubPanelShape,
+                    expandedShape = com.aiassistant.ui.components.EchoGlassSubPanelShape,
+                    collapsedColor = glass.control.copy(alpha = 0.72f),
                     headerPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                     minMenuWidth = 264.dp,
                     maxMenuWidth = 296.dp,

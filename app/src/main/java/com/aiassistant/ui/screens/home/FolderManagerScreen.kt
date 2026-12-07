@@ -83,7 +83,8 @@ fun FolderManagerScreen(
                             hazeState = hazeState,
                             shape = fabShape,
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                            blurRadius = 28.dp
+                            blurRadius = 28.dp,
+                            showOrnament = false
                         )
                         .echoShapeClick(fabShape) { showAddDialog = true },
                     shape = fabShape,

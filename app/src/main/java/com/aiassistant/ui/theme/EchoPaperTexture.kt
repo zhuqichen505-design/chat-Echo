@@ -538,17 +538,17 @@ fun Modifier.echoThemeFrameOrnament(
         drawContent()
         when (ornament) {
             EchoFrameOrnament.SkyHorizon -> {
-                // 晴空：渐变隐退地平线 + 露点微光环 + 用户气泡微风弧光
-                val y = (if (compact) 2.5.dp else 3.5.dp).toPx()
-                val inset = (cornerRadius.toPx() * .65f).coerceAtMost(size.width * .18f)
+                // 晴空：贴顶内缘渐隐晨光地平线 + 柔和露点微芒 + 用户气泡顶缘清风柔光（不侵占标题区）
+                val y = (if (compact) 1.4.dp else 1.8.dp).toPx()
+                val inset = (cornerRadius.toPx() * .72f).coerceAtMost(size.width * .20f)
                 val end = size.width - inset
-                if (end > inset + 8.dp.toPx() && size.height > y * 2f) {
+                if (end > inset + 12.dp.toPx() && size.height > y * 4f) {
                     drawLine(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                primary.copy(alpha = if (dark) .42f else .28f),
-                                primary.copy(alpha = if (dark) .36f else .22f),
+                                primary.copy(alpha = if (dark) .36f else .24f),
+                                primary.copy(alpha = if (dark) .30f else .18f),
                                 Color.Transparent
                             ),
                             startX = inset,
@@ -556,461 +556,406 @@ fun Modifier.echoThemeFrameOrnament(
                         ),
                         start = Offset(inset, y),
                         end = Offset(end, y),
-                        strokeWidth = .7.dp.toPx(),
+                        strokeWidth = .65.dp.toPx(),
                         cap = StrokeCap.Round
                     )
-                    val dewCenter = Offset(inset + (end - inset) * .74f, y)
-                    drawCircle(
-                        color = secondary.copy(alpha = if (dark) .28f else .22f),
-                        radius = (if (compact) 2.4.dp else 3.2.dp).toPx(),
-                        center = dewCenter
-                    )
-                    drawCircle(
-                        color = secondary.copy(alpha = if (dark) .76f else .60f),
-                        radius = (if (compact) 1.1.dp else 1.4.dp).toPx(),
-                        center = dewCenter
-                    )
+                    if (!compact && !isUserBubble) {
+                        val dewCenter = Offset((inset + end) * .5f, y)
+                        drawCircle(
+                            color = secondary.copy(alpha = if (dark) .20f else .16f),
+                            radius = 1.8.dp.toPx(),
+                            center = dewCenter
+                        )
+                        drawCircle(
+                            color = secondary.copy(alpha = if (dark) .56f else .46f),
+                            radius = .85.dp.toPx(),
+                            center = dewCenter
+                        )
+                    }
                 }
                 if (isUserBubble && size.width > 36.dp.toPx() && size.height > 18.dp.toPx()) {
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            listOf(Color.White.copy(alpha = if (dark) .22f else .48f), Color.Transparent),
+                            listOf(Color.White.copy(alpha = if (dark) .20f else .44f), Color.Transparent),
                             startX = 14.dp.toPx(),
                             endX = size.width * .62f
                         ),
                         start = Offset(14.dp.toPx(), 1.2.dp.toPx()),
                         end = Offset(size.width * .62f, 1.2.dp.toPx()),
-                        strokeWidth = .9.dp.toPx(),
+                        strokeWidth = .85.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
             }
             EchoFrameOrnament.CeramicRim -> {
-                // 青瓷：玉釉渐隐顶缘高光 + 极细内缩玉唇边 + 底缘暖金金缮渐隐微芒
-                val inset = if (compact) 2.dp.toPx() else 2.5.dp.toPx()
+                // 青瓷：玉釉渐隐顶缘高光 + 轻盈内缩玉唇细框 + 底缘暖金金缮微芒
+                val inset = if (compact) 2.5.dp.toPx() else 3.dp.toPx()
                 val r = (cornerRadius.toPx() - inset).coerceAtLeast(2f)
-                val sheenAlpha = if (dark) 0.16f else 0.62f
-                val rimAlpha = if (dark) 0.24f else 0.16f
-                val topSpanStart = (cornerRadius.toPx() * 0.7f).coerceAtMost(size.width * 0.22f)
+                val sheenAlpha = if (dark) 0.14f else 0.56f
+                val rimAlpha = if (dark) 0.18f else 0.13f
+                val topSpanStart = (cornerRadius.toPx() * 0.72f).coerceAtMost(size.width * 0.22f)
                 val topSpanEnd = size.width - topSpanStart
                 if (topSpanEnd > topSpanStart + 8.dp.toPx()) {
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color.White.copy(alpha = sheenAlpha), Color.White.copy(alpha = sheenAlpha * .85f), Color.Transparent),
+                            colors = listOf(Color.Transparent, Color.White.copy(alpha = sheenAlpha), Color.White.copy(alpha = sheenAlpha * .82f), Color.Transparent),
                             startX = topSpanStart,
                             endX = topSpanEnd
                         ),
                         start = Offset(topSpanStart, 1.1.dp.toPx()),
                         end = Offset(topSpanEnd, 1.1.dp.toPx()),
-                        strokeWidth = 1.1.dp.toPx(),
+                        strokeWidth = 1.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
-                if (size.width > topSpanStart * 2.6f && size.height > 12.dp.toPx()) {
-                    val bStart = topSpanStart * 1.1f
+                if (size.width > topSpanStart * 2.6f && size.height > 14.dp.toPx()) {
+                    val bStart = topSpanStart * 1.15f
                     val bEnd = size.width - bStart
                     drawLine(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, secondary.copy(alpha = if (dark) 0.38f else 0.32f), Color.Transparent),
+                            colors = listOf(Color.Transparent, secondary.copy(alpha = if (dark) 0.34f else 0.28f), Color.Transparent),
                             startX = bStart,
                             endX = bEnd
                         ),
                         start = Offset(bStart, size.height - 1.2.dp.toPx()),
                         end = Offset(bEnd, size.height - 1.2.dp.toPx()),
-                        strokeWidth = 0.8.dp.toPx()
+                        strokeWidth = 0.75.dp.toPx()
                     )
                 }
-                if (size.width > inset * 4f && size.height > inset * 4f) {
+                if (!isUserBubble && size.width > inset * 5f && size.height > inset * 5f) {
                     drawRoundRect(
                         color = primary.copy(alpha = rimAlpha),
                         topLeft = Offset(inset, inset),
                         size = Size(size.width - inset * 2f, size.height - inset * 2f),
                         cornerRadius = CornerRadius(r, r),
-                        style = Stroke(width = 0.6.dp.toPx())
+                        style = Stroke(width = 0.5.dp.toPx())
                     )
                 }
                 if (isUserBubble && size.height > 20.dp.toPx()) {
                     val vSpan = 7.dp.toPx().coerceAtMost(size.height * 0.28f)
                     drawLine(
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, secondary.copy(alpha = 0.48f), Color.Transparent),
+                            colors = listOf(Color.Transparent, secondary.copy(alpha = 0.38f), Color.Transparent),
                             startY = vSpan,
                             endY = size.height - vSpan
                         ),
                         start = Offset(size.width - 1.6.dp.toPx(), vSpan),
                         end = Offset(size.width - 1.6.dp.toPx(), size.height - vSpan),
-                        strokeWidth = 1.1.dp.toPx()
+                        strokeWidth = 1.dp.toPx()
                     )
                 }
             }
             EchoFrameOrnament.BlueprintBrackets -> {
-                // 蓝图：四角 L 形精密对准角标 + 右下双格 CAD 图签与红铅基准点 + 用户气泡左索引竖条
-                val arm = (if (compact) 5.dp else 7.dp).toPx().coerceAtMost(minOf(size.width, size.height) * 0.32f)
-                val stroke = 1.3.dp.toPx()
-                val bracketColor = primary.copy(alpha = if (dark) 0.82f else 0.74f)
-                val pad = stroke * 0.5f
+                // 蓝图：四角精密 L 形工程对准角标 + 右下角边缘微刻基准点（零侵入正文区）+ 用户气泡左基准细条
+                val arm = (if (compact) 4.dp else 5.5.dp).toPx().coerceAtMost(minOf(size.width, size.height) * 0.26f)
+                val stroke = 1.dp.toPx()
+                val bracketColor = primary.copy(alpha = if (dark) 0.66f else 0.58f)
+                val pad = 1.8.dp.toPx()
                 val w = size.width
                 val h = size.height
-                drawLine(bracketColor, Offset(pad, pad), Offset(pad + arm, pad), stroke)
-                drawLine(bracketColor, Offset(pad, pad), Offset(pad, pad + arm), stroke)
-                drawLine(bracketColor, Offset(w - pad - arm, pad), Offset(w - pad, pad), stroke)
-                drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad, pad + arm), stroke)
-                drawLine(bracketColor, Offset(pad, h - pad), Offset(pad + arm, h - pad), stroke)
-                drawLine(bracketColor, Offset(pad, h - pad - arm), Offset(pad, h - pad), stroke)
-                drawLine(bracketColor, Offset(w - pad - arm, h - pad), Offset(w - pad, h - pad), stroke)
-                drawLine(bracketColor, Offset(w - pad, h - pad - arm), Offset(w - pad, h - pad), stroke)
-                if (!compact && w > 96.dp.toPx() && h > 44.dp.toPx()) {
-                    val boxW = 24.dp.toPx()
-                    val boxH = 9.dp.toPx()
-                    val cadColor = primary.copy(alpha = if (dark) 0.34f else 0.28f)
-                    val bx = w - pad - boxW
-                    val by = h - pad - boxH
-                    drawLine(cadColor, Offset(bx, by), Offset(w - pad, by), 0.65.dp.toPx())
-                    drawLine(cadColor, Offset(bx, by), Offset(bx, h - pad), 0.65.dp.toPx())
-                    drawLine(cadColor, Offset(bx + boxW * .55f, by), Offset(bx + boxW * .55f, h - pad), 0.55.dp.toPx())
+                if (w > (pad + arm) * 2.4f && h > (pad + arm) * 2.4f) {
+                    drawLine(bracketColor, Offset(pad, pad), Offset(pad + arm, pad), stroke)
+                    drawLine(bracketColor, Offset(pad, pad), Offset(pad, pad + arm), stroke)
+                    drawLine(bracketColor, Offset(w - pad - arm, pad), Offset(w - pad, pad), stroke)
+                    drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad, pad + arm), stroke)
+                    drawLine(bracketColor, Offset(pad, h - pad), Offset(pad + arm, h - pad), stroke)
+                    drawLine(bracketColor, Offset(pad, h - pad - arm), Offset(pad, h - pad), stroke)
+                    drawLine(bracketColor, Offset(w - pad - arm, h - pad), Offset(w - pad, h - pad), stroke)
+                    drawLine(bracketColor, Offset(w - pad, h - pad - arm), Offset(w - pad, h - pad), stroke)
+                }
+                if (!compact && !isUserBubble && w > 88.dp.toPx() && h > 56.dp.toPx()) {
                     drawCircle(
-                        color = secondary.copy(alpha = if (dark) 0.72f else 0.65f),
-                        radius = 1.2.dp.toPx(),
-                        center = Offset(w - pad - 4.5.dp.toPx(), by + boxH * .5f)
+                        color = secondary.copy(alpha = if (dark) 0.62f else 0.54f),
+                        radius = 1.05.dp.toPx(),
+                        center = Offset(w - 4.dp.toPx(), h - 4.dp.toPx())
                     )
                 }
-                if (isUserBubble) {
-                    val stripeWidth = 2.5.dp.toPx()
+                if (isUserBubble && h > 16.dp.toPx()) {
+                    val vPad = (arm + 1.5.dp.toPx()).coerceAtMost(h * 0.28f)
                     drawRect(
-                        color = primary.copy(alpha = if (dark) 0.85f else 0.78f),
-                        topLeft = Offset(0f, arm + 2.dp.toPx()),
-                        size = Size(stripeWidth, (h - (arm + 2.dp.toPx()) * 2f).coerceAtLeast(0f))
+                        color = primary.copy(alpha = if (dark) 0.72f else 0.66f),
+                        topLeft = Offset(0f, vPad),
+                        size = Size(1.8.dp.toPx(), (h - vPad * 2f).coerceAtLeast(0f))
                     )
-                    if (w > 24.dp.toPx() && h > 16.dp.toPx()) {
-                        drawCircle(secondary.copy(alpha = .75f), 1.3.dp.toPx(), Offset(w - pad - 4.dp.toPx(), pad + 4.dp.toPx()))
-                    }
                 }
             }
             EchoFrameOrnament.LacquerDoubleFrame -> {
-                // 漆匣：描金内缩双框 + 四角金点与对称回纹折角 + 顶缘丝缎微光 + 用户气泡右侧印章双钉竖边
+                // 漆匣：描金内缩双框 + 顶缘丝缎微光 + 贴框微金钉（严守外缘留白，绝不侵入文字区）
                 val inset = (if (compact) 2.5.dp else 3.5.dp).toPx()
                 val r = (cornerRadius.toPx() - inset).coerceAtLeast(2f)
-                val giltColor = (if (dark) primary else secondary).copy(alpha = if (dark) 0.46f else 0.38f)
-                val pinColor = (if (dark) secondary else primary).copy(alpha = if (dark) 0.66f else 0.54f)
-                if (size.width > inset * 4f && size.height > inset * 4f) {
+                val giltColor = (if (dark) primary else secondary).copy(alpha = if (dark) 0.38f else 0.30f)
+                val pinColor = (if (dark) secondary else primary).copy(alpha = if (dark) 0.56f else 0.44f)
+                if (size.width > inset * 5f && size.height > inset * 5f) {
                     drawRoundRect(
                         color = giltColor,
                         topLeft = Offset(inset, inset),
                         size = Size(size.width - inset * 2f, size.height - inset * 2f),
                         cornerRadius = CornerRadius(r, r),
-                        style = Stroke(width = 0.75.dp.toPx())
+                        style = Stroke(width = 0.7.dp.toPx())
                     )
                     if (size.width > 36.dp.toPx()) {
                         drawLine(
                             brush = Brush.horizontalGradient(
-                                listOf(Color.Transparent, giltColor.copy(alpha = giltColor.alpha * .75f), Color.Transparent),
+                                listOf(Color.Transparent, giltColor.copy(alpha = giltColor.alpha * .82f), Color.Transparent),
                                 startX = inset + 6.dp.toPx(),
                                 endX = size.width - inset - 6.dp.toPx()
                             ),
                             start = Offset(inset + 6.dp.toPx(), 1.dp.toPx()),
                             end = Offset(size.width - inset - 6.dp.toPx(), 1.dp.toPx()),
-                            strokeWidth = .7.dp.toPx()
+                            strokeWidth = .65.dp.toPx()
                         )
                     }
-                    if (!compact) {
-                        val pinR = 1.2.dp.toPx()
-                        val pinOffset = inset + 3.dp.toPx()
-                        val fret = 3.2.dp.toPx()
+                    if (!compact && !isUserBubble && size.width > 64.dp.toPx() && size.height > 52.dp.toPx()) {
+                        val pinR = 0.95.dp.toPx()
+                        val pinOffset = inset + 2.dp.toPx()
                         drawCircle(pinColor, pinR, Offset(pinOffset, pinOffset))
                         drawCircle(pinColor, pinR, Offset(size.width - pinOffset, pinOffset))
                         drawCircle(pinColor, pinR, Offset(pinOffset, size.height - pinOffset))
                         drawCircle(pinColor, pinR, Offset(size.width - pinOffset, size.height - pinOffset))
-                        if (size.width > pinOffset * 4f && size.height > pinOffset * 4f) {
-                            val fretColor = giltColor.copy(alpha = giltColor.alpha * .88f)
-                            val gap = 2.dp.toPx()
-                            // 四角对称回纹折角
-                            drawLine(fretColor, Offset(pinOffset, pinOffset + gap), Offset(pinOffset, pinOffset + gap + fret), .65.dp.toPx())
-                            drawLine(fretColor, Offset(pinOffset + gap, pinOffset), Offset(pinOffset + gap + fret, pinOffset), .65.dp.toPx())
-                            drawLine(fretColor, Offset(size.width - pinOffset, pinOffset + gap), Offset(size.width - pinOffset, pinOffset + gap + fret), .65.dp.toPx())
-                            drawLine(fretColor, Offset(size.width - pinOffset - gap - fret, pinOffset), Offset(size.width - pinOffset - gap, pinOffset), .65.dp.toPx())
-                            drawLine(fretColor, Offset(pinOffset, size.height - pinOffset - gap - fret), Offset(pinOffset, size.height - pinOffset - gap), .65.dp.toPx())
-                            drawLine(fretColor, Offset(pinOffset + gap, size.height - pinOffset), Offset(pinOffset + gap + fret, size.height - pinOffset), .65.dp.toPx())
-                            drawLine(fretColor, Offset(size.width - pinOffset, size.height - pinOffset - gap - fret), Offset(size.width - pinOffset, size.height - pinOffset - gap), .65.dp.toPx())
-                            drawLine(fretColor, Offset(size.width - pinOffset - gap - fret, size.height - pinOffset), Offset(size.width - pinOffset - gap, size.height - pinOffset), .65.dp.toPx())
-                        }
                     }
                 }
-                if (isUserBubble) {
-                    val stripeWidth = 2.5.dp.toPx()
+                if (isUserBubble && size.height > 18.dp.toPx()) {
+                    val stripeWidth = 1.8.dp.toPx()
                     val vPad = 6.dp.toPx().coerceAtMost(size.height * 0.25f)
-                    val barColor = (if (dark) primary else outline).copy(alpha = 0.74f)
+                    val barColor = (if (dark) primary else outline).copy(alpha = 0.64f)
                     drawRect(
                         color = barColor,
                         topLeft = Offset(size.width - stripeWidth, vPad),
                         size = Size(stripeWidth, (size.height - vPad * 2f).coerceAtLeast(0f))
                     )
-                    if (size.height > 20.dp.toPx()) {
-                        drawCircle(pinColor, 1.1.dp.toPx(), Offset(size.width - stripeWidth - 2.5.dp.toPx(), vPad + 1.dp.toPx()))
-                        drawCircle(pinColor, 1.1.dp.toPx(), Offset(size.width - stripeWidth - 2.5.dp.toPx(), size.height - vPad - 1.dp.toPx()))
-                    }
                 }
             }
             EchoFrameOrnament.IndexTab -> {
-                // 索引：右上 U 形挂签 + 全卡顶部朱红题栏细线 + 左下微型归档圆孔；用户气泡保留左上穿孔与顶题线
-                val tabWidth = (if (compact) 20.dp else 30.dp).toPx().coerceAtMost(size.width * .32f)
-                val tabHeight = (if (compact) 4.dp else 6.dp).toPx()
-                val top = (if (compact) 1.5.dp else 2.dp).toPx()
-                val right = size.width - (if (compact) 8.dp else 12.dp).toPx()
-                val left = right - tabWidth
-                val bottom = top + tabHeight
-                val tabColor = primary.copy(alpha = if (dark) .70f else .58f)
-                val stroke = .8.dp.toPx()
-                if (left > 0f && bottom < size.height) {
-                    drawLine(tabColor, Offset(left, top), Offset(left, bottom), stroke)
-                    drawLine(tabColor, Offset(left, bottom), Offset(right, bottom), stroke)
-                    drawLine(tabColor, Offset(right, bottom), Offset(right, top), stroke)
-                    if (!compact && tabWidth > 14.dp.toPx()) {
-                        val codeY = top + tabHeight * .55f
-                        drawLine(
-                            color = secondary.copy(alpha = if (dark) .56f else .46f),
-                            start = Offset(left + 5.dp.toPx(), codeY),
-                            end = Offset(right - 5.dp.toPx(), codeY),
-                            strokeWidth = .65.dp.toPx()
-                        )
-                    }
-                }
-                if (!compact && !isUserBubble && left > 18.dp.toPx() && size.height > 36.dp.toPx()) {
+                // 索引：贴顶档案红线 + 右上精致齐边索引帽 + 宽幅卡片左上微穿孔环（零侵入内容区）
+                val inset = (cornerRadius.toPx() * .75f).coerceAtLeast(4.dp.toPx())
+                val topY = 2.2.dp.toPx()
+                val tabWidth = (if (compact) 14.dp else 18.dp).toPx().coerceAtMost(size.width * .22f)
+                val tabHeight = 1.6.dp.toPx()
+                if (size.width > inset * 2f + tabWidth + 8.dp.toPx() && size.height > 18.dp.toPx()) {
                     drawLine(
-                        color = primary.copy(alpha = if (dark) .26f else .20f),
-                        start = Offset(8.dp.toPx(), bottom),
-                        end = Offset(left - 4.dp.toPx(), bottom),
-                        strokeWidth = .55.dp.toPx()
+                        color = primary.copy(alpha = if (dark) .34f else .26f),
+                        start = Offset(inset, topY),
+                        end = Offset(size.width - inset, topY),
+                        strokeWidth = .65.dp.toPx()
                     )
+                    drawRect(
+                        color = primary.copy(alpha = if (dark) .66f else .56f),
+                        topLeft = Offset(size.width - inset - tabWidth, 0f),
+                        size = Size(tabWidth, tabHeight)
+                    )
+                }
+                if (!compact && !isUserBubble && size.width > 72.dp.toPx() && size.height > 64.dp.toPx()) {
                     drawCircle(
-                        color = secondary.copy(alpha = if (dark) .42f else .34f),
-                        radius = 1.6.dp.toPx(),
-                        center = Offset(7.dp.toPx(), size.height - 6.dp.toPx()),
-                        style = Stroke(width = .65.dp.toPx())
+                        color = secondary.copy(alpha = if (dark) .36f else .30f),
+                        radius = 1.4.dp.toPx(),
+                        center = Offset(5.dp.toPx(), size.height - 5.dp.toPx()),
+                        style = Stroke(width = .6.dp.toPx())
                     )
                 }
-                if (isUserBubble && size.width > 32.dp.toPx() && size.height > 20.dp.toPx()) {
-                    val ruleY = 8.dp.toPx()
-                    drawLine(
-                        color = primary.copy(alpha = if (dark) .54f else .46f),
-                        start = Offset(11.dp.toPx(), ruleY),
-                        end = Offset(left - 6.dp.toPx(), ruleY),
-                        strokeWidth = .75.dp.toPx()
-                    )
-                    drawCircle(
-                        color = secondary.copy(alpha = if (dark) .62f else .52f),
-                        radius = 1.8.dp.toPx(),
-                        center = Offset(7.dp.toPx(), 4.5.dp.toPx()),
-                        style = Stroke(width = .75.dp.toPx())
-                    )
-                }
-            }
-            EchoFrameOrnament.CropMarks -> {
-                // 晨刊：四角印刷裁切角标 + 非紧凑卡顶部报刊眉线 + 用户气泡双线报刊左栏边
-                val arm = (if (compact) 4.dp else 7.dp).toPx()
-                    .coerceAtMost(minOf(size.width, size.height) * 0.30f)
-                val stroke = .9.dp.toPx()
-                val mark = primary.copy(alpha = if (dark) .76f else .64f)
-                val pad = (if (compact) 2.dp else 3.dp).toPx()
-                val w = size.width
-                val h = size.height
-                drawLine(mark, Offset(pad, pad), Offset(pad + arm, pad), stroke)
-                drawLine(mark, Offset(pad, pad), Offset(pad, pad + arm), stroke)
-                drawLine(mark, Offset(w - pad - arm, pad), Offset(w - pad, pad), stroke)
-                drawLine(mark, Offset(w - pad, pad), Offset(w - pad, pad + arm), stroke)
-                drawLine(mark, Offset(pad, h - pad), Offset(pad + arm, h - pad), stroke)
-                drawLine(mark, Offset(pad, h - pad - arm), Offset(pad, h - pad), stroke)
-                drawLine(mark, Offset(w - pad - arm, h - pad), Offset(w - pad, h - pad), stroke)
-                drawLine(mark, Offset(w - pad, h - pad - arm), Offset(w - pad, h - pad), stroke)
-                if (!compact && w > (pad + arm) * 3f && h > 40.dp.toPx()) {
-                    drawLine(
-                        color = outline.copy(alpha = if (dark) .36f else .30f),
-                        start = Offset(pad + arm + 3.dp.toPx(), pad + 1.5.dp.toPx()),
-                        end = Offset(w - pad - arm - 3.dp.toPx(), pad + 1.5.dp.toPx()),
-                        strokeWidth = .55.dp.toPx()
-                    )
-                }
-                if (isUserBubble) {
-                    val ruleInset = 4.dp.toPx()
-                    val ruleH = (h - ruleInset * 2f).coerceAtLeast(0f)
-                    drawRect(
-                        color = primary.copy(alpha = if (dark) .84f else .74f),
-                        topLeft = Offset(0f, ruleInset),
-                        size = Size(2.dp.toPx(), ruleH)
-                    )
-                    drawLine(
-                        color = outline.copy(alpha = if (dark) .50f else .42f),
-                        start = Offset(3.5.dp.toPx(), ruleInset),
-                        end = Offset(3.5.dp.toPx(), h - ruleInset),
-                        strokeWidth = .6.dp.toPx()
-                    )
-                }
-            }
-            EchoFrameOrnament.VoyageCompass -> {
-                // 夜航：顶缘黄铜航向线与镂空中心罗盘菱标 + 四角黄铜铆钉微刻 + 用户气泡航海日志双铆钉左竖条
-                val y = (if (compact) 2.2.dp else 3.dp).toPx()
-                val inset = (cornerRadius.toPx() * .8f).coerceAtMost(size.width * .2f)
-                val end = size.width - inset
-                val brass = (if (dark) primary else secondary).copy(alpha = if (dark) .48f else .44f)
-                if (end > inset + 14.dp.toPx() && size.height > y * 3f) {
-                    val mid = (inset + end) * .5f
-                    drawLine(brass, Offset(inset, y), Offset(mid - 4.5.dp.toPx(), y), .7.dp.toPx())
-                    drawLine(brass, Offset(mid + 4.5.dp.toPx(), y), Offset(end, y), .7.dp.toPx())
-                    val d = 2.2.dp.toPx()
-                    val diamond = Path().apply {
-                        moveTo(mid, y - d); lineTo(mid + d, y); lineTo(mid, y + d); lineTo(mid - d, y); close()
-                    }
-                    drawPath(diamond, color = primary.copy(alpha = .76f), style = Stroke(width = .85.dp.toPx()))
-                    drawCircle(brass.copy(alpha = .85f), .85.dp.toPx(), Offset(mid, y))
-                }
-                if (!compact && size.width > 36.dp.toPx() && size.height > 36.dp.toPx()) {
-                    val rivetOff = 5.5.dp.toPx()
-                    val rivetR = 1.05.dp.toPx()
-                    drawCircle(brass, rivetR, Offset(rivetOff, rivetOff))
-                    drawCircle(brass, rivetR, Offset(size.width - rivetOff, rivetOff))
-                    drawCircle(brass, rivetR, Offset(rivetOff, size.height - rivetOff))
-                    drawCircle(brass, rivetR, Offset(size.width - rivetOff, size.height - rivetOff))
-                }
-                if (isUserBubble) {
-                    val vPad = 6.dp.toPx().coerceAtMost(size.height * .25f)
-                    drawRect(
-                        color = secondary.copy(alpha = .74f),
-                        topLeft = Offset(0f, vPad),
-                        size = Size(2.dp.toPx(), (size.height - vPad * 2f).coerceAtLeast(0f))
-                    )
-                    if (size.height > 20.dp.toPx()) {
-                        drawCircle(brass.copy(alpha = .80f), 1.1.dp.toPx(), Offset(4.dp.toPx(), vPad))
-                        drawCircle(brass.copy(alpha = .80f), 1.1.dp.toPx(), Offset(4.dp.toPx(), size.height - vPad))
-                    }
-                }
-            }
-            EchoFrameOrnament.SwissRule -> {
-                // 墨白（瑞士版式）：顶部厚重版式块 + 右上版号刻度 + 右下精密对齐刻线 + 气泡锐利左线与右上斜刻
-                val y = (if (compact) 1.5.dp else 2.dp).toPx()
-                val inset = (cornerRadius.toPx() * .6f).coerceAtLeast(3.dp.toPx())
-                if (size.width > inset * 3f && size.height > y * 4f) {
-                    drawRect(
-                        color = primary.copy(alpha = if (dark) .68f else .76f),
-                        topLeft = Offset(inset, 0f),
-                        size = Size((size.width * .24f).coerceAtMost(48.dp.toPx()), if (compact) 1.7.dp.toPx() else 2.4.dp.toPx())
-                    )
-                    drawLine(
-                        color = outline.copy(alpha = .55f),
-                        start = Offset(size.width - inset - 8.dp.toPx(), y + 1.5.dp.toPx()),
-                        end = Offset(size.width - inset, y + 1.5.dp.toPx()),
-                        strokeWidth = .75.dp.toPx()
-                    )
-                    if (!compact && size.height > 32.dp.toPx()) {
-                        drawLine(
-                            color = outline.copy(alpha = .42f),
-                            start = Offset(size.width - inset - 5.dp.toPx(), size.height - 2.5.dp.toPx()),
-                            end = Offset(size.width - inset, size.height - 2.5.dp.toPx()),
-                            strokeWidth = .7.dp.toPx()
-                        )
-                    }
-                }
-                if (isUserBubble) {
-                    drawRect(
-                        color = primary.copy(alpha = .88f),
-                        topLeft = Offset(0f, 3.dp.toPx()),
-                        size = Size(2.4.dp.toPx(), (size.height - 6.dp.toPx()).coerceAtLeast(0f))
-                    )
-                    if (size.width > 24.dp.toPx() && size.height > 14.dp.toPx()) {
-                        drawLine(
-                            color = outline.copy(alpha = .55f),
-                            start = Offset(size.width - 7.dp.toPx(), 5.dp.toPx()),
-                            end = Offset(size.width - 4.dp.toPx(), 2.dp.toPx()),
-                            strokeWidth = .8.dp.toPx()
-                        )
-                    }
-                }
-            }
-            EchoFrameOrnament.DeckleSpine -> {
-                // 毛边文库：左侧书脊折痕双线 + 古籍线装针脚与孔眼 + 用户气泡右侧书签细折线
-                val spineX = (if (compact) 4.dp else 5.5.dp).toPx()
-                val vPad = (if (compact) 4.dp else 6.dp).toPx().coerceAtMost(size.height * .25f)
-                if (size.width > spineX * 4f && size.height > vPad * 2.5f) {
-                    drawLine(
-                        color = primary.copy(alpha = if (dark) .38f else .32f),
-                        start = Offset(spineX, vPad),
-                        end = Offset(spineX, size.height - vPad),
-                        strokeWidth = .8.dp.toPx()
-                    )
-                    if (!compact) {
-                        drawLine(
-                            color = secondary.copy(alpha = if (dark) .26f else .22f),
-                            start = Offset(spineX + 2.5.dp.toPx(), vPad),
-                            end = Offset(spineX + 2.5.dp.toPx(), size.height - vPad),
-                            strokeWidth = .5.dp.toPx()
-                        )
-                        val span = size.height - vPad * 2f
-                        if (span > 24.dp.toPx()) {
-                            listOf(.22f, .5f, .78f).forEach { frac ->
-                                val sy = vPad + span * frac
-                                drawLine(
-                                    color = primary.copy(alpha = if (dark) .46f else .38f),
-                                    start = Offset(spineX - 1.8.dp.toPx(), sy),
-                                    end = Offset(spineX + 1.8.dp.toPx(), sy),
-                                    strokeWidth = .75.dp.toPx()
-                                )
-                                drawCircle(
-                                    color = primary.copy(alpha = if (dark) .52f else .44f),
-                                    radius = .85.dp.toPx(),
-                                    center = Offset(spineX + 2.5.dp.toPx(), sy)
-                                )
-                            }
-                        }
-                    }
-                }
-                if (isUserBubble && size.height > 20.dp.toPx()) {
-                    val markX = size.width - 3.dp.toPx()
-                    drawLine(
-                        color = primary.copy(alpha = if (dark) .56f else .44f),
-                        start = Offset(markX, 4.dp.toPx()),
-                        end = Offset(markX, size.height - 4.dp.toPx()),
-                        strokeWidth = 1.2.dp.toPx()
-                    )
-                }
-            }
-            EchoFrameOrnament.LetterSlip -> {
-                // 棉纸诗笺：左右对称四端折饰诗笺竖栏 + 中央微呼吸点 + 用户气泡左端清雅墨线
-                val inset = (if (compact) 3.dp else 4.5.dp).toPx()
-                val vPad = (if (compact) 6.dp else 9.dp).toPx().coerceAtMost(size.height * .30f)
-                val barColor = primary.copy(alpha = if (dark) .38f else .30f)
-                val cap = 2.6.dp.toPx()
-                if (size.width > inset * 6f && size.height > vPad * 2.4f) {
-                    drawLine(barColor, Offset(inset, vPad), Offset(inset, size.height - vPad), .75.dp.toPx())
-                    drawLine(barColor, Offset(size.width - inset, vPad), Offset(size.width - inset, size.height - vPad), .75.dp.toPx())
-                    // 左右上下对称短端折饰
-                    drawLine(barColor, Offset(inset, vPad), Offset(inset + cap, vPad), .65.dp.toPx())
-                    drawLine(barColor, Offset(inset, size.height - vPad), Offset(inset + cap, size.height - vPad), .65.dp.toPx())
-                    drawLine(barColor, Offset(size.width - inset - cap, vPad), Offset(size.width - inset, vPad), .65.dp.toPx())
-                    drawLine(barColor, Offset(size.width - inset - cap, size.height - vPad), Offset(size.width - inset, size.height - vPad), .65.dp.toPx())
-                    if (!compact && size.height > 44.dp.toPx()) {
-                        drawCircle(secondary.copy(alpha = if (dark) .46f else .36f), 1.dp.toPx(), Offset(size.width * .5f, 3.dp.toPx()))
-                    }
-                }
-                if (isUserBubble && size.height > vPad * 2.4f) {
+                if (isUserBubble && size.height > 18.dp.toPx()) {
+                    val vPad = 5.dp.toPx().coerceAtMost(size.height * .25f)
                     drawRect(
                         color = primary.copy(alpha = if (dark) .58f else .48f),
                         topLeft = Offset(0f, vPad),
                         size = Size(1.6.dp.toPx(), (size.height - vPad * 2f).coerceAtLeast(0f))
                     )
-                    drawLine(barColor, Offset(0f, vPad), Offset(3.5.dp.toPx(), vPad), .65.dp.toPx())
-                    drawLine(barColor, Offset(0f, size.height - vPad), Offset(3.5.dp.toPx(), size.height - vPad), .65.dp.toPx())
+                }
+            }
+            EchoFrameOrnament.CropMarks -> {
+                // 晨刊：报刊双线眉栏（主线 + 极细副线）+ 四角克制印刷微刻（与蓝图 L 角标清晰区分）
+                val pad = (if (compact) 2.2.dp else 3.dp).toPx()
+                val w = size.width
+                val h = size.height
+                val spanInset = (cornerRadius.toPx() + 5.dp.toPx()).coerceAtMost(w * .16f)
+                if (!isUserBubble && w > spanInset * 2f + 16.dp.toPx() && h > 24.dp.toPx()) {
+                    drawLine(
+                        color = primary.copy(alpha = if (dark) .54f else .44f),
+                        start = Offset(spanInset, pad),
+                        end = Offset(w - spanInset, pad),
+                        strokeWidth = .9.dp.toPx()
+                    )
+                    drawLine(
+                        color = outline.copy(alpha = if (dark) .32f else .26f),
+                        start = Offset(spanInset, pad + 1.8.dp.toPx()),
+                        end = Offset(w - spanInset, pad + 1.8.dp.toPx()),
+                        strokeWidth = .45.dp.toPx()
+                    )
+                    if (!compact && h > 52.dp.toPx()) {
+                        val tick = 3.5.dp.toPx()
+                        val tickColor = outline.copy(alpha = if (dark) .40f else .32f)
+                        drawLine(tickColor, Offset(pad, h - pad), Offset(pad + tick, h - pad), .6.dp.toPx())
+                        drawLine(tickColor, Offset(w - pad - tick, h - pad), Offset(w - pad, h - pad), .6.dp.toPx())
+                    }
+                }
+                if (isUserBubble && h > 16.dp.toPx()) {
+                    val ruleInset = 4.dp.toPx()
+                    val ruleH = (h - ruleInset * 2f).coerceAtLeast(0f)
+                    drawRect(
+                        color = primary.copy(alpha = if (dark) .72f else .62f),
+                        topLeft = Offset(0f, ruleInset),
+                        size = Size(1.6.dp.toPx(), ruleH)
+                    )
+                    drawLine(
+                        color = outline.copy(alpha = if (dark) .40f else .34f),
+                        start = Offset(3.dp.toPx(), ruleInset),
+                        end = Offset(3.dp.toPx(), h - ruleInset),
+                        strokeWidth = .5.dp.toPx()
+                    )
+                }
+            }
+            EchoFrameOrnament.VoyageCompass -> {
+                // 夜航：顶缘黄铜航向细线与居中镂空微罗盘菱标（距顶安全不裁切）+ 宽卡四角微铆钉
+                val y = (if (compact) 2.8.dp else 3.4.dp).toPx()
+                val inset = (cornerRadius.toPx() * .85f).coerceAtMost(size.width * .20f)
+                val end = size.width - inset
+                val brass = (if (dark) primary else secondary).copy(alpha = if (dark) .42f else .36f)
+                if (!isUserBubble && end > inset + 16.dp.toPx() && size.height > y * 4f) {
+                    val mid = (inset + end) * .5f
+                    drawLine(brass, Offset(inset, y), Offset(mid - 3.6.dp.toPx(), y), .65.dp.toPx())
+                    drawLine(brass, Offset(mid + 3.6.dp.toPx(), y), Offset(end, y), .65.dp.toPx())
+                    val d = 1.6.dp.toPx()
+                    val diamond = Path().apply {
+                        moveTo(mid, y - d); lineTo(mid + d, y); lineTo(mid, y + d); lineTo(mid - d, y); close()
+                    }
+                    drawPath(diamond, color = primary.copy(alpha = .66f), style = Stroke(width = .75.dp.toPx()))
+                }
+                if (!compact && !isUserBubble && size.width > 64.dp.toPx() && size.height > 56.dp.toPx()) {
+                    val rivetOff = 4.5.dp.toPx()
+                    val rivetR = 0.85.dp.toPx()
+                    drawCircle(brass, rivetR, Offset(rivetOff, rivetOff))
+                    drawCircle(brass, rivetR, Offset(size.width - rivetOff, rivetOff))
+                    drawCircle(brass, rivetR, Offset(rivetOff, size.height - rivetOff))
+                    drawCircle(brass, rivetR, Offset(size.width - rivetOff, size.height - rivetOff))
+                }
+                if (isUserBubble && size.height > 18.dp.toPx()) {
+                    val vPad = 6.dp.toPx().coerceAtMost(size.height * .25f)
+                    drawRect(
+                        color = secondary.copy(alpha = .64f),
+                        topLeft = Offset(0f, vPad),
+                        size = Size(1.8.dp.toPx(), (size.height - vPad * 2f).coerceAtLeast(0f))
+                    )
+                }
+            }
+            EchoFrameOrnament.SwissRule -> {
+                // 墨白（瑞士建筑秩序）：取消原先失衡的左上粗条+右上短线，改为左右对称的上下精密内细线与端止刻度，
+                // 克制均衡、建筑感纯粹；用户气泡保留左侧利落单细墨线
+                val insetX = (cornerRadius.toPx() + 4.dp.toPx()).coerceAtMost(size.width * .14f)
+                val insetY = (if (compact) 2.2.dp else 2.8.dp).toPx()
+                val stopLen = 2.dp.toPx()
+                val ruleColor = primary.copy(alpha = if (dark) .30f else .24f)
+                val stopColor = primary.copy(alpha = if (dark) .52f else .44f)
+                if (!isUserBubble && size.width > insetX * 2f + 16.dp.toPx() && size.height > insetY * 5f) {
+                    // 顶部对称精密细线与两端微止刻
+                    drawLine(
+                        color = ruleColor,
+                        start = Offset(insetX, insetY),
+                        end = Offset(size.width - insetX, insetY),
+                        strokeWidth = .6.dp.toPx()
+                    )
+                    drawLine(stopColor, Offset(insetX, insetY - stopLen * .4f), Offset(insetX, insetY + stopLen * .6f), .75.dp.toPx())
+                    drawLine(stopColor, Offset(size.width - insetX, insetY - stopLen * .4f), Offset(size.width - insetX, insetY + stopLen * .6f), .75.dp.toPx())
+                    if (!compact && size.height > 52.dp.toPx()) {
+                        // 底部对称回声细线
+                        val bottomY = size.height - insetY
+                        drawLine(
+                            color = ruleColor.copy(alpha = ruleColor.alpha * .78f),
+                            start = Offset(insetX, bottomY),
+                            end = Offset(size.width - insetX, bottomY),
+                            strokeWidth = .55.dp.toPx()
+                        )
+                    }
+                }
+                if (isUserBubble && size.height > 16.dp.toPx()) {
+                    val vPad = 4.dp.toPx().coerceAtMost(size.height * .24f)
+                    drawRect(
+                        color = primary.copy(alpha = if (dark) .76f else .70f),
+                        topLeft = Offset(0f, vPad),
+                        size = Size(1.6.dp.toPx(), (size.height - vPad * 2f).coerceAtLeast(0f))
+                    )
+                }
+            }
+            EchoFrameOrnament.DeckleSpine -> {
+                // 毛边文库：紧贴左缘的古籍书脊双折痕 + 克制微型线装针脚（贴边 3.2dp 不碰文字留白）
+                val spineX = (if (compact) 2.8.dp else 3.2.dp).toPx()
+                val vPad = (if (compact) 4.dp else 6.dp).toPx().coerceAtMost(size.height * .24f)
+                if (!isUserBubble && size.width > spineX * 5f && size.height > vPad * 2.5f) {
+                    drawLine(
+                        color = primary.copy(alpha = if (dark) .30f else .24f),
+                        start = Offset(spineX, vPad),
+                        end = Offset(spineX, size.height - vPad),
+                        strokeWidth = .7.dp.toPx()
+                    )
+                    if (!compact) {
+                        drawLine(
+                            color = secondary.copy(alpha = if (dark) .22f else .18f),
+                            start = Offset(spineX + 1.6.dp.toPx(), vPad),
+                            end = Offset(spineX + 1.6.dp.toPx(), size.height - vPad),
+                            strokeWidth = .45.dp.toPx()
+                        )
+                        val span = size.height - vPad * 2f
+                        if (span > 32.dp.toPx()) {
+                            listOf(.25f, .5f, .75f).forEach { frac ->
+                                val sy = vPad + span * frac
+                                drawLine(
+                                    color = primary.copy(alpha = if (dark) .40f else .34f),
+                                    start = Offset(spineX - 1.2.dp.toPx(), sy),
+                                    end = Offset(spineX + 1.2.dp.toPx(), sy),
+                                    strokeWidth = .65.dp.toPx()
+                                )
+                            }
+                        }
+                    }
+                }
+                if (isUserBubble && size.height > 18.dp.toPx()) {
+                    val markX = size.width - 2.4.dp.toPx()
+                    drawLine(
+                        color = primary.copy(alpha = if (dark) .48f else .38f),
+                        start = Offset(markX, 5.dp.toPx()),
+                        end = Offset(markX, size.height - 5.dp.toPx()),
+                        strokeWidth = 1.2.dp.toPx()
+                    )
+                }
+            }
+            EchoFrameOrnament.LetterSlip -> {
+                // 棉纸诗笺：左右对称贴边乌丝栏诗笺竖线与端饰折钩 + 底缘居中留白微点
+                val inset = (if (compact) 2.6.dp else 3.2.dp).toPx()
+                val vPad = (if (compact) 6.dp else 8.dp).toPx().coerceAtMost(size.height * .28f)
+                val barColor = primary.copy(alpha = if (dark) .28f else .22f)
+                val cap = 1.8.dp.toPx()
+                if (!isUserBubble && size.width > inset * 7f && size.height > vPad * 2.4f) {
+                    drawLine(barColor, Offset(inset, vPad), Offset(inset, size.height - vPad), .65.dp.toPx())
+                    drawLine(barColor, Offset(size.width - inset, vPad), Offset(size.width - inset, size.height - vPad), .65.dp.toPx())
+                    drawLine(barColor, Offset(inset, vPad), Offset(inset + cap, vPad), .55.dp.toPx())
+                    drawLine(barColor, Offset(inset, size.height - vPad), Offset(inset + cap, size.height - vPad), .55.dp.toPx())
+                    drawLine(barColor, Offset(size.width - inset - cap, vPad), Offset(size.width - inset, vPad), .55.dp.toPx())
+                    drawLine(barColor, Offset(size.width - inset - cap, size.height - vPad), Offset(size.width - inset, size.height - vPad), .55.dp.toPx())
+                    if (!compact && size.height > 56.dp.toPx()) {
+                        drawCircle(secondary.copy(alpha = if (dark) .38f else .30f), .85.dp.toPx(), Offset(size.width * .5f, size.height - 3.dp.toPx()))
+                    }
+                }
+                if (isUserBubble && size.height > vPad * 2.2f) {
+                    drawRect(
+                        color = primary.copy(alpha = if (dark) .48f else .40f),
+                        topLeft = Offset(0f, vPad),
+                        size = Size(1.4.dp.toPx(), (size.height - vPad * 2f).coerceAtLeast(0f))
+                    )
                 }
             }
             EchoFrameOrnament.BauhausBlock -> {
-                // 构型：左上红/蓝/黄三原色比例条块 + 右下构成均衡小方块
-                val blockW = (if (compact) 12.dp else 18.dp).toPx().coerceAtMost(size.width * .22f)
-                val blockH = (if (compact) 2.2.dp else 2.8.dp).toPx()
-                if (size.width > blockW * 2.2f && size.height > blockH * 4f) {
-                    drawRect(primary.copy(alpha = .94f), Offset(0f, 0f), Size(blockW, blockH))
-                    drawRect(secondary.copy(alpha = .90f), Offset(blockW, 0f), Size(blockW * .45f, blockH))
-                    drawRect(tertiary.copy(alpha = .92f), Offset(blockW * 1.45f, 0f), Size(blockW * .30f, blockH))
-                    if (!compact && size.height > 40.dp.toPx()) {
-                        val sq = 4.dp.toPx()
-                        drawRect(secondary.copy(alpha = .72f), Offset(size.width - sq - 3.dp.toPx(), size.height - sq - 3.dp.toPx()), Size(sq, sq))
-                        drawRect(tertiary.copy(alpha = .78f), Offset(size.width - sq * 2f - 4.5.dp.toPx(), size.height - sq - 3.dp.toPx()), Size(sq * .6f, sq))
+                // 构型：克制优雅的顶部红/蓝/黄三原色几何比例细条 + 宽卡右下极微几何基准方点（不遮挡按钮）
+                val blockW = (if (compact) 11.dp else 16.dp).toPx().coerceAtMost(size.width * .20f)
+                val blockH = (if (compact) 1.6.dp else 2.dp).toPx()
+                if (size.width > blockW * 2.2f && size.height > blockH * 5f) {
+                    drawRect(primary.copy(alpha = .86f), Offset(0f, 0f), Size(blockW, blockH))
+                    drawRect(secondary.copy(alpha = .82f), Offset(blockW, 0f), Size(blockW * .50f, blockH))
+                    drawRect(tertiary.copy(alpha = .86f), Offset(blockW * 1.50f, 0f), Size(blockW * .28f, blockH))
+                    if (!compact && !isUserBubble && size.height > 64.dp.toPx()) {
+                        val sq = 2.6.dp.toPx()
+                        drawRect(
+                            secondary.copy(alpha = .66f),
+                            Offset(size.width - sq - 2.6.dp.toPx(), size.height - sq - 2.6.dp.toPx()),
+                            Size(sq, sq)
+                        )
                     }
                 }
             }

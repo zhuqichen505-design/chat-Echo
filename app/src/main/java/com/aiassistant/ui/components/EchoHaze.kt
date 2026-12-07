@@ -235,7 +235,8 @@ fun Modifier.echoHazePanel(
     tint: Color = Color.Unspecified,
     blurRadius: Dp = EchoTokens.Glass.blurRadiusStandard,
     highlightAlpha: Float = 0.08f,
-    showBorder: Boolean = true
+    showBorder: Boolean = true,
+    showOrnament: Boolean = true
 ): Modifier {
     val colorScheme = MaterialTheme.colorScheme
     if (LocalEchoThemeStyle.current.flatSurfaces) {
@@ -255,7 +256,7 @@ fun Modifier.echoHazePanel(
                     shape
                 ) else Modifier
             )
-            .then(if (showBorder) Modifier.echoThemeFrameOrnament(cornerRadius = ornamentRadius) else Modifier)
+            .then(if (showBorder && showOrnament) Modifier.echoThemeFrameOrnament(cornerRadius = ornamentRadius) else Modifier)
     }
     val isDark = colorScheme.background.luminance() < 0.5f
     val resolvedTint = if (tint != Color.Unspecified) {
@@ -336,6 +337,7 @@ fun EchoLiquidGlassPanel(
     tint: Color = Color.Unspecified,
     blurRadius: Dp = EchoTokens.Glass.blurRadiusStandard,
     showBorder: Boolean = true,
+    showOrnament: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -344,7 +346,8 @@ fun EchoLiquidGlassPanel(
             shape = shape,
             tint = tint,
             blurRadius = blurRadius,
-            showBorder = showBorder
+            showBorder = showBorder,
+            showOrnament = showOrnament
         ),
         content = content
     )
@@ -616,8 +619,7 @@ fun EchoGlassDropdownMenu(
             ) {
                 Surface(
                     modifier = modifier
-                        .echoThemeHardShadow(shape = menuShape)
-                        .echoThemeFrameOrnament(cornerRadius = LocalEchoThemeStyle.current.panelCornerRadius, compact = true),
+                        .echoThemeHardShadow(shape = menuShape),
                     shape = menuShape,
                     color = containerColor,
                     contentColor = colors.onSurface,
@@ -712,8 +714,7 @@ fun EchoAnchoredDropdownPopup(
                     modifier = modifier
                         .then(widthModifier)
                         .heightIn(max = maxHeight)
-                        .echoThemeHardShadow(shape = menuShape)
-                        .echoThemeFrameOrnament(cornerRadius = LocalEchoThemeStyle.current.panelCornerRadius, compact = true),
+                        .echoThemeHardShadow(shape = menuShape),
                     shape = menuShape,
                     color = containerColor,
                     contentColor = colors.onSurface,

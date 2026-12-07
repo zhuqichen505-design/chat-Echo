@@ -95,8 +95,7 @@ private fun HomeNewChatAction(
                     onClick = onNewChat,
                     onLongClick = onConfigureChat,
                     onLongClickLabel = "配置新对话"
-                )
-                .echoThemeFrameOrnament(cornerRadius = themeStyle.panelCornerRadius, compact = true),
+                ),
             shape = actionShape,
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,

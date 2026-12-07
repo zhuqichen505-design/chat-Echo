@@ -200,7 +200,8 @@ fun HistoryScreen(
                         hazeState = hazeState,
                         shape = EchoGlassPagePanelShape,
                         tint = searchTint,
-                        blurRadius = 18.dp
+                        blurRadius = 18.dp,
+                        showOrnament = false
                 ),
                 shape = EchoGlassPagePanelShape,
                 color = searchTint,

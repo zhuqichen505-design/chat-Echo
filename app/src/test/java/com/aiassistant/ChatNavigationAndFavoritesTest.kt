@@ -1,9 +1,13 @@
 package com.aiassistant
 
+import com.aiassistant.domain.model.Attachment
 import com.aiassistant.domain.model.Message
 import com.aiassistant.ui.components.SideAnchorItem
+import com.aiassistant.ui.components.SideAnchorSearchScope
 import com.aiassistant.ui.components.buildAnchorSearchPreview
 import com.aiassistant.ui.components.filterAnchorItems
+import com.aiassistant.ui.components.filterAnchorItemsByScope
+import com.google.gson.Gson
 import com.aiassistant.ui.screens.chat.buildChatAnchorItems
 import com.aiassistant.ui.screens.chat.buildChatSearchAnchorItems
 import com.aiassistant.ui.screens.chat.buildDisplayMessages
@@ -119,6 +123,125 @@ class ChatNavigationAndFavoritesTest {
         val snippet = buildAnchorSearchPreview(longReply, "星河档案馆", maxChars = 24)
         assertTrue("搜索预览必须包含命中词", snippet.contains("星河档案馆"))
         assertTrue("超长正文预览应围绕命中词截断", snippet.length <= 28)
+    }
+
+    @Test
+    fun buildChatAnchorItems_displaysRealFilenamesAndScopeFiltersPromptReplyFileAndAll() {
+        val gson = Gson()
+        val singlePdfJson = gson.toJson(
+            listOf(
+                Attachment(
+                    uri = "content://test/1",
+                    name = "2026季度财务报告.pdf",
+                    mimeType = "application/pdf",
+                    textContent = "本季度营收同比增长 24%"
+                )
+            )
+        )
+        val multiFilesJson = gson.toJson(
+            listOf(
+                Attachment(
+                    uri = "content://test/2",
+                    name = "方案A.docx",
+                    mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ),
+                Attachment(
+                    uri = "content://test/3",
+                    name = "架构图.png",
+                    mimeType = "image/png",
+                    ocrText = "网关与索引服务拓扑"
+                )
+            )
+        )
+        val displayItems = buildDisplayMessages(
+            listOf(
+                Message(
+                    id = 1L,
+                    conversationId = 1L,
+                    role = "user",
+                    content = "",
+                    attachments = singlePdfJson,
+                    createdAt = 100L
+                ),
+                message(id = 2L, role = "assistant", content = "已收到你的财务报告，下面总结核心指标。", createdAt = 200L),
+                Message(
+                    id = 3L,
+                    conversationId = 1L,
+                    role = "user",
+                    content = "结合这两个文件给出评审意见",
+                    attachments = multiFilesJson,
+                    createdAt = 300L
+                ),
+                message(id = 4L, role = "assistant", content = "方案 A 架构清晰，建议补充缓存容灾。", createdAt = 400L),
+                message(id = 5L, role = "user", content = "纯文本提问：如何优化延迟？", createdAt = 500L)
+            ),
+            emptyMap()
+        )
+
+        val promptAnchors = buildChatAnchorItems(displayItems)
+        val searchAnchors = buildChatSearchAnchorItems(displayItems)
+
+        // 1. 纯文件发送记录直接显示真实文件名而非“我的提问”，且具备附件标注元数据
+        assertEquals(3, promptAnchors.size)
+        assertEquals("2026季度财务报告.pdf", promptAnchors[0].title)
+        assertTrue(promptAnchors[0].hasAttachments)
+        assertEquals(listOf("2026季度财务报告.pdf"), promptAnchors[0].attachmentNames)
+
+        // 2. 文字+文件消息保留提问摘要，同时保留完整附件名列表
+        assertEquals("结合这两个文件给出评审意见", promptAnchors[1].title)
+        assertTrue(promptAnchors[1].hasAttachments)
+        assertEquals(listOf("方案A.docx", "架构图.png"), promptAnchors[1].attachmentNames)
+
+        // 3. 纯文本消息无文件标识
+        assertTrue(!promptAnchors[2].hasAttachments)
+
+        // 4. 全量搜索索引不再丢弃纯文件消息
+        assertEquals(5, searchAnchors.size)
+        assertEquals("2026季度财务报告.pdf", searchAnchors[0].title)
+
+        // 5. 四档范围筛选（全部 / 提问 / 回复 / 文件）在空词与有词状态下均精准生效
+        assertEquals(
+            "ALL 空词保持默认提问列表",
+            listOf(0, 2, 4),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "", SideAnchorSearchScope.ALL).map { it.itemIndex }
+        )
+        assertEquals(
+            "PROMPT 仅保留提问",
+            listOf(0, 2, 4),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "", SideAnchorSearchScope.PROMPT).map { it.itemIndex }
+        )
+        assertEquals(
+            "REPLY 仅保留回复",
+            listOf(1, 3),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "", SideAnchorSearchScope.REPLY).map { it.itemIndex }
+        )
+        assertEquals(
+            "FILE 仅保留包含文件的记录",
+            listOf(0, 2),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "", SideAnchorSearchScope.FILE).map { it.itemIndex }
+        )
+        assertEquals(
+            "FILE 范围按文件名检索",
+            listOf(0),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "财务报告", SideAnchorSearchScope.FILE).map { it.itemIndex }
+        )
+        assertEquals(
+            "FILE 范围按 OCR / 正文检索",
+            listOf(2),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "拓扑", SideAnchorSearchScope.FILE).map { it.itemIndex }
+        )
+        assertEquals(
+            "REPLY 范围按回复内容检索不误命中提问",
+            listOf(1),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "财务报告", SideAnchorSearchScope.REPLY).map { it.itemIndex }
+        )
+        assertEquals(
+            "ALL 范围带词跨提问/回复/文件检索",
+            listOf(0, 1),
+            filterAnchorItemsByScope(promptAnchors, searchAnchors, "财务报告", SideAnchorSearchScope.ALL).map { it.itemIndex }
+        )
+        val filePreview = buildAnchorSearchPreview(searchAnchors[0], "财务报告", scope = SideAnchorSearchScope.FILE)
+        assertTrue(filePreview.contains("2026季度财务报告.pdf"))
     }
 
     // ==================== 收藏 ====================
