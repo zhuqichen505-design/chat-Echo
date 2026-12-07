@@ -27,6 +27,8 @@
 
 APK 元数据与审计：`Echo-v2.9.18.apk` 46,147,147 字节（较 2.9.17 +0 字节），SHA-256 `b35f8a35f0174fddd381df8112cc743895f48ede3fa18b42359264e1cda82a59`；`com.aiassistant`、2.9.18/253、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；446 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 181 张位图均与 2.9.17 逐字节一致；DEX 8,635,240 字节（+12,744 字节），唯一字符串 36,133 条（较 2.9.17 +102 / -68），36 条新增可读中文与 66 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装及 6 项视觉交互实测待人工复验。
 
+发布核验：版本提交 `43a157f7ae36dde6a14407c3198a19d2b4d2b63f` 与 annotated 标签 `v2.9.18`（对象 `02dfeefcd80837d302ddbf39fe6a1475b8cfec57`）已推送，`git ls-remote` 核验远端 main 与 peeled 标签均指向该提交；GitHub Release `v2.9.18` 已发布为 Latest，唯一附件 `Echo-v2.9.18.apk` 平台 digest（`sha256:b35f8a35f0174fddd381df8112cc743895f48ede3fa18b42359264e1cda82a59`）与独立下载 SHA-256 及大小（46,147,147 字节）一致，正文与 `release-notes/latest.md` 同步；按仅保留最新版策略已撤下远端旧 `v2.9.17` Release 及远端旧标签 `v2.9.17`，本机全部历史标签（含 `v2.9.17` 对象 `bcb387e`）与全部历史 APK 保留（263 文件 / 262 APK）。
+
 ## 2026-12-07 · 发布 Echo 2.9.17（多轮历史附件持续可读、零依赖 Office/全页 PDF 解析、放开文本/PDF 长度限制与轻量文件预览）
 
 版本由 2.9.16/251 递增至 2.9.17/252（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
