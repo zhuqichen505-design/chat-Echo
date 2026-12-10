@@ -254,23 +254,16 @@ internal fun ChatSettingsSystemPromptSection(
                 }
             }
         }
-        OutlinedTextField(
+        com.aiassistant.ui.components.EchoScrollableTextEditor(
             value = promptTextFieldValue,
             onValueChange = onPromptChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(
-                    min = if (isExpanded) 220.dp else 118.dp,
-                    max = if (isExpanded) 360.dp else 160.dp
-                ),
-            placeholder = { Text("例如：你是一个专业、简洁、可靠的助手。") },
-            maxLines = if (isExpanded) 16 else 8,
-            shape = RoundedCornerShape(14.dp),
-            colors = glassTextFieldColors(
-                contentColor = contentColor,
-                secondaryColor = secondaryColor,
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.74f)
-            )
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = "例如：你是一个专业、简洁、可靠的助手。",
+            minHeight = if (isExpanded) 220.dp else 118.dp,
+            maxHeight = if (isExpanded) 360.dp else 160.dp,
+            contentColor = contentColor,
+            secondaryColor = secondaryColor,
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.74f)
         )
     }
 }
@@ -644,15 +637,13 @@ fun ChatSettingsSessionMemorySection(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
+                    com.aiassistant.ui.components.EchoScrollableTextEditor(
                         value = addMemoryText,
                         onValueChange = { addMemoryText = it },
-                        placeholder = { Text("输入此会话的专属设定或约束...", style = MaterialTheme.typography.bodySmall) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 68.dp, max = 140.dp),
-                        maxLines = 4,
-                        shape = RoundedCornerShape(10.dp),
+                        placeholder = "输入此会话的专属设定或约束...",
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = 88.dp,
+                        maxHeight = 200.dp,
                         textStyle = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -691,14 +682,12 @@ fun ChatSettingsSessionMemorySection(
                 Text("编辑会话专属设定与规则", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             },
             content = {
-                OutlinedTextField(
+                com.aiassistant.ui.components.EchoScrollableTextEditor(
                     value = editMemoryText,
                     onValueChange = { editMemoryText = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 68.dp, max = 140.dp),
-                    maxLines = 4,
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    minHeight = 88.dp,
+                    maxHeight = 200.dp,
                     textStyle = MaterialTheme.typography.bodyMedium
                 )
             },

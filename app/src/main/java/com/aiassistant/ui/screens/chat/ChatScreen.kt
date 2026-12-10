@@ -208,10 +208,31 @@ internal const val CHAT_ERROR_BANNER_MIN_HEIGHT_DP = 140f
 internal const val CHAT_ERROR_BANNER_MAX_HEIGHT_DP = 220f
 internal const val CHAT_ERROR_CARD_BODY_MAX_HEIGHT_DP = 260
 internal const val CHAT_LIVE_ERRORS_MAX_HEIGHT_DP = 180
+internal const val CHAT_TOP_BAR_ACTION_BUTTON_SIZE_DP = 44
 
 /** 对话页顶部悬浮报错窗口正文区最大高度：按屏幕高度比例自适应，并钳制在合理区间内，杜绝占满全屏。 */
 internal fun computeChatErrorBannerBodyMaxHeightDp(viewportHeightDp: Float): Float =
     (viewportHeightDp * 0.28f).coerceIn(CHAT_ERROR_BANNER_MIN_HEIGHT_DP, CHAT_ERROR_BANNER_MAX_HEIGHT_DP)
+
+/**
+ * 计算对话页顶部悬浮区总避让高度：
+ * - 工具栏显示且未开多标签：56dp 工具栏 + 12dp 纵向边距 = 68dp；
+ * - 工具栏显示且开启多标签（与工具栏融为一体）：额外 1dp 分隔线 + 40dp 标签行 = 109dp；
+ * - 隐藏工具栏与输入栏（无论是否独立显示标签栏，均占单行 40dp + 12dp 边距 = 52dp）；
+ * - 若有报错横幅则额外累加 60dp。
+ */
+internal fun computeChatTopFloatingBarHeightDp(
+    isBarsHidden: Boolean,
+    hasMultipleTabs: Boolean,
+    hasError: Boolean
+): Float {
+    val base = when {
+        isBarsHidden -> 52f
+        hasMultipleTabs -> 109f
+        else -> 68f
+    }
+    return base + if (hasError) 60f else 0f
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -224,15 +245,21 @@ fun ChatScreen(
     /** 从搜索结果进入时携带的命中消息 id：加载完成后滚动到该消息，0/null 表示普通打开。 */
     focusMessageId: Long? = null
 ) {
-    var dualState by rememberSaveable(conversationId, stateSaver = ChatDualSlotStateSaver) {
-        mutableStateOf(ChatDualSlotState(primaryId = conversationId))
+    val hostContext = LocalContext.current
+    var tabState by rememberSaveable(conversationId, stateSaver = ChatTabBarStateSaver) {
+        mutableStateOf(ChatTabBarState(primaryId = conversationId))
     }
+    var isBarsHidden by rememberSaveable(conversationId) { mutableStateOf(false) }
     val allConversations by AiAssistantApp.instance.repository.getAllConversations().collectAsState(initial = emptyList())
+    val hiddenConversations by AiAssistantApp.instance.repository.getHiddenConversations().collectAsState(initial = emptyList())
     val generatingIds by com.aiassistant.data.repository.ChatGenerationManager.generatingIds.collectAsState()
-    LaunchedEffect(allConversations) {
-        if (allConversations.isNotEmpty()) {
-            val existingIds = allConversations.map { it.id }.toSet()
-            dualState = ChatDualSlotReducer.reconcileWithExistingIds(dualState, existingIds)
+    LaunchedEffect(allConversations, hiddenConversations) {
+        if (allConversations.isNotEmpty() || hiddenConversations.isNotEmpty()) {
+            val existingIds = buildSet {
+                allConversations.forEach { add(it.id) }
+                hiddenConversations.forEach { add(it.id) }
+            }
+            tabState = ChatTabBarReducer.reconcileWithExistingIds(tabState, existingIds)
         }
     }
 
@@ -242,17 +269,30 @@ fun ChatScreen(
     val initializedScrollIds = remember(conversationId) {
         mutableStateMapOf<Long, Boolean>()
     }
-    var showDualPickerDialog by remember { mutableStateOf(false) }
+    var showTabPickerDialog by remember { mutableStateOf(false) }
+    var tabPickerTargetSlot by remember { mutableStateOf<Int?>(null) }
 
-    val activeId = dualState.activeConversationId
+    val activeId = tabState.activeConversationId
     val activeListState = listStates.getOrPut(activeId) { androidx.compose.foundation.lazy.LazyListState() }
-    val primaryTitleFromDb = remember(allConversations, dualState.primaryId) {
-        allConversations.firstOrNull { it.id == dualState.primaryId }?.title.orEmpty()
-    }
-    val secondaryTitleFromDb = remember(allConversations, dualState.secondaryId) {
-        dualState.secondaryId?.let { id -> allConversations.firstOrNull { it.id == id }?.title }.orEmpty()
+    val titleByConversationId = remember(allConversations, hiddenConversations) {
+        buildMap {
+            allConversations.forEach { put(it.id, it.title) }
+            hiddenConversations.forEach { put(it.id, it.title) }
+        }
     }
     val pickerHazeState = rememberEchoHazeState()
+
+    fun openConversationInNewTab(targetId: Long) {
+        val result = ChatTabBarReducer.openInNewTab(tabState, targetId, switchToTab = true)
+        tabState = result.state
+        if (result.replacedConversationId != null) {
+            Toast.makeText(
+                hostContext,
+                "已达 $MAX_CHAT_TABS 个标签页上限，已替换未激活标签页并打开",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         key(activeId) {
@@ -261,20 +301,23 @@ fun ChatScreen(
                 listState = activeListState,
                 initialScrollCompleted = initializedScrollIds[activeId] == true,
                 onInitialScrollCompleted = { initializedScrollIds[activeId] = true },
-                dualSlotState = dualState,
-                primaryTitleFallback = primaryTitleFromDb,
-                secondaryTitleFallback = secondaryTitleFromDb,
-                primaryGenerating = dualState.primaryId in generatingIds,
-                secondaryGenerating = dualState.secondaryId != null && dualState.secondaryId in generatingIds,
-                onOpenDualPicker = { showDualPickerDialog = true },
-                onSelectDualSlot = { slot ->
-                    dualState = ChatDualSlotReducer.selectSlot(dualState, slot)
+                tabState = tabState,
+                titleByConversationId = titleByConversationId,
+                generatingIds = generatingIds,
+                isBarsHidden = isBarsHidden,
+                onBarsHiddenChange = { isBarsHidden = it },
+                onOpenTabPicker = { targetSlot ->
+                    tabPickerTargetSlot = targetSlot
+                    showTabPickerDialog = true
                 },
-                onToggleDualSlot = {
-                    dualState = ChatDualSlotReducer.toggleActiveSlot(dualState)
+                onSelectTab = { index ->
+                    tabState = ChatTabBarReducer.selectTab(tabState, index)
                 },
-                onCloseDualMode = {
-                    dualState = ChatDualSlotReducer.clearSecondary(dualState)
+                onCloseTabBar = {
+                    tabState = ChatTabBarReducer.closeTabBar(tabState)
+                },
+                onOpenInNewTab = { targetId ->
+                    openConversationInNewTab(targetId)
                 },
                 onNavigateBack = onNavigateBack,
                 onNavigateToChat = onNavigateToChat,
@@ -284,25 +327,36 @@ fun ChatScreen(
             )
         }
 
-        if (showDualPickerDialog) {
-            BackHandler { showDualPickerDialog = false }
-            DualConversationPickerDialog(
+        if (showTabPickerDialog) {
+            BackHandler { showTabPickerDialog = false }
+            ConversationTabPickerDialog(
                 hazeState = pickerHazeState,
                 conversations = allConversations,
-                primaryConversationId = dualState.primaryId,
-                currentSecondaryId = dualState.secondaryId,
+                tabState = tabState,
+                titleByConversationId = titleByConversationId,
+                initialTargetSlot = tabPickerTargetSlot,
                 generatingIds = generatingIds,
-                onSelectSecondary = { targetId ->
-                    dualState = ChatDualSlotReducer.bindSecondary(
-                        state = dualState,
+                onAddTab = { targetId ->
+                    openConversationInNewTab(targetId)
+                },
+                onReplaceTab = { slotIndex, targetId ->
+                    tabState = ChatTabBarReducer.replaceTab(
+                        state = tabState,
+                        slotIndex = slotIndex,
                         targetId = targetId,
-                        switchToSecondary = true
+                        switchToTab = true
                     )
                 },
-                onClearSecondary = {
-                    dualState = ChatDualSlotReducer.clearSecondary(dualState)
+                onSelectTab = { index ->
+                    tabState = ChatTabBarReducer.selectTab(tabState, index)
                 },
-                onDismiss = { showDualPickerDialog = false }
+                onCloseTab = { index ->
+                    tabState = ChatTabBarReducer.closeTab(tabState, index)
+                },
+                onCloseTabBar = {
+                    tabState = ChatTabBarReducer.closeTabBar(tabState)
+                },
+                onDismiss = { showTabPickerDialog = false }
             )
         }
     }
@@ -315,15 +369,15 @@ private fun ChatScreenContent(
     listState: androidx.compose.foundation.lazy.LazyListState,
     initialScrollCompleted: Boolean,
     onInitialScrollCompleted: () -> Unit,
-    dualSlotState: ChatDualSlotState,
-    primaryTitleFallback: String,
-    secondaryTitleFallback: String,
-    primaryGenerating: Boolean,
-    secondaryGenerating: Boolean,
-    onOpenDualPicker: () -> Unit,
-    onSelectDualSlot: (DualChatSlot) -> Unit,
-    onToggleDualSlot: () -> Unit,
-    onCloseDualMode: () -> Unit,
+    tabState: ChatTabBarState,
+    titleByConversationId: Map<Long, String>,
+    generatingIds: Set<Long>,
+    isBarsHidden: Boolean,
+    onBarsHiddenChange: (Boolean) -> Unit,
+    onOpenTabPicker: (Int?) -> Unit,
+    onSelectTab: (Int) -> Unit,
+    onCloseTabBar: () -> Unit,
+    onOpenInNewTab: (Long) -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToChat: (Long) -> Unit = {},
     onNavigateToRoleplayMemory: (Long) -> Unit = {},
@@ -452,7 +506,6 @@ private fun ChatScreenContent(
     var preserveScrollForBranchGeneration by remember { mutableStateOf(false) }
     var streamingBranchGroupId by remember(viewModel) { mutableStateOf(activeStreamingBranchGroupId(conversationId)) }
     var autoFollowOutput by remember { mutableStateOf(true) }
-    var isBarsHidden by remember(conversationId) { mutableStateOf(false) }
     var branchSuccessDialog by remember { mutableStateOf<BranchSuccessDialogState?>(null) }
     val messageQueue by viewModel.messageQueue.collectAsState()
     val isQueuePaused by viewModel.isQueuePaused.collectAsState()
@@ -546,7 +599,7 @@ private fun ChatScreenContent(
             showStorySmartAnalyzeDialog -> showStorySmartAnalyzeDialog = false
             showPlotActionDialog -> showPlotActionDialog = false
             isBarsHidden -> {
-                isBarsHidden = false
+                onBarsHiddenChange(false)
             }
             showThinkingPopover -> {
                 showThinkingPopover = false
@@ -1262,7 +1315,7 @@ private fun ChatScreenContent(
                     apiType = currentModelOption?.apiType ?: "openai",
                     reasoningCapability = currentModelOption?.reasoningCapability,
                     isBarsHidden = isBarsHidden,
-                    onBarsHiddenChange = { isBarsHidden = it },
+                    onBarsHiddenChange = onBarsHiddenChange,
                     horizontalInset = chatGutter
                 )
                 }
@@ -1282,8 +1335,11 @@ private fun ChatScreenContent(
             val listBottomPadding = paddingValues.calculateBottomPadding() + 4.dp
             val statusBarTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val errorBannerBodyMaxHeight = computeChatErrorBannerBodyMaxHeightDp(maxHeight.value).dp
-            val dualBarExtraHeight = if (dualSlotState.isPaired && !isBarsHidden) 46.dp else 0.dp
-            val topFloatingBarHeight = 68.dp + dualBarExtraHeight + (if (error != null) 60.dp else 0.dp)
+            val topFloatingBarHeight = computeChatTopFloatingBarHeightDp(
+                isBarsHidden = isBarsHidden,
+                hasMultipleTabs = tabState.hasMultipleTabs,
+                hasError = error != null
+            ).dp
 
             // 1. 底层：全屏贯通的消息列表，向上滚动时平滑穿透悬浮顶栏与错误提示
             BoxWithConstraints(
@@ -1707,6 +1763,22 @@ private fun ChatScreenContent(
                 fallbackSurface = readableBackdrops.top
             )
 
+            val resolvedTabs = remember(tabState.tabIds, tabState.activeIndex, uiState.conversationTitle, titleByConversationId, generatingIds, isGenerating) {
+                tabState.tabIds.mapIndexed { index, id ->
+                    val fallbackTitle = titleByConversationId[id].orEmpty()
+                    val title = if (index == tabState.activeIndex) {
+                        uiState.conversationTitle.ifBlank { fallbackTitle }
+                    } else {
+                        fallbackTitle
+                    }
+                    ChatTabItemDisplay(
+                        conversationId = id,
+                        title = title,
+                        isGenerating = (id in generatingIds) || (index == tabState.activeIndex && isGenerating)
+                    )
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1741,40 +1813,60 @@ private fun ChatScreenContent(
                         )
                         val topPulseColor = MaterialTheme.colorScheme.primary
                         val topRestoreShape = EchoGlassIconButtonShape
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 2.dp, top = 2.dp)
-                                .size(34.dp),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Canvas(modifier = Modifier.matchParentSize()) {
-                                val strokeWidth = 1.2.dp.toPx()
-                                val outline = topRestoreShape.createOutline(size, layoutDirection, this)
-                                withTransform({
-                                    scale(topPulseScale, topPulseScale, pivot = center)
-                                }) {
-                                    drawOutline(
-                                        outline = outline,
-                                        color = topPulseColor.copy(alpha = topPulseAlpha),
-                                        style = Stroke(width = strokeWidth)
-                                    )
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 2.dp)
+                                    .size(40.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(modifier = Modifier.matchParentSize()) {
+                                    val strokeWidth = 1.2.dp.toPx()
+                                    val outline = topRestoreShape.createOutline(size, layoutDirection, this)
+                                    withTransform({
+                                        scale(topPulseScale, topPulseScale, pivot = center)
+                                    }) {
+                                        drawOutline(
+                                            outline = outline,
+                                            color = topPulseColor.copy(alpha = topPulseAlpha),
+                                            style = Stroke(width = strokeWidth)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = { onBarsHiddenChange(false) },
+                                    shape = topRestoreShape,
+                                    color = glass.control,
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                    border = BorderStroke(if (LocalEchoThemeStyle.current.strongOutline) 1.6.dp else 1.2.dp, glass.outlineSelected),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "取消隐藏并恢复顶部栏",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
-                            Surface(
-                                onClick = { isBarsHidden = false },
-                                shape = topRestoreShape,
-                                color = glass.control,
-                                contentColor = MaterialTheme.colorScheme.primary,
-                                border = BorderStroke(if (LocalEchoThemeStyle.current.strongOutline) 1.6.dp else 1.2.dp, glass.outlineSelected),
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "取消隐藏并恢复顶部栏",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                            if (tabState.hasMultipleTabs) {
+                                StandaloneConversationTabBar(
+                                    hazeState = hazeState,
+                                    toolbarTint = toolbarTint,
+                                    toolbarContentColor = toolbarContentColor,
+                                    tabs = resolvedTabs,
+                                    activeIndex = tabState.activeIndex,
+                                    onSelectTab = onSelectTab,
+                                    onLongClickTab = { slot -> onOpenTabPicker(slot) },
+                                    onOpenReplacePicker = { onOpenTabPicker(tabState.activeIndex) },
+                                    onCloseTabBar = onCloseTabBar,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     } else {
@@ -1796,121 +1888,115 @@ private fun ChatScreenContent(
                             tonalElevation = 0.dp,
                             shadowElevation = 0.dp
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = { viewModel.leaveConversation(onNavigateBack) },
-                                    modifier = Modifier.size(48.dp)
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp)
+                                        .padding(horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                                }
-                                ChatHeaderTitle(
-                                    title = uiState.conversationTitle.ifBlank { "新对话" },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                    onLongClick = {
-                                        renameTargetId = conversationId
-                                        renameText = uiState.conversationTitle
-                                        showRenameDialog = true
+                                    IconButton(
+                                        onClick = { viewModel.leaveConversation(onNavigateBack) },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                                     }
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (dualSlotState.isPaired) {
-                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                                            } else {
-                                                Color.Transparent
+                                    ChatHeaderTitle(
+                                        title = uiState.conversationTitle.ifBlank { "新对话" },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
+                                        onLongClick = {
+                                            renameTargetId = conversationId
+                                            renameText = uiState.conversationTitle
+                                            showRenameDialog = true
+                                        }
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(0.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(CHAT_TOP_BAR_ACTION_BUTTON_SIZE_DP.dp)
+                                                .clip(CircleShape)
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        if (tabState.canAddTab) {
+                                                            onOpenTabPicker(null)
+                                                        } else {
+                                                            onOpenTabPicker(tabState.activeIndex)
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        onOpenTabPicker(if (tabState.hasMultipleTabs) tabState.activeIndex else null)
+                                                    },
+                                                    onLongClickLabel = "管理对话标签页"
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = EchoAddTabIcon,
+                                                contentDescription = "添加对话标签页",
+                                                tint = toolbarContentColor,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        ContextUsageButton(
+                                            usage = contextUsage.usage,
+                                            canCompress = contextUsage.usage?.canCompress == true,
+                                            buttonSize = CHAT_TOP_BAR_ACTION_BUTTON_SIZE_DP.dp,
+                                            onClick = {
+                                                viewModel.refreshContextUsage()
+                                                showContextUsageDialog = true
                                             }
                                         )
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (dualSlotState.isPaired) {
-                                                    onToggleDualSlot()
-                                                } else {
-                                                    onOpenDualPicker()
-                                                }
-                                            },
-                                            onLongClick = onOpenDualPicker,
-                                            onLongClickLabel = "选择或更换对照对话"
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SwapHoriz,
-                                        contentDescription = if (dualSlotState.isPaired) "一键切换两个对话（长按更换）" else "绑定第二对话快速切换",
-                                        tint = if (dualSlotState.isPaired) MaterialTheme.colorScheme.primary else toolbarContentColor,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                                ContextUsageButton(
-                                    usage = contextUsage.usage,
-                                    canCompress = contextUsage.usage?.canCompress == true,
-                                    onClick = {
-                                        viewModel.refreshContextUsage()
-                                        showContextUsageDialog = true
+                                        if (uiState.isRoleplay) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(CHAT_TOP_BAR_ACTION_BUTTON_SIZE_DP.dp)
+                                                    .echoShapeClick(CircleShape, onClick = { showStoryManagerDialog = true }),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.AutoStories,
+                                                    contentDescription = "故事创作与参数设置",
+                                                    tint = toolbarContentColor,
+                                                    modifier = Modifier.size(23.dp)
+                                                )
+                                            }
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(CHAT_TOP_BAR_ACTION_BUTTON_SIZE_DP.dp)
+                                                    .echoShapeClick(CircleShape, onClick = { showSettingsDialog = true }),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Tune,
+                                                    contentDescription = "对话设置",
+                                                    tint = toolbarContentColor,
+                                                    modifier = Modifier.size(23.dp)
+                                                )
+                                            }
+                                        }
                                     }
+                                }
+                                AttachedConversationTabSection(
+                                    visible = tabState.hasMultipleTabs,
+                                    tabs = resolvedTabs,
+                                    activeIndex = tabState.activeIndex,
+                                    toolbarContentColor = toolbarContentColor,
+                                    onSelectTab = onSelectTab,
+                                    onLongClickTab = { slot -> onOpenTabPicker(slot) },
+                                    onOpenReplacePicker = { onOpenTabPicker(tabState.activeIndex) },
+                                    onCloseTabBar = onCloseTabBar
                                 )
-                                if (uiState.isRoleplay) {
-                                    IconButton(
-                                        onClick = { showStoryManagerDialog = true },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.AutoStories,
-                                            contentDescription = "故事创作与参数设置",
-                                            tint = toolbarContentColor
-                                        )
-                                    }
-                                } else {
-                                    IconButton(
-                                        onClick = { showSettingsDialog = true },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Tune,
-                                            contentDescription = "对话设置",
-                                            tint = toolbarContentColor
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
                 }
-
-                val resolvedPrimaryTitle = if (dualSlotState.activeSlot == DualChatSlot.PRIMARY) {
-                    uiState.conversationTitle.ifBlank { primaryTitleFallback }
-                } else {
-                    primaryTitleFallback
-                }
-                val resolvedSecondaryTitle = if (dualSlotState.activeSlot == DualChatSlot.SECONDARY) {
-                    uiState.conversationTitle.ifBlank { secondaryTitleFallback }
-                } else {
-                    secondaryTitleFallback
-                }
-                DualConversationBar(
-                    visible = dualSlotState.isPaired && !isBarsHidden,
-                    hazeState = hazeState,
-                    toolbarTint = toolbarTint,
-                    toolbarContentColor = toolbarContentColor,
-                    activeSlot = dualSlotState.activeSlot,
-                    primaryTitle = resolvedPrimaryTitle,
-                    secondaryTitle = resolvedSecondaryTitle,
-                    primaryGenerating = primaryGenerating || (dualSlotState.activeSlot == DualChatSlot.PRIMARY && isGenerating),
-                    secondaryGenerating = secondaryGenerating || (dualSlotState.activeSlot == DualChatSlot.SECONDARY && isGenerating),
-                    onSelectSlot = onSelectDualSlot,
-                    onChangeSecondary = onOpenDualPicker,
-                    onCloseDualMode = onCloseDualMode
-                )
 
                 // 应用设定/时间线成功与失败横幅：统一显示在页面上方（紧邻顶栏），不再在底部弹出
                 LaunchedEffect(settingApplyNotice?.id) {
@@ -3215,7 +3301,7 @@ private fun ChatScreenContent(
                     )
                 }
             },
-            text = {
+            content = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -3263,28 +3349,41 @@ private fun ChatScreenContent(
                         }
                     }
                     Text(
-                        text = "长按分支名称可重命名。您可以留在当前对话，或跳转到新分支。",
+                        text = "长按分支名称可重命名。您可以留在当前对话、在新标签页打开，或直接跳转到新分支。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val newId = dialogState.newConversationId
-                        branchSuccessDialog = null
-                        onNavigateToChat(newId)
+            buttons = {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = { branchSuccessDialog = null }
+                    ) {
+                        Text("确定", maxLines = 1)
                     }
-                ) {
-                    Text("跳转到新对话")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { branchSuccessDialog = null }
-                ) {
-                    Text("确定")
+                    OutlinedButton(
+                        onClick = {
+                            val newId = dialogState.newConversationId
+                            branchSuccessDialog = null
+                            onOpenInNewTab(newId)
+                        }
+                    ) {
+                        Text("在新标签页打开", maxLines = 1)
+                    }
+                    Button(
+                        onClick = {
+                            val newId = dialogState.newConversationId
+                            branchSuccessDialog = null
+                            onNavigateToChat(newId)
+                        }
+                    ) {
+                        Text("跳转到新对话", maxLines = 1)
+                    }
                 }
             }
         )

@@ -331,15 +331,19 @@ fun StoryUnifiedSettingsDialog(
                                         modifier = Modifier.fillMaxWidth().padding(EchoTokens.Spacing.md),
                                         verticalArrangement = Arrangement.spacedBy(EchoTokens.Spacing.sm)
                                     ) {
-                                        OutlinedTextField(
+                                        Text(
+                                            text = "视角、文风、边界与当前写作目标",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        com.aiassistant.ui.components.EchoScrollableTextEditor(
                                             value = draft.instructions,
                                             onValueChange = { draft = draft.copy(instructions = it) },
                                             modifier = Modifier.fillMaxWidth(),
-                                            minLines = 3,
-                                            maxLines = 8,
-                                            label = { Text("视角、文风、边界与当前写作目标") },
-                                            placeholder = { Text("例如：使用第三人称限知视角；保留我的行动决定；本章写到调查队抵达旧车站。") },
-                                            shape = EchoTokens.Radius.shapeSm
+                                            placeholder = "例如：使用第三人称限知视角；保留我的行动决定；本章写到调查队抵达旧车站。",
+                                            minHeight = 100.dp,
+                                            maxHeight = 240.dp,
+                                            textStyle = MaterialTheme.typography.bodyMedium
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),

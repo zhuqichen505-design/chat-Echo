@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
@@ -2908,52 +2909,190 @@ class UiPolishRegressionTest {
     }
 
     @Test
-    fun dualChatSlotReducerHandlesBindToggleSelectCloseAndExternalDeletion() {
-        val initial = com.aiassistant.ui.screens.chat.ChatDualSlotState(primaryId = 10L)
-        assertFalse(initial.isPaired)
+    fun conversationTabBarReducerSupportsThreeTabsReplaceCloseReconcileAndIcons() {
+        val initial = com.aiassistant.ui.screens.chat.ChatTabBarState(primaryId = 10L)
+        assertFalse(initial.hasMultipleTabs)
+        assertTrue(initial.canAddTab)
         assertEquals(10L, initial.activeConversationId)
-        assertEquals(null, initial.inactiveConversationId)
+        assertEquals(listOf(10L), initial.tabIds)
 
-        // 绑定自身或无效 ID 不得形成双对话
-        val selfBind = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.bindSecondary(initial, 10L)
-        assertFalse(selfBind.isPaired)
-        assertEquals(10L, selfBind.activeConversationId)
-        val invalidBind = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.bindSecondary(initial, 0L)
-        assertFalse(invalidBind.isPaired)
+        // 绑定自身或无效 ID 不得形成多标签
+        val selfAdd = com.aiassistant.ui.screens.chat.ChatTabBarReducer.openInNewTab(initial, 10L)
+        assertFalse(selfAdd.state.hasMultipleTabs)
+        assertEquals(10L, selfAdd.state.activeConversationId)
+        assertEquals(null, selfAdd.replacedConversationId)
+        val invalidAdd = com.aiassistant.ui.screens.chat.ChatTabBarReducer.openInNewTab(initial, 0L)
+        assertFalse(invalidAdd.state.hasMultipleTabs)
 
-        // 绑定对话 B 并立即切换至 B
-        val paired = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.bindSecondary(initial, 20L, switchToSecondary = true)
-        assertTrue(paired.isPaired)
-        assertEquals(20L, paired.activeConversationId)
-        assertEquals(10L, paired.inactiveConversationId)
-        assertEquals(com.aiassistant.ui.screens.chat.DualChatSlot.SECONDARY, paired.activeSlot)
+        // 添加第 2、第 3 个对话标签页
+        val twoTabs = com.aiassistant.ui.screens.chat.ChatTabBarReducer.openInNewTab(initial, 20L, switchToTab = true)
+        assertTrue(twoTabs.state.hasMultipleTabs)
+        assertTrue(twoTabs.state.canAddTab)
+        assertEquals(listOf(10L, 20L), twoTabs.state.tabIds)
+        assertEquals(20L, twoTabs.state.activeConversationId)
+        assertEquals(null, twoTabs.replacedConversationId)
 
-        // 一键交替切换 A / B
-        val toggledBack = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.toggleActiveSlot(paired)
-        assertEquals(10L, toggledBack.activeConversationId)
-        assertEquals(20L, toggledBack.inactiveConversationId)
-        val toggledAgain = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.toggleActiveSlot(toggledBack)
-        assertEquals(20L, toggledAgain.activeConversationId)
+        val threeTabs = com.aiassistant.ui.screens.chat.ChatTabBarReducer.openInNewTab(twoTabs.state, 30L, switchToTab = true)
+        assertTrue(threeTabs.state.hasMultipleTabs)
+        assertFalse("达到 3 个对话上限后不可继续无损新增", threeTabs.state.canAddTab)
+        assertEquals(listOf(10L, 20L, 30L), threeTabs.state.tabIds)
+        assertEquals(30L, threeTabs.state.activeConversationId)
+        assertEquals(null, threeTabs.replacedConversationId)
 
-        // 显式选择槽位
-        val selectedA = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.selectSlot(
-            toggledAgain, com.aiassistant.ui.screens.chat.DualChatSlot.PRIMARY
+        // 切换到已打开的标签页 1，不重复新增
+        val focusedTab1 = com.aiassistant.ui.screens.chat.ChatTabBarReducer.openInNewTab(threeTabs.state, 10L, switchToTab = true)
+        assertEquals(listOf(10L, 20L, 30L), focusedTab1.state.tabIds)
+        assertEquals(10L, focusedTab1.state.activeConversationId)
+        assertEquals(0, focusedTab1.state.activeIndex)
+
+        // 已满 3 个标签页时以「在新标签页打开」打开第 4 个分支：保留当前激活标签(10)，替换最后非激活标签(30)
+        val branchFourth = com.aiassistant.ui.screens.chat.ChatTabBarReducer.openInNewTab(focusedTab1.state, 40L, switchToTab = true)
+        assertEquals(30L, branchFourth.replacedConversationId)
+        assertEquals(listOf(10L, 20L, 40L), branchFourth.state.tabIds)
+        assertEquals(40L, branchFourth.state.activeConversationId)
+        assertTrue("源对话必须保留以便与新分支对照", 10L in branchFourth.state.tabIds)
+
+        // 替换指定槽位（槽位 1：20 -> 50）
+        val replacedSlot1 = com.aiassistant.ui.screens.chat.ChatTabBarReducer.replaceTab(branchFourth.state, 1, 50L, switchToTab = true)
+        assertEquals(listOf(10L, 50L, 40L), replacedSlot1.tabIds)
+        assertEquals(50L, replacedSlot1.activeConversationId)
+
+        // 关闭单个标签页（关闭槽位 1 后从 3 个缩减为 2 个，且激活下标合法）
+        val closedOne = com.aiassistant.ui.screens.chat.ChatTabBarReducer.closeTab(replacedSlot1, 1)
+        assertEquals(listOf(10L, 40L), closedOne.tabIds)
+        assertEquals(40L, closedOne.activeConversationId)
+        assertTrue(closedOne.canAddTab)
+
+        // 关闭整个标签页栏：停留在正在阅读的 40，不突兀跳回其他标签
+        val closedBar = com.aiassistant.ui.screens.chat.ChatTabBarReducer.closeTabBar(closedOne)
+        assertFalse(closedBar.hasMultipleTabs)
+        assertEquals(listOf(40L), closedBar.tabIds)
+        assertEquals(40L, closedBar.activeConversationId)
+
+        // 外部删除其中一个标签对应的对话时仅移除失效项，保全当前会话与其他存活标签
+        val reconciled = com.aiassistant.ui.screens.chat.ChatTabBarReducer.reconcileWithExistingIds(
+            threeTabs.state,
+            existingIds = setOf(10L, 30L)
         )
-        assertEquals(10L, selectedA.activeConversationId)
+        assertEquals(listOf(10L, 30L), reconciled.tabIds)
+        assertEquals(30L, reconciled.activeConversationId)
 
-        // 在 B 槽位关闭双对话：停留在正在阅读的 B，不突兀跳回 A
-        val closedFromB = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.clearSecondary(toggledAgain)
-        assertFalse(closedFromB.isPaired)
-        assertEquals(20L, closedFromB.primaryId)
-        assertEquals(20L, closedFromB.activeConversationId)
-        assertEquals(com.aiassistant.ui.screens.chat.DualChatSlot.PRIMARY, closedFromB.activeSlot)
+        // 验证顶部避让高度（一体化 vs 隐藏工具栏独立显示）与右侧三键等宽尺寸常量
+        assertEquals(44, com.aiassistant.ui.screens.chat.CHAT_TOP_BAR_ACTION_BUTTON_SIZE_DP)
+        assertEquals(68f, com.aiassistant.ui.screens.chat.computeChatTopFloatingBarHeightDp(isBarsHidden = false, hasMultipleTabs = false, hasError = false), 0.01f)
+        assertEquals(109f, com.aiassistant.ui.screens.chat.computeChatTopFloatingBarHeightDp(isBarsHidden = false, hasMultipleTabs = true, hasError = false), 0.01f)
+        assertEquals(52f, com.aiassistant.ui.screens.chat.computeChatTopFloatingBarHeightDp(isBarsHidden = true, hasMultipleTabs = false, hasError = false), 0.01f)
+        assertEquals(52f, com.aiassistant.ui.screens.chat.computeChatTopFloatingBarHeightDp(isBarsHidden = true, hasMultipleTabs = true, hasError = false), 0.01f)
+        assertEquals(169f, com.aiassistant.ui.screens.chat.computeChatTopFloatingBarHeightDp(isBarsHidden = false, hasMultipleTabs = true, hasError = true), 0.01f)
 
-        // B 在外部被删除后自动回落单对话 A；若 B 仍存在则保留配对
-        val reconciledKept = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.reconcileWithExistingIds(paired, setOf(10L, 20L))
-        assertTrue(reconciledKept.isPaired)
-        val reconciledDropped = com.aiassistant.ui.screens.chat.ChatDualSlotReducer.reconcileWithExistingIds(paired, setOf(10L, 30L))
-        assertFalse(reconciledDropped.isPaired)
-        assertEquals(10L, reconciledDropped.activeConversationId)
+        // 验证重绘的「添加对话标签页」与「更换对话标签页」图标均具备有效矢量路径且与对话设置(Tune)彻底不同
+        val addTabIcon = com.aiassistant.ui.screens.chat.EchoAddTabIcon
+        val replaceTabIcon = com.aiassistant.ui.screens.chat.EchoReplaceTabIcon
+        assertEquals("EchoAddTab", addTabIcon.name)
+        assertEquals("EchoReplaceTab", replaceTabIcon.name)
+        assertTrue(addTabIcon.root.size >= 3)
+        assertTrue(replaceTabIcon.root.size >= 2)
+        assertTrue(addTabIcon != androidx.compose.material.icons.Icons.Default.Tune)
+        assertTrue(replaceTabIcon != androidx.compose.material.icons.Icons.Default.Tune)
+        assertTrue(addTabIcon != replaceTabIcon)
+    }
+
+    @Test
+    fun editorViewportShrinkKeepsClickedVisibleCursorInViewWithoutHijackingOffscreenBrowsing() {
+        // 1. 收缩前点击在下半区（y=780..820），视口 900 -> 450，应滚至让光标连同 36px 留白清晰可见
+        val target = com.aiassistant.ui.components.computeViewportShrinkTargetScroll(
+            cursorTopPx = 780f,
+            cursorBottomPx = 820f,
+            currentScrollPx = 0,
+            previousViewportPx = 900,
+            currentViewportPx = 450,
+            maxScrollPx = 800,
+            bottomMarginPx = 36f
+        )
+        assertEquals(406, target)
+
+        // 2. 光标位于上半区（y=100..140），视口 900 -> 450 后仍完全可见，不需要额外滚动
+        assertEquals(
+            null,
+            com.aiassistant.ui.components.computeViewportShrinkTargetScroll(
+                cursorTopPx = 100f,
+                cursorBottomPx = 140f,
+                currentScrollPx = 0,
+                previousViewportPx = 900,
+                currentViewportPx = 450,
+                maxScrollPx = 800,
+                bottomMarginPx = 36f
+            )
+        )
+
+        // 3. 收缩前用户已手动滚离旧光标（光标在 y=1500，视口仅 0..900），不得强行跳回旧光标
+        assertEquals(
+            null,
+            com.aiassistant.ui.components.computeViewportShrinkTargetScroll(
+                cursorTopPx = 1500f,
+                cursorBottomPx = 1540f,
+                currentScrollPx = 0,
+                previousViewportPx = 900,
+                currentViewportPx = 450,
+                maxScrollPx = 1200,
+                bottomMarginPx = 36f
+            )
+        )
+
+        // 4. 视口放大（键盘收起：450 -> 900）绝不触发滚动
+        assertEquals(
+            null,
+            com.aiassistant.ui.components.computeViewportShrinkTargetScroll(
+                cursorTopPx = 780f,
+                cursorBottomPx = 820f,
+                currentScrollPx = 406,
+                previousViewportPx = 450,
+                currentViewportPx = 900,
+                maxScrollPx = 350,
+                bottomMarginPx = 36f
+            )
+        )
+
+        // 5. 极矮视口（50px）下钳制留白且不把光标顶部推出顶缘
+        val tight = com.aiassistant.ui.components.computeViewportShrinkTargetScroll(
+            cursorTopPx = 780f,
+            cursorBottomPx = 820f,
+            currentScrollPx = 0,
+            previousViewportPx = 900,
+            currentViewportPx = 50,
+            maxScrollPx = 1000,
+            bottomMarginPx = 36f
+        )
+        assertEquals(774, tight)
+
+        // 6. 外层容器 BringIntoView 局部矩形：可见光标返回准确局部坐标，不可见光标返回 null
+        val localRect = com.aiassistant.ui.components.computeCursorLocalBringIntoViewRect(
+            cursorLeftPx = 48f,
+            cursorTopPx = 780f,
+            cursorRightPx = 50f,
+            cursorBottomPx = 820f,
+            scrollPx = 400,
+            viewportPx = 500,
+            topPaddingPx = 12f,
+            bottomMarginPx = 24f
+        )
+        assertTrue(localRect != null)
+        assertEquals(368f, localRect!!.top, 0.01f)
+        assertEquals(444f, localRect.bottom, 0.01f)
+
+        assertEquals(
+            null,
+            com.aiassistant.ui.components.computeCursorLocalBringIntoViewRect(
+                cursorLeftPx = 48f,
+                cursorTopPx = 1500f,
+                cursorRightPx = 50f,
+                cursorBottomPx = 1540f,
+                scrollPx = 0,
+                viewportPx = 500,
+                topPaddingPx = 12f,
+                bottomMarginPx = 24f
+            )
+        )
     }
 
     @Test

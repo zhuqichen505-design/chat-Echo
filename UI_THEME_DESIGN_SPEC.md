@@ -1,7 +1,7 @@
 # Echo UI 与主题设计流程及规范
 
-> **最后同步日期**：2026-12-07
-> **同步基线**：Echo v2.9.18/253（已发文件右对齐、右侧记录文件名标注与范围筛选、输入框微抬、原位一体化展开列表与 12 套主题细节精修）
+> **最后同步日期**：2026-12-11
+> **同步基线**：Echo v2.9.20/255（多对话 3 标签页与重绘标签/替换图标、顶栏右侧三键 44dp 等距无底色高亮、标签栏与工具栏一体/隐藏独立显示、创建分支新标签页打开及软键盘收缩光标可见性修复）
 > **权威状态**：本文档是 Echo 项目 UI 与主题设计的单一事实规范；源码实现与本文档发生冲突时，以仓库实际代码和用户最新指令为准，并**必须立即回写更新本文档**。
 
 ---
@@ -149,7 +149,7 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
   - 选项行 `EchoUnifiedDropdownOptionRow` 采用非交互 `Surface` + `clickable` 消除 M3 `Surface(onClick)` 48dp 隐性撑高，对话设置模型列表选项主标题统一为与原窗口一致的 `bodyMedium` 并在左侧通过 `EchoSelectionIndicator` 渲染选中对勾；窄筛选器（如右侧搜索范围选择）显式设置 `showSelectionIndicator = false` 去除左侧对勾；
   - 搜索框内嵌下拉（如 API 编辑页读取模型列表 `EchoUnifiedSearchDropdown`）将展开/收起按钮收纳至搜索框内，采用主题自适应圆角与收起/展开完全一致的不透明底色，下拉列表贴合搜索框下缘无缝浮层展开，保持输入焦点且不推动下方页面；
   - **悬浮窗（自由小窗）浮层定位与高度自适应 (`EchoFloatingPopupPosition.kt`)**：所有基于 Compose `Popup` 的下拉选择器、搜索框浮层、玻璃菜单与底部长按悬浮提示统一接入 `FloatingPopupPositionCorrector`；在悬浮窗宿主或实测存在 `positionInWindow()` 坐标漂移时，按实时 `positionInRoot() + hostView.locationInWindow`（或宿主变换矩阵逆变换）还原宿主窗口局部锚点并按 `minOf(windowSize, hostWindowSize)` 钳制可用窗口边界（保留 IME 收缩高度），同时在较矮/较窄悬浮窗内动态收敛列表正文高度与胶囊最大宽度，确保头部与搜索框紧贴原触发位不跳移，全屏正常模式保持零侵入直通；
-  - **同页双对话切换条与限高报错窗口**：聊天页 `DualConversationBar` 悬浮衔接顶栏下方并纳入 `topFloatingBarHeight` 避让；顶部报错横幅（`computeChatErrorBannerBodyMaxHeightDp` 钳制至 `140–220dp`）、消息内报错卡（正文上限 `260dp`）及实时 Key 异常明细（上限 `180dp`）均须支持内部纵向滑动且固定标题与操作栏，禁止超长错误撑满全屏。
+  - **同页多对话标签页栏（最多 3 对话）与限高报错窗口**：聊天顶栏右侧「添加对话标签页（`EchoAddTabIcon`）」「对话上下文容量（`ContextUsageButton`）」「对话设置（`Tune` / `AutoStories`）」三个按键统一为 `44dp` 等宽等距触控区并取消标签页按钮底色高亮；顶部工具栏可见时，多对话标签页区（`AttachedConversationTabSection`）直接内嵌于同一块工具栏 `Surface + echoHazePanel` 下方并以细分隔线自然融为一体；隐藏输入栏与顶部工具栏时，由 `StandaloneConversationTabBar` 独立悬浮于顶部显示而不跟随隐藏（切换标签保持隐藏态）；标签栏右侧「更换对话标签页」采用专属双向弧尾箭头 `EchoReplaceTabIcon` 以区别于 `Tune`；顶部避让高度统一由 `computeChatTopFloatingBarHeightDp` 计算。顶部报错横幅（`computeChatErrorBannerBodyMaxHeightDp` 钳制至 `140–220dp`）、消息内报错卡（正文上限 `260dp`）及实时 Key 异常明细（上限 `180dp`）均须支持内部纵向滑动且固定标题与操作栏，禁止超长错误撑满全屏。
 
 ### 4.2 全局几何与输入框手柄联动
 - 全局形状令牌：`EchoGlassDialogShape`、`EchoGlassPagePanelShape`、`EchoGlassControlShape`、`EchoGlassInputShape`、`EchoGlassSubPanelShape`、`EchoGlassCompactPanelShape`、`EchoGlassIconButtonShape`。
@@ -158,7 +158,7 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
   - `flatSurfaces && panelCornerRadius <= 4.dp` → `RightAngle`（直角折线）
   - `flatSurfaces && panelCornerRadius < 12.dp` → `RoundedAngle`（小圆角折线）
   - 其余大圆角/玻璃主题 → `Arc`（同心圆弧）
-- **核心输入框保护**：`EchoNativeTextField.kt` 的焦点、点击与 IME 会话逻辑独立于主题样式，仅做外观调整时不得改动其交互与输入会话链路。
+- **核心输入框保护**：`EchoNativeTextField.kt` 的焦点、点击与 IME 会话逻辑独立于主题样式，仅做外观调整时不得改动其交互与输入会话链路；编辑器视口或外层可滚容器因输入法弹出而向上收缩时，仅通过只读滚动位置计算（`computeViewportShrinkTargetScroll` / `computeCursorLocalBringIntoViewRect`）将已定位的可见光标滚入可视区，不干涉选区、焦点或输入法弹出链路。
 
 ### 4.3 宽屏自适应与布局解耦（`EchoAdaptiveLayout.kt`）
 - 窗口断点：`Compact`（< 600dp）、`Medium`（600–839dp）、`Expanded`（≥ 840dp）。
@@ -246,3 +246,4 @@ Echo 主题绝非单一换色，而是由 **12 个正交设计维度**共同塑�
 | 2026-12-06 | 新增悬浮窗（自由小窗）`Popup` 定位校正与矮小窗高度自适应规范（`EchoFloatingPopupPosition.kt`），全仓下拉选择器、搜索框模型下拉、玻璃菜单与底栏长按悬浮提示统一消除悬浮窗坐标漂移、按宿主窗口钳制边界并动态收敛剩余高度，全屏正常模式零侵入直通。 | Echo v2.9.16/251 |
 | 2026-12-07 | 确立全应用主题边饰层级规则（仅主内容卡片、主弹窗与用户气泡应用 `echoThemeFrameOrnament`，输入框/导航栏/切换条/下拉菜单/按钮/搜索框/横幅/指标小卡关闭边饰）；重构「墨白」主题边框工艺为对称精密建筑内细线并全面精修 12 套主题边饰细节；将全仓全宽下拉选择器升级为原位单一 `Surface` 展开（`expandInPlace = true`），并统一全部紧凑与搜索下拉的收起/展开形状、底色、内边距与描边一致性；同步调整聊天页输入栏底缘留白（`6dp / 16dp`）及发送文件气泡右对齐与右侧导航记录范围筛选。 | Echo v2.9.18/253 |
 | 2026-12-08 | 恢复全仓下拉选择器为原位覆盖浮层（`expandInPlace = false`，含辅助模型选择器），展开/收起直接覆盖下方内容不推动页面位移；统一对话设置模型列表展开项字号为 `bodyMedium`、移除 `Surface(onClick)` 48dp 隐性撑高收紧间距并强化左侧选中标记；重构右侧搜索范围选择按钮为与搜索框等高 `36dp`、同宽同色无缝展开、左侧无勾且右侧无空白；重画「重新编辑」图标 `EchoEditRegenerateIcon` 为画布中心 `(12, 12)` 同心叠映（圆环位于铅笔正后方）；外观设置将「阅读排版也用于普通对话」移至「正文字体也用于普通对话」正上方。 | Echo v2.9.19/254 |
+| 2026-12-11 | 将「选择第二对话」重绘为标签页加号矢量图标 `EchoAddTabIcon` 并更名为「添加对话标签页」，扩展至最多同时显示 3 个对话标签页；取消标签页按钮底色亮起并将顶栏右侧三键统一为 `44dp` 等宽等距；多对话标签栏在工具栏显示时融入同一工具栏面板、在隐藏输入框和顶部工具栏时以 `StandaloneConversationTabBar` 独立悬浮显示；创建分支弹窗新增「在新标签页打开」；重绘标签栏「更换对话标签页」双向弧尾箭头 `EchoReplaceTabIcon` 与 `Tune` 彻底区隔；为 `EchoNativeTextField` 及编辑模型回复/系统设定编辑器补齐无侵入输入法收缩光标可见性跟随。 | Echo v2.9.20/255 |

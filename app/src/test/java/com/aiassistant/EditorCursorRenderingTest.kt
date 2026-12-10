@@ -18,6 +18,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,6 +29,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldState
@@ -583,6 +587,266 @@ class EditorCursorRenderingTest {
             view.disposeComposition()
             controller.pause().stop().destroy()
             looper.idleFor(Duration.ofMillis(32))
+        }
+    }
+
+    /**
+     * 需求 7 回归测试：点击编辑器下半区文字后，软键盘弹出导致编辑器窗口向上收缩，
+     * 滚动状态应自动滚入已点击定位的光标行，同时不改动选区且不触发额外 IME 弹窗请求。
+     */
+    @Test
+    @Config(shadows = [CountingInputMethodManager::class, PopupTitleResources::class, ImeInsetsViewRoot::class])
+    fun tappingLowerTextRemainsVisibleAfterImeViewportShrinkWithoutAlteringSelectionOrIme() {
+        val oldPaused = ShadowChoreographer.isPaused()
+        val oldFrameDelay = ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        ShadowChoreographer.setPaused(true)
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val view = ComposeView(activity.get())
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val multiLineText = (1..30).joinToString("\n") { "第 $it 行合成编辑测试正文内容" }
+        var value by mutableStateOf(TextFieldValue(multiLineText))
+        var editorHeightDp by mutableIntStateOf(300)
+        var focused = false
+        lateinit var scrollState: ScrollState
+        var controllerShows = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() { controllerShows++ }
+            override fun hide() = Unit
+        }
+        try {
+            view.setContent {
+                scrollState = rememberScrollState()
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f, 1f),
+                    LocalSoftwareKeyboardController provides keyboard
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        EchoNativeTextField(
+                            value = value,
+                            onValueChange = { value = it },
+                            modifier = Modifier
+                                .width(260.dp)
+                                .height(editorHeightDp.dp)
+                                .background(Color.White)
+                                .onFocusChanged { focused = it.isFocused },
+                            cursorBrush = SolidColor(Color.Red),
+                            scrollState = scrollState,
+                            floatingWindow = false
+                        )
+                    }
+                }
+            }
+            activity.get().setContentView(view, FrameLayout.LayoutParams(260, 300))
+            fun tick() {
+                looper.idleFor(Duration.ofMillis(16))
+                view.draw(Canvas(Bitmap.createBitmap(260, 300, Bitmap.Config.ARGB_8888)))
+            }
+            repeat(5) { tick() }
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(260, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, 260, 300)
+            view.dispatchWindowFocusChanged(true)
+            repeat(5) { tick() }
+
+            // 1. 在输入法未弹出时点击文字区靠下方位置（y = 240px）
+            val now = SystemClock.uptimeMillis()
+            val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+            val coords = MotionEvent.PointerCoords().apply { x = 40f; y = 240f; pressure = 1f; size = 1f }
+            fun event(time: Long, action: Int) = MotionEvent.obtain(
+                now, time, action, 1, arrayOf(props), arrayOf(coords),
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+            )
+            val down = event(now, MotionEvent.ACTION_DOWN)
+            val up = event(now + 20, MotionEvent.ACTION_UP)
+            try {
+                view.dispatchTouchEvent(down)
+                looper.idleFor(Duration.ofMillis(20))
+                view.dispatchTouchEvent(up)
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+            repeat(8) { tick() }
+            assertTrue("点击文字区靠下方位置后必须获焦", focused)
+            val clickedSelection = value.selection
+            assertTrue("点击应定位到靠下方行而非文首: $clickedSelection", clickedSelection.collapsed && clickedSelection.start > 40)
+            assertEquals("输入法尚未收缩窗口前滚动偏移应为 0", 0, scrollState.value)
+
+            val maxBeforeShrink = scrollState.maxValue
+            // 2. 清零计数器后模拟输入法弹出导致窗口向上收缩（300dp -> 100dp）
+            controllerShows = 0
+            CountingInputMethodManager.showRequests = 0
+            ImeInsetsViewRoot.visible = true
+            editorHeightDp = 100
+            view.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 200))
+                    .setVisible(WindowInsets.Type.ime(), true)
+                    .build()
+            )
+            repeat(3) { tick() }
+            view.forceLayout()
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(260, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, 260, 300)
+            repeat(10) { tick() }
+
+            assertTrue(
+                "收缩后编辑器可滚范围应增大（实际前=$maxBeforeShrink，后=${scrollState.maxValue}）",
+                scrollState.maxValue >= maxBeforeShrink + 180
+            )
+            assertTrue(
+                "窗口收缩后编辑器应自动向下滚动以保持点击行可见，实际 scroll=${scrollState.value}, max=${scrollState.maxValue}, sel=$clickedSelection",
+                scrollState.value >= 120
+            )
+            assertEquals("窗口收缩不得改动用户点击定位的光标选区", clickedSelection, value.selection)
+            assertTrue("窗口收缩后必须保持焦点", focused)
+            assertEquals("窗口收缩不得触发额外 Compose show", 0, controllerShows)
+            assertEquals("窗口收缩不得触发额外 IMM show", 0, CountingInputMethodManager.showRequests)
+        } finally {
+            ImeInsetsViewRoot.visible = false
+            view.dispatchWindowFocusChanged(false)
+            view.disposeComposition()
+            activity.pause().stop().destroy()
+            looper.idleFor(Duration.ofMillis(32))
+            ShadowChoreographer.setFrameDelay(oldFrameDelay)
+            ShadowChoreographer.setPaused(oldPaused)
+        }
+    }
+
+    /**
+     * 需求 7 回归测试（外层容器场景，如对话设置 LazyColumn 中的系统提示词）：
+     * 编辑器自身高度固定在 LazyColumn 项内，点击靠下方位置后输入法弹出导致外层 LazyColumn 视口收缩，
+     * 外层 LazyColumn 应自动滚动以保持点击的光标行可见。
+     */
+    @Test
+    @Config(shadows = [CountingInputMethodManager::class, PopupTitleResources::class, ImeInsetsViewRoot::class])
+    fun nestedEditorInsideLazyColumnStaysVisibleAfterImeShrinksOuterList() {
+        val oldPaused = ShadowChoreographer.isPaused()
+        val oldFrameDelay = ShadowChoreographer.getFrameDelay()
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        ShadowChoreographer.setPaused(true)
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val view = ComposeView(activity.get())
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val multiLineText = (1..20).joinToString("\n") { "系统设定规则第 $it 条合成测试" }
+        var value by mutableStateOf(TextFieldValue(multiLineText))
+        var listHeightDp by mutableIntStateOf(400)
+        var focused = false
+        lateinit var listState: androidx.compose.foundation.lazy.LazyListState
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() = Unit
+            override fun hide() = Unit
+        }
+        try {
+            view.setContent {
+                listState = rememberLazyListState()
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f, 1f),
+                    LocalSoftwareKeyboardController provides keyboard
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.width(260.dp).height(listHeightDp.dp)
+                        ) {
+                            item {
+                                Box(modifier = Modifier.width(260.dp).height(100.dp))
+                            }
+                            item {
+                                EchoNativeTextField(
+                                    value = value,
+                                    onValueChange = { value = it },
+                                    modifier = Modifier
+                                        .width(260.dp)
+                                        .height(260.dp)
+                                        .background(Color.White)
+                                        .onFocusChanged { focused = it.isFocused },
+                                    cursorBrush = SolidColor(Color.Red),
+                                    floatingWindow = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            activity.get().setContentView(view, FrameLayout.LayoutParams(260, 400))
+            fun tick() {
+                looper.idleFor(Duration.ofMillis(16))
+                view.draw(Canvas(Bitmap.createBitmap(260, 400, Bitmap.Config.ARGB_8888)))
+            }
+            repeat(5) { tick() }
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(260, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, 260, 400)
+            view.dispatchWindowFocusChanged(true)
+            repeat(5) { tick() }
+
+            // 点击编辑器靠下方（顶部占位 100px + 编辑器内 220px = y=320px）
+            val now = SystemClock.uptimeMillis()
+            val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+            val coords = MotionEvent.PointerCoords().apply { x = 40f; y = 320f; pressure = 1f; size = 1f }
+            fun event(time: Long, action: Int) = MotionEvent.obtain(
+                now, time, action, 1, arrayOf(props), arrayOf(coords),
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+            )
+            val down = event(now, MotionEvent.ACTION_DOWN)
+            val up = event(now + 20, MotionEvent.ACTION_UP)
+            try {
+                view.dispatchTouchEvent(down)
+                looper.idleFor(Duration.ofMillis(20))
+                view.dispatchTouchEvent(up)
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+            repeat(8) { tick() }
+            assertTrue("嵌套在 LazyColumn 中的编辑器点击后必须获焦", focused)
+            val clickedSelection = value.selection
+            assertTrue("点击应定位到靠下方行: $clickedSelection", clickedSelection.collapsed && clickedSelection.start > 40)
+            assertEquals("输入法弹出前 LazyColumn 不应提前滚动", 0, listState.firstVisibleItemIndex)
+            assertEquals(0, listState.firstVisibleItemScrollOffset)
+
+            // 模拟输入法弹出导致外层 LazyColumn 收缩为 150dp 并派发 IME Insets
+            ImeInsetsViewRoot.visible = true
+            listHeightDp = 150
+            view.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 250))
+                    .setVisible(WindowInsets.Type.ime(), true)
+                    .build()
+            )
+            repeat(3) { tick() }
+            view.forceLayout()
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(260, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, 260, 400)
+            repeat(25) { tick() }
+
+            assertEquals("外层 LazyColumn 视口应实际收缩至 150px", 150, listState.layoutInfo.viewportSize.height)
+            val scrolledDown = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            assertTrue(
+                "输入法弹出收缩外层 LazyColumn 后应自动滚动露出已点击的光标行，当前 index=${listState.firstVisibleItemIndex}, offset=${listState.firstVisibleItemScrollOffset}, vp=${listState.layoutInfo.viewportSize}, focused=$focused, sel=$clickedSelection",
+                scrolledDown
+            )
+            assertEquals("外层滚动不得改动已点击定位的光标选区", clickedSelection, value.selection)
+        } finally {
+            ImeInsetsViewRoot.visible = false
+            view.dispatchWindowFocusChanged(false)
+            view.disposeComposition()
+            activity.pause().stop().destroy()
+            looper.idleFor(Duration.ofMillis(32))
+            ShadowChoreographer.setFrameDelay(oldFrameDelay)
+            ShadowChoreographer.setPaused(oldPaused)
         }
     }
 }

@@ -362,16 +362,17 @@ internal fun ChatScrollJumpButtons(
 internal fun ContextUsageButton(
     usage: ConversationContextUsage?,
     canCompress: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    buttonSize: androidx.compose.ui.unit.Dp = 44.dp,
+    modifier: Modifier = Modifier
 ) {
     val usagePercent = usage?.usagePercent ?: 0f
     val accent = contextUsageColor(usagePercent)
     val buttonShape = CircleShape
 
     Surface(
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .size(40.dp)
+        modifier = modifier
+            .size(buttonSize)
             .echoShapeClick(buttonShape, onClick = onClick),
         shape = buttonShape,
         color = Color.Transparent,
@@ -384,14 +385,14 @@ internal fun ContextUsageButton(
             ContextUsageRing(
                 progress = usagePercent,
                 color = accent,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(20.dp)
             )
             if (canCompress && usagePercent >= 0.60f) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
                         .align(Alignment.TopEnd)
-                        .offset(x = (-6).dp, y = 6.dp)
+                        .offset(x = (-7).dp, y = 7.dp)
                         .background(MaterialTheme.colorScheme.error, CircleShape)
                 )
             }
@@ -407,9 +408,17 @@ internal fun ContextUsageRing(
 ) {
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
     Canvas(modifier = modifier) {
-        val strokeWidth = 3.5.dp.toPx()
+        val strokeWidth = 3.0.dp.toPx()
+        val diameter = (size.minDimension - strokeWidth).coerceAtLeast(1f)
+        val topLeft = androidx.compose.ui.geometry.Offset(
+            (size.width - diameter) / 2f,
+            (size.height - diameter) / 2f
+        )
+        val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
         drawCircle(
             color = trackColor,
+            radius = diameter / 2f,
+            center = center,
             style = Stroke(width = strokeWidth)
         )
         drawArc(
@@ -417,6 +426,8 @@ internal fun ContextUsageRing(
             startAngle = -90f,
             sweepAngle = progress.coerceIn(0f, 1f) * 360f,
             useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
             style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
         )
     }

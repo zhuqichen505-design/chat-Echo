@@ -698,14 +698,14 @@ fun WorldBookEntryEditDialog(
                 )
 
                 Text("词条设定内容", style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
+                com.aiassistant.ui.components.EchoScrollableTextEditor(
                     value = content,
                     onValueChange = { content = it },
-                    placeholder = { Text("详细阐述该名词的背景、规则、属性或设定细节...") },
-                    minLines = 3,
-                    maxLines = 8,
+                    placeholder = "详细阐述该名词的背景、规则、属性或设定细节...",
                     modifier = Modifier.fillMaxWidth(),
-                    shape = SettingsInnerShape
+                    minHeight = 100.dp,
+                    maxHeight = 240.dp,
+                    textStyle = MaterialTheme.typography.bodyMedium
                 )
 
                 Row(

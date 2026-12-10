@@ -6,9 +6,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -355,17 +360,23 @@ internal class NativeEditorState(initialValue: TextFieldValue) {
 @Composable
 private fun rememberEditorDecorator(
     decorator: TextFieldDecorator?,
-    onPosition: (Offset) -> Unit
+    bringIntoViewRequester: BringIntoViewRequester,
+    onPosition: (Offset) -> Unit,
+    onViewportHeight: (Int) -> Unit
 ): TextFieldDecorator {
     val currentDecorator = rememberUpdatedState(decorator)
     val currentOnPosition = rememberUpdatedState(onPosition)
-    return remember {
+    val currentOnViewportHeight = rememberUpdatedState(onViewportHeight)
+    return remember(bringIntoViewRequester) {
         TextFieldDecorator { innerTextField ->
             val probed: @Composable () -> Unit = {
                 Box(
-                    modifier = Modifier.onGloballyPositioned {
-                        currentOnPosition.value(it.positionInRoot())
-                    },
+                    modifier = Modifier
+                        .bringIntoViewRequester(bringIntoViewRequester)
+                        .onGloballyPositioned {
+                            currentOnPosition.value(it.positionInRoot())
+                            currentOnViewportHeight.value(it.size.height)
+                        },
                     propagateMinConstraints = true
                 ) {
                     innerTextField()
@@ -398,12 +409,15 @@ internal fun EchoNativeTextField(
     floatingWindow: Boolean = isFloatingWindowHost()
 ) {
     val editor = remember { NativeEditorState(value) }
-    val density = LocalDensity.current.density
+    val densityObj = LocalDensity.current
+    val density = densityObj.density
     var focused by remember { mutableStateOf(false) }
     var getTextLayout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
     // Floating windows lay popups out relative to the app window while Compose 1.6.8 anchors the
     // built-in handles in screen coordinates. Draw our own handles there instead.
     var textLayoutInRoot by remember { mutableStateOf(Offset.Zero) }
+    var innerViewportHeightPx by remember { mutableIntStateOf(0) }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val textLayout = getTextLayout?.invoke()
     val selectionColors = LocalTextSelectionColors.current
     val handleColors = remember(selectionColors, floatingWindow) {
@@ -418,7 +432,12 @@ internal fun EchoNativeTextField(
     }
     // Switching this wrapper while focused recreated the core node in Compose 1.6.8 and could
     // leave its cursor transparent. Keep a stable structure and the origin for floating handles.
-    val decoratedField = rememberEditorDecorator(decorator) { textLayoutInRoot = it }
+    val decoratedField = rememberEditorDecorator(
+        decorator = decorator,
+        bringIntoViewRequester = bringIntoViewRequester,
+        onPosition = { textLayoutInRoot = it },
+        onViewportHeight = { innerViewportHeightPx = it }
+    )
     SideEffect { editor.reconcileExternal(value) }
     val onCurrentValueChange by rememberUpdatedState(onValueChange)
     LaunchedEffect(editor) {
@@ -452,6 +471,78 @@ internal fun EchoNativeTextField(
             },
             frameNanos = { withFrameNanos { it } }
         )
+    }
+    // 窗口因输入法弹出向上收缩时，仅同步滚入已定位的可见光标，绝不修改焦点、选区或输入法逻辑。
+    val isScrollDragged by scrollState.interactionSource.collectIsDraggedAsState()
+    val currentScrollDragged by rememberUpdatedState(isScrollDragged)
+    LaunchedEffect(editor, scrollState, density, lineLimits) {
+        if (lineLimits == TextFieldLineLimits.SingleLine) return@LaunchedEffect
+        var previousViewportPx = if (scrollState.viewportSize > 0) scrollState.viewportSize else innerViewportHeightPx
+        val bottomMarginPx = 12f * density
+        snapshotFlow {
+            val viewportPx = if (scrollState.viewportSize > 0) scrollState.viewportSize else innerViewportHeightPx
+            Triple(viewportPx, scrollState.maxValue, focused)
+        }.collect { (viewportPx, maxScrollPx, isFocusedNow) ->
+            val prev = previousViewportPx
+            previousViewportPx = viewportPx
+            if (!isFocusedNow || currentScrollDragged || prev <= 0 || viewportPx <= 0 || viewportPx >= prev) {
+                return@collect
+            }
+            val layout = getTextLayout?.invoke() ?: return@collect
+            if (layout.layoutInput.text.text != editor.field.text.toString()) return@collect
+            val cursorOffset = editor.field.selection.end.coerceIn(0, layout.layoutInput.text.length)
+            val cursorRect = layout.getCursorRect(cursorOffset)
+            val target = computeViewportShrinkTargetScroll(
+                cursorTopPx = cursorRect.top,
+                cursorBottomPx = cursorRect.bottom,
+                currentScrollPx = scrollState.value,
+                previousViewportPx = prev,
+                currentViewportPx = viewportPx,
+                maxScrollPx = maxScrollPx,
+                bottomMarginPx = bottomMarginPx
+            )
+            if (target != null) {
+                scrollState.scrollTo(target)
+            }
+        }
+    }
+    // 当编辑器嵌套在外层可滚容器（如对话设置 LazyColumn / 故事写作页）中、输入法弹出导致外层视口收缩时，
+    // 等待一帧布局落定后将光标局部区域请求滚入外层可视区（不干预键盘与焦点链路）。
+    val imeInsets = WindowInsets.ime
+    LaunchedEffect(editor, scrollState, densityObj, lineLimits, bringIntoViewRequester) {
+        if (lineLimits == TextFieldLineLimits.SingleLine) return@LaunchedEffect
+        var previousImeBottomPx = imeInsets.getBottom(densityObj)
+        val topPaddingPx = 6f * densityObj.density
+        val bottomMarginPx = 12f * densityObj.density
+        var bringJob: Job? = null
+        snapshotFlow { imeInsets.getBottom(densityObj) }.collect { imeBottomPx ->
+            val prevIme = previousImeBottomPx
+            previousImeBottomPx = imeBottomPx
+            if (!focused || currentScrollDragged || imeBottomPx <= prevIme) return@collect
+            bringJob?.cancel()
+            bringJob = launch {
+                withFrameNanos { }
+                if (!focused || currentScrollDragged) return@launch
+                val layout = getTextLayout?.invoke() ?: return@launch
+                if (layout.layoutInput.text.text != editor.field.text.toString()) return@launch
+                val cursorOffset = editor.field.selection.end.coerceIn(0, layout.layoutInput.text.length)
+                val cursorRect = layout.getCursorRect(cursorOffset)
+                val effectiveViewportPx = if (scrollState.viewportSize > 0) scrollState.viewportSize else innerViewportHeightPx
+                val localRect = computeCursorLocalBringIntoViewRect(
+                    cursorLeftPx = cursorRect.left,
+                    cursorTopPx = cursorRect.top,
+                    cursorRightPx = cursorRect.right,
+                    cursorBottomPx = cursorRect.bottom,
+                    scrollPx = scrollState.value,
+                    viewportPx = effectiveViewportPx,
+                    topPaddingPx = topPaddingPx,
+                    bottomMarginPx = bottomMarginPx
+                )
+                if (localRect != null) {
+                    bringIntoViewRequester.bringIntoView(localRect)
+                }
+            }
+        }
     }
     // Compose owns taps, focus and the window-scoped input session. Window transitions must not
     // clear focus; the controller below coordinates show requests using the window's IME signal.

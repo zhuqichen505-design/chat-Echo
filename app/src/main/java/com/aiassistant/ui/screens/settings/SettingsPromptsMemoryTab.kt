@@ -537,19 +537,17 @@ fun PromptsMemoryTab(
                         }
                     }
 
-                    OutlinedTextField(
+                    com.aiassistant.ui.components.EchoScrollableTextEditor(
                         value = globalPrompt,
                         onValueChange = {
                             globalPrompt = it
                             savedMessage = null
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 120.dp),
-                        placeholder = { Text("例如：你是一个专业、富有同理心的全能AI助手...") },
-                        minLines = 4,
-                        maxLines = 14,
-                        shape = SettingsInnerShape
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "例如：你是一个专业、富有同理心的全能AI助手...",
+                        minHeight = 120.dp,
+                        maxHeight = 280.dp,
+                        textStyle = MaterialTheme.typography.bodyMedium
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
@@ -607,19 +605,17 @@ fun PromptsMemoryTab(
                         }
                     }
 
-                    OutlinedTextField(
+                    com.aiassistant.ui.components.EchoScrollableTextEditor(
                         value = globalRoleplayPrompt,
                         onValueChange = {
                             globalRoleplayPrompt = it
                             savedMessage = null
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 120.dp),
-                        placeholder = { Text("开启上方开关后，留空将使用内置文学创作规范；关闭开关则完全不注入...") },
-                        minLines = 4,
-                        maxLines = 14,
-                        shape = SettingsInnerShape
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "开启上方开关后，留空将使用内置文学创作规范；关闭开关则完全不注入...",
+                        minHeight = 120.dp,
+                        maxHeight = 280.dp,
+                        textStyle = MaterialTheme.typography.bodyMedium
                     )
                 }
             }

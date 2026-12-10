@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -68,6 +70,7 @@ fun EchoScrollableTextEditor(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     secondaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     /** Shared with existing jump-to-end controls. */
     scrollState: ScrollState = rememberScrollState()
 ) {
@@ -94,7 +97,7 @@ fun EchoScrollableTextEditor(
                 .background(containerColor)
                 .border(BorderStroke(0.8.dp, borderColor), shape)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = contentColor),
+            textStyle = textStyle.copy(color = contentColor),
             interactionSource = interactionSource,
             cursorBrush = SolidColor(contentColor),
             scrollState = scrollState,
@@ -103,7 +106,7 @@ fun EchoScrollableTextEditor(
                     if (value.text.isEmpty() && placeholder.isNotEmpty()) {
                         Text(
                             text = placeholder,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = textStyle,
                             color = secondaryColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -125,6 +128,50 @@ fun EchoScrollableTextEditor(
             )
         }
     }
+}
+
+/** String 状态适配重载：沿用 EditorTextAcknowledgements 避免父回声回退本地选区或组合态。 */
+@Composable
+fun EchoScrollableTextEditor(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    minHeight: Dp = 140.dp,
+    maxHeight: Dp = 340.dp,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    secondaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    scrollState: ScrollState = rememberScrollState()
+) {
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(value, selection = TextRange(value.length)))
+    }
+    val acknowledgements = remember { EditorTextAcknowledgements(value) }
+    if (acknowledgements.isReplacement(value)) {
+        fieldValue = reconcileEditorText(fieldValue, value)
+    }
+    EchoScrollableTextEditor(
+        value = fieldValue,
+        onValueChange = { updated ->
+            val previousText = fieldValue.text
+            fieldValue = updated
+            if (updated.text != previousText) {
+                acknowledgements.published(updated.text)
+                onValueChange(updated.text)
+            }
+        },
+        modifier = modifier,
+        placeholder = placeholder,
+        minHeight = minHeight,
+        maxHeight = maxHeight,
+        contentColor = contentColor,
+        secondaryColor = secondaryColor,
+        containerColor = containerColor,
+        textStyle = textStyle,
+        scrollState = scrollState
+    )
 }
 
 /**

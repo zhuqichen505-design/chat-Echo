@@ -1,5 +1,32 @@
 # 维护记录
 
+## 2026-12-11 · 发布 Echo 2.9.20（3 对话标签页与新图标、顶栏三键等距去底色、一体化/隐藏独立显示、分支新标签页打开及软键盘收缩光标可见性修复）
+
+版本由 2.9.19/254 递增至 2.9.20/255（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
+
+改动：
+1. **重绘「添加对话标签页」图标并更名（需求 1）**：
+   - 在 `ChatDualSwitcher.kt` 重绘标签页样式矢量图标 `EchoAddTabIcon`（圆角外框 + 顶部主/次标签折线分层 + 正文区居中加号），将顶栏入口、弹窗标题及关于页文案统一更名为「添加对话标签页」。
+2. **统一顶栏右侧三键间距并移除底色亮起（需求 2）**：
+   - 更新 `ChatScreen.kt` 与 `ChatContextComponents.kt`：删除开启多标签后「添加对话标签页」按钮下方的 `primaryContainer` 圆形底色亮起；去除 `ContextUsageButton` 原先不对称的 `padding(end = 4.dp)` 并内收 `ContextUsageRing` 描边半径；将「添加对话标签页」「对话上下文容量」「对话设置 / 故事创作设置」三键统一为 `44dp` 等宽等距布局（`CHAT_TOP_BAR_ACTION_BUTTON_SIZE_DP`）。
+3. **标签栏与上方工具栏一体化，隐藏工具栏时独立悬浮显示（需求 3）**：
+   - 重构 `ChatScreen.kt` 与 `ChatDualSwitcher.kt`：工具栏可见时，将 `AttachedConversationTabSection` 直接内嵌到同一块 `Surface + echoHazePanel` 工具栏面板内并以 `0.6dp` 细分隔线自然融为一体；隐藏输入栏与顶部工具栏时，由 `StandaloneConversationTabBar` 独立悬浮于顶部显示而不跟随隐藏；将 `isBarsHidden` 提升至 `ChatScreen` 宿主层以在切换标签时保持隐藏态，并通过 `computeChatTopFloatingBarHeightDp` 精确计算四态顶部避让高度。
+4. **扩展多对话标签页至最多同时显示 3 个对话（需求 4）**：
+   - 将双槽位模型升级为 `ChatTabBarState` / `ChatTabBarReducer`（`MAX_CHAT_TABS = 3`）与 `ChatTabBarStateSaver`；`ConversationTabRow` 等宽展示 2–3 个带序号与后台生成指示点的对话标签（支持点击切换、长按管理）；`ConversationTabPickerDialog` 顶部新增已打开标签管理条，支持切换待替换槽位、新增第 3 个标签页、单独关闭任一标签或一键关闭标签栏（停留在当前正在阅读的对话）。
+5. **创建分支新增「在新标签页打开」选项（需求 5）**：
+   - 更新 `ChatScreen.kt` 的分支创建成功弹窗为「确定 / 在新标签页打开 / 跳转到新对话」三项操作；同步通过 `allConversations + hiddenConversations` 执行标签存活对账与标题解析（选择器列表仍严格仅展示公开会话），使普通与隐藏会话创建的分支均可直接在新标签页展开对照，满 3 个标签时自动保全源对话并替换最末未激活标签。
+6. **重新设计「更换对话标签页」图标（需求 6）**：
+   - 在 `ChatDualSwitcher.kt` 设计全新中心对称双向弧尾替换箭头矢量图标 `EchoReplaceTabIcon`，替代原先与「对话设置」完全一致的 `Icons.Default.Tune` 滑杆图标。
+7. **修复编辑模型回复与系统设定时输入法弹出收缩导致点击定位不可见（需求 7）**：
+   - 严格保持 `EchoNativeTextField.kt` 既有输入法弹出、焦点、输入会话与悬浮窗选区手柄链路零改动；在 `EditorInteractionPolicy.kt` 新增纯函数 `computeViewportShrinkTargetScroll` 与 `computeCursorLocalBringIntoViewRect`，在 `EchoNativeTextField.kt` 仅以只读监听方式实现双层视口收缩跟随（编辑器自身视口收缩时仅在收缩前光标可见的前提下同步滚入 `scrollState`；嵌套于外层 `LazyColumn` / `verticalScroll` 且输入法增高时通过稳定装饰容器上的叶节点 `BringIntoViewRequester` 将局部光标区滚入外层可视区）。
+   - 为 `EchoScrollableTextEditor.kt` 增加可选 `textStyle` 与基于 `EditorTextAcknowledgements` 的 `String` 状态重载，并将「对话设置 → 提示与记忆 → 系统提示词」「添加/编辑会话专属设定与规则」（`ChatMemorySection.kt`）、「本故事的写作要求」（`StoryUnifiedSettingsDialog.kt`）、「全局系统提示词 / 故事创作全局指引」（`SettingsPromptsMemoryTab.kt`）与「编辑设定词条」（`SettingsPersonalizationTab.kt`）统一接入。
+8. **单元测试与 Robolectric 回归**：
+   - 升级 `UiPolishRegressionTest.kt` 覆盖 3 标签状态机、替换/关闭/对账、新矢量图标与 `Tune` 互斥校验、顶栏四态避让高度及视口收缩/外层 BringIntoView 纯函数；在 `EditorCursorRenderingTest.kt` 新增 2 项 Robolectric 端到端实测（直缩编辑器与嵌套 `LazyColumn` 场景下点击下半区后模拟软键盘收缩，验证光标行滚入可见且选区与 IME 请求数零改动）；同步更新 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件、1,276 → 1,279 项）。
+
+验证：冻结验收 `20261211-040437-575` 脚本 / Gradle 退出 0，364.846 秒；104 套件 / 1,279 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 43 秒（283.284 秒）；排他复制为本机发布目录 `Echo-v2.9.20.apk`（264 → 265 文件、263 → 264 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.20.apk` 46,163,531 字节（较 2.9.19 +16,384 字节），SHA-256 `0cdfba43c594aa25c2dfb00e283a709c132fee15f9d7fc9ced648fc96aa9202e`；`com.aiassistant`、2.9.20/255、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 186 张位图均与 2.9.19 逐字节一致；DEX 8,665,944 字节（+15,588 字节），唯一字符串 36,190 条（较 2.9.19 +130 / -92），26 条新增可读中文与 104 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装及 7 项实机表现待人工复验。
+
 ## 2026-12-08 · 发布 Echo 2.9.19（原地精修提示词与上下文重构、重新编辑同心图标重画、对话设置模型列表排版修复、全仓覆盖浮层恢复、外观开关调序与右侧范围列表重构）
 
 版本由 2.9.18/253 递增至 2.9.19/254（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。

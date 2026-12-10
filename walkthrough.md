@@ -1,5 +1,25 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-11 · 2.9.20 多对话 3 标签页与重绘图标、顶栏三键等距去底色、一体化/隐藏独立显示、分支新标签页打开及软键盘收缩光标可见性修复
+
+版本 2.9.20/255；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布围绕用户提出的 7 项对话多标签页交互、图标排版与编辑器体验需求完成端到端实现，同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：
+- **「添加对话标签页」图标重绘与更名**：`ChatDualSwitcher.kt` 新增标签页外框加居中加号的矢量图标 `EchoAddTabIcon`，将顶栏入口、管理弹窗及关于页统一更名为「添加对话标签页」。
+- **顶栏右侧三键等距与去底色亮起**：`ChatScreen.kt` 与 `ChatContextComponents.kt` 取消标签页按钮下方原有的圆形底色亮起、移除 `ContextUsageButton` 不对称右侧边距，将「添加对话标签页」「对话上下文容量」「对话设置 / 故事创作设置」统一为 `44dp` 等宽等距布局。
+- **标签栏一体化与隐藏工具栏独立显示**：顶部工具栏可见时将 `AttachedConversationTabSection` 内嵌于同一 `Surface + echoHazePanel` 面板并以细分隔线融为一体；隐藏输入栏与顶部工具栏时以 `StandaloneConversationTabBar` 独立悬浮于顶部不跟随隐藏，并将 `isBarsHidden` 提升至 `ChatScreen` 宿主层确保切页保持隐藏态。
+- **扩展至最多显示 3 个对话标签页**：`ChatTabBarState` / `ChatTabBarReducer` 扩展至 1–3 个对话，`ConversationTabRow` 等宽展示 2–3 个标签页并支持点击切换与长按管理，`ConversationTabPickerDialog` 支持新增标签、指定替换槽位、单独关闭单个标签及一键关闭标签栏。
+- **创建分支新增「在新标签页打开」**：`ChatScreen.kt` 分支创建成功弹窗升级为「确定 / 在新标签页打开 / 跳转到新对话」三项操作，兼容普通与隐藏会话分支对账与标题解析。
+- **「更换对话标签页」图标重新设计**：新增中心对称双向弧尾替换箭头 `EchoReplaceTabIcon`，彻底区别于「对话设置」的 `Tune` 滑杆图标。
+- **编辑模型回复与系统设定输入法收缩光标可见性修复**：严格不改动原有输入法弹出、焦点与选区句柄逻辑，在 `EditorInteractionPolicy.kt` 与 `EchoNativeTextField.kt` 新增只读视口收缩滚动跟随（`computeViewportShrinkTargetScroll`）与外层容器 `BringIntoViewRequester` 局部光标区请求（`computeCursorLocalBringIntoViewRect`），并将对话/故事/全局系统设定与词条编辑统一接入 `EchoScrollableTextEditor`。
+- **回归测试补齐**：升级 `UiPolishRegressionTest.kt`、在 `EditorCursorRenderingTest.kt` 新增 2 项 Robolectric 端到端软键盘收缩测试并同步 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件 / 1,279 项测试）。
+
+冻结验收 `20261211-040437-575`：脚本 / Gradle 退出 0，364.846 秒；104 套件 / 1,279 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 118 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 43 秒（283.284 秒）。`Echo-v2.9.20.apk` 46,163,531 字节（较 2.9.19 +16,384 字节），SHA-256 `0cdfba43c594aa25c2dfb00e283a709c132fee15f9d7fc9ced648fc96aa9202e`；`com.aiassistant`、2.9.20/255、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：454 条目（0 新增 / 0 删除 / 5 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 186 张位图均与 2.9.19 逐字节一致；DEX 8,665,944 字节（+15,588 字节），唯一字符串 36,190 条（较 2.9.19 +130 / -92），26 条新增可读中文与 104 条新增 ASCII 字符串经人工逐条核验均为本版标签页/分支/关于页文案、矢量图标名、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（264 → 265 文件，263 → 264 APK），全部历史包保留。
+
+设备边界：本次未连接真机；真机覆盖安装、顶栏三键等距与重绘图标观感、3 标签页一体/隐藏独立显示、创建分支新标签页打开以及真实输入法弹出收缩后光标定位可见性待人工复验。
+
 ## 2026-12-08 · 2.9.19 原地精修提示词与上下文重构、重新编辑同心图标重画、对话设置模型列表修复、全仓覆盖浮层恢复、外观开关调序与右侧范围列表重构
 
 版本 2.9.19/254；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布围绕用户提出的 6 项核心体验与交互修复完成端到端实现，同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`：
