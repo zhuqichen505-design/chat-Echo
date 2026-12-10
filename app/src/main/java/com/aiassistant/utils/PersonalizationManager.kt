@@ -291,6 +291,29 @@ class PersonalizationManager(private val context: Context) {
         return prefs.edit().putString(KEY_PROMPT_CACHE_TTL, sanitized).commit()
     }
 
+    /** 出站 API 请求客户端标识模式：Echo / 极简隐身 / Chatbox。 */
+    fun getClientIdentityMode(): com.aiassistant.data.remote.ClientIdentityMode =
+        com.aiassistant.data.remote.ClientIdentityMode.fromId(
+            prefs.getString(KEY_CLIENT_IDENTITY_MODE, com.aiassistant.data.remote.ClientIdentityMode.ECHO.id)
+        )
+
+    fun setClientIdentityMode(mode: com.aiassistant.data.remote.ClientIdentityMode): Boolean {
+        val saved = prefs.edit().putString(KEY_CLIENT_IDENTITY_MODE, mode.id).commit()
+        if (saved) {
+            com.aiassistant.data.remote.RetrofitClient.evictIdleConnections()
+        }
+        return saved
+    }
+
+    /** 仅保存在本机的匿名会话键派生盐值，不随聊天备份导出。 */
+    fun getOrCreateClientIdentitySalt(): String {
+        val existing = prefs.getString(KEY_CLIENT_IDENTITY_SALT, null)
+        if (!existing.isNullOrBlank()) return existing
+        val generated = java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_CLIENT_IDENTITY_SALT, generated).commit()
+        return prefs.getString(KEY_CLIENT_IDENTITY_SALT, generated).orEmpty().ifBlank { generated }
+    }
+
     fun getSettings(): PersonalizationSettings {
         val legacyGlobalPrompt = legacyPrefs.getString("global_system_prompt", "").orEmpty()
         val globalPrompt = prefs.getString(KEY_GLOBAL_PROMPT, null) ?: legacyGlobalPrompt
@@ -557,6 +580,8 @@ class PersonalizationManager(private val context: Context) {
         private const val KEY_CONNECTION_TIMEOUT_SECONDS = "connection_timeout_seconds"
         private const val KEY_PROMPT_CACHING_ENABLED = "prompt_caching_enabled"
         private const val KEY_PROMPT_CACHE_TTL = "prompt_cache_ttl"
+        private const val KEY_CLIENT_IDENTITY_MODE = "client_identity_mode"
+        private const val KEY_CLIENT_IDENTITY_SALT = "client_identity_salt"
         private const val KEY_IGNORE_CONTEXT_FALLBACK_PREFIX = "ignore_context_fallback_conv_"
         private const val KEY_MEMORY_WRITE_MODE = "memory_write_mode"
         private const val KEY_EMBEDDING_ENABLED = "embedding_enabled"

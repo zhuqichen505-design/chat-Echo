@@ -2458,7 +2458,8 @@ class AiRepository(
             modelName = requestModel,
             conversationId = conversationId,
             enabled = promptCachingEnabled,
-            ttl = promptCacheTtl
+            ttl = promptCacheTtl,
+            clientIdentityMode = personalizationManager.getClientIdentityMode()
         )
         val cacheSystemHash = PromptCacheHelper.sha256Hex(staticSystemPrompt.orEmpty())
         val cacheHistoryHash = PromptCacheHelper.computeHistoryHash(historyPairsForCacheDiag)
@@ -3071,7 +3072,8 @@ class AiRepository(
             ttl = personalizationManager.getPromptCacheTtl(),
             tailVolatileBlock = dynamicTurnBlock,
             tailInstruction = tailInstruction,
-            cacheTailVolatileBlock = effectiveOptions.directionPlanningCount != null
+            cacheTailVolatileBlock = effectiveOptions.directionPlanningCount != null,
+            clientIdentityMode = personalizationManager.getClientIdentityMode()
         )
         val cacheSystemHash = PromptCacheHelper.sha256Hex(systemPrompt.orEmpty())
         val cacheHistoryHash = PromptCacheHelper.computeHistoryHash(historyPairsForCacheDiag)
@@ -9344,7 +9346,8 @@ class AiRepository(
                     messages = msgs,
                     conversationId = conversationId,
                     enabled = true,
-                    ttl = personalizationManager.getPromptCacheTtl()
+                    ttl = personalizationManager.getPromptCacheTtl(),
+                    clientIdentityMode = personalizationManager.getClientIdentityMode()
                 )
                 val req = AnthropicRequest(
                     model = modelName,
@@ -9375,7 +9378,8 @@ class AiRepository(
                     modelName = modelName,
                     conversationId = conversationId,
                     enabled = true,
-                    ttl = personalizationManager.getPromptCacheTtl()
+                    ttl = personalizationManager.getPromptCacheTtl(),
+                    clientIdentityMode = personalizationManager.getClientIdentityMode()
                 )
                 val res = executeOpenAiResponsesAuxiliary(
                     config = config.copy(baseUrl = normalizedUrl, modelName = modelName),
@@ -9407,7 +9411,8 @@ class AiRepository(
                     modelName = modelName,
                     conversationId = conversationId,
                     enabled = true,
-                    ttl = personalizationManager.getPromptCacheTtl()
+                    ttl = personalizationManager.getPromptCacheTtl(),
+                    clientIdentityMode = personalizationManager.getClientIdentityMode()
                 )
                 val baseReq = buildSummaryCompletionRequest(config.copy(baseUrl = normalizedUrl), modelName, tailInstruction, completionTokens, stream = false)
                 val req = baseReq.copy(

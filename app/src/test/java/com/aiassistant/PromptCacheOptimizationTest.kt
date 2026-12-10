@@ -3,6 +3,8 @@ package com.aiassistant
 import android.app.Application
 import androidx.room.Room
 import com.aiassistant.data.local.AppDatabase
+import com.aiassistant.data.remote.ClientIdentityMode
+import com.aiassistant.data.remote.ClientIdentityPolicy
 import com.aiassistant.data.repository.AiRepository
 import com.aiassistant.data.repository.RoleplayRepository
 import com.aiassistant.data.repository.helpers.ChatContextAssemblyHelper
@@ -40,8 +42,14 @@ import java.util.concurrent.TimeUnit
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class PromptCacheOptimizationTest {
 
-    @Before fun allowSyntheticEndpoints() { HttpTestAccess.start() }
-    @After fun restoreClosedHttpPolicy() { HttpTestAccess.stop() }
+    @Before fun allowSyntheticEndpoints() {
+        HttpTestAccess.start()
+        ClientIdentityPolicy.resetToDefault()
+    }
+    @After fun restoreClosedHttpPolicy() {
+        ClientIdentityPolicy.resetToDefault()
+        HttpTestAccess.stop()
+    }
 
     @Test
     fun anthropicCachePlacerAddsThreeSlidingBreakpointsAndStripsStaleMarkers() {
@@ -696,6 +704,152 @@ class PromptCacheOptimizationTest {
             s.getOutputStream().write(response.toByteArray(Charsets.UTF_8))
             s.getOutputStream().write(bytes)
             s.getOutputStream().flush()
+        }
+    }
+
+    @Test
+    fun clientIdentityPreferencePersistsAndAnonymizesCacheRoutingKeysAcrossProtocols() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = PersonalizationManager(context)
+        assertEquals(ClientIdentityMode.ECHO, manager.getClientIdentityMode())
+        val salt1 = manager.getOrCreateClientIdentitySalt()
+        val salt2 = manager.getOrCreateClientIdentitySalt()
+        assertTrue(salt1.isNotBlank())
+        assertEquals("本机匿名会话键盐值应持久化保持不变", salt1, salt2)
+
+        ClientIdentityPolicy.initialize(
+            modeProvider = { manager.getClientIdentityMode() },
+            saltProvider = { manager.getOrCreateClientIdentitySalt() }
+        )
+
+        val uuidV4Regex = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+        for (mode in listOf(ClientIdentityMode.MINIMAL_STEALTH, ClientIdentityMode.CHATBOX)) {
+            assertTrue(manager.setClientIdentityMode(mode))
+            assertEquals(mode, manager.getClientIdentityMode())
+
+            val openAi = PromptCacheHelper.resolveOpenAiCacheHints(
+                baseUrl = "https://api.openai.com/v1",
+                provider = "OpenAI",
+                modelName = "gpt-5.4",
+                conversationId = 88L,
+                enabled = true,
+                clientIdentityMode = mode
+            )
+            val openRouter = PromptCacheHelper.resolveOpenAiCacheHints(
+                baseUrl = "https://openrouter.ai/api/v1",
+                provider = "OpenRouter",
+                modelName = "openai/gpt-5.4",
+                conversationId = 88L,
+                enabled = true,
+                clientIdentityMode = mode
+            )
+            val anthropic = PromptCacheHelper.applyAnthropicCacheBreakpoints(
+                systemPrompt = "稳定系统设定",
+                messages = listOf(AnthropicMessage("user", "你好")),
+                conversationId = 88L,
+                enabled = true,
+                clientIdentityMode = mode
+            )
+
+            val expectedKey = openAi.extraHeaders["X-Session-ID"]!!
+            assertTrue("匿名路由键必须是标准 UUIDv4: $expectedKey", uuidV4Regex.matches(expectedKey))
+            assertFalse(expectedKey.contains("echo", ignoreCase = true))
+            assertEquals(expectedKey, openAi.promptCacheKey)
+            assertEquals(expectedKey, openRouter.sessionId)
+            assertEquals(expectedKey, openRouter.promptCacheKey)
+            assertEquals(expectedKey, anthropic.extraHeaders["X-Session-ID"])
+        }
+
+        assertTrue(manager.setClientIdentityMode(ClientIdentityMode.ECHO))
+        assertEquals("echo-conv-88", PromptCacheHelper.sessionRoutingKey(88L, manager.getClientIdentityMode()))
+    }
+
+    @Test
+    fun endToEndChatRequestsRespectStealthAndChatboxIdentityInBothProtocols() = runBlocking {
+        val uuidV4Regex = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+        for (mode in listOf(ClientIdentityMode.MINIMAL_STEALTH, ClientIdentityMode.CHATBOX)) {
+            for (protocol in listOf("openai", "anthropic")) {
+                val capturedPayloads = CopyOnWriteArrayList<JsonObject>()
+                val capturedHeaders = CopyOnWriteArrayList<Map<String, String>>()
+                val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+                val executor = Executors.newSingleThreadExecutor()
+                val url = "http://127.0.0.1:${server.localPort}/v1"
+                HttpTestAccess.allow(url)
+                val acceptJob = executor.submit {
+                    val socket = try { server.accept() } catch (_: Exception) { return@submit }
+                    handleHttp(socket, capturedPayloads, capturedHeaders, protocol, 1)
+                }
+                val context = RuntimeEnvironment.getApplication()
+                val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+                val app = AiAssistantApp()
+                val instanceField = AiAssistantApp::class.java.getDeclaredField("instance").apply { isAccessible = true }
+                val previousInstance = instanceField.get(null)
+                try {
+                    instanceField.set(null, app)
+                    AiAssistantApp::class.java.getDeclaredField("database").apply { isAccessible = true }.set(app, db)
+                    val manager = PersonalizationManager(context)
+                    manager.setModelRetryEnabled(false)
+                    manager.setPromptCachingEnabled(true)
+                    manager.setClientIdentityMode(mode)
+                    ClientIdentityPolicy.initialize(
+                        modeProvider = { manager.getClientIdentityMode() },
+                        saltProvider = { manager.getOrCreateClientIdentitySalt() }
+                    )
+                    val repo = createRepository(context, db, manager)
+                    val configId = db.apiConfigDao().insertConfig(
+                        ApiConfig(
+                            name = "Synthetic $protocol $mode",
+                            provider = if (protocol == "anthropic") "Anthropic" else "Synthetic",
+                            baseUrl = url,
+                            apiKey = "test-key",
+                            apiType = protocol,
+                            modelName = if (protocol == "anthropic") "claude-sonnet-4-6" else "deepseek-chat",
+                            enableThinking = false,
+                            enableWebSearch = false
+                        )
+                    )
+                    val convId = db.conversationDao().insertConversation(
+                        Conversation(
+                            title = "标识模式回归测试",
+                            apiConfigId = configId,
+                            modelName = if (protocol == "anthropic") "claude-sonnet-4-6" else "deepseek-chat"
+                        )
+                    )
+                    val config = db.apiConfigDao().getConfigById(configId)!!
+                    repo.saveMessage(Message(conversationId = convId, role = "user", content = "测试请求标识"))
+                    repo.sendChatMessageWithConfig(
+                        config = config,
+                        conversationId = convId,
+                        userMessage = "测试请求标识",
+                        options = ChatRequestOptions(enableThinking = false, enableWebSearch = false),
+                        onToken = {},
+                        onComplete = { _, _, _ -> },
+                        onError = { fail(it) }
+                    )
+
+                    assertEquals(1, capturedHeaders.size)
+                    val headers = capturedHeaders.single()
+                    assertEquals(ClientIdentityPolicy.userAgentFor(mode), headers["user-agent"])
+                    val sessionId = headers["x-session-id"]
+                    assertNotNull(sessionId)
+                    assertTrue("匿名 X-Session-ID 应为 UUIDv4: $sessionId", uuidV4Regex.matches(sessionId!!))
+                    assertFalse("非 Echo 模式请求头不得包含 echo 字样", headers.values.any { it.contains("echo", ignoreCase = true) })
+                    if (mode == ClientIdentityMode.CHATBOX) {
+                        assertEquals(ClientIdentityPolicy.CHATBOX_REFERER, headers["http-referer"])
+                        assertEquals(ClientIdentityPolicy.CHATBOX_TITLE, headers["x-title"])
+                    } else {
+                        assertNull(headers["http-referer"])
+                        assertNull(headers["x-title"])
+                    }
+                } finally {
+                    instanceField.set(null, previousInstance)
+                    db.close()
+                    server.close()
+                    acceptJob.cancel(true)
+                    executor.shutdownNow()
+                }
+            }
         }
     }
 

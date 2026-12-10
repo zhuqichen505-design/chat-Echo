@@ -136,7 +136,7 @@ internal val CurrentFeatureHighlights = listOf(
     "无损三段式人格设定与高级采样参数抽屉，普通对话默认零侵入",
     "同页多对话标签页快速切换：支持同时打开最多 3 个对话标签页并一键瞬切，创建分支可直接在新标签页打开，工具栏显示时合为一体、隐藏工具栏时独立悬浮显示，独立保留各自阅读位置与输入草稿",
     "全链路附件支持与零依赖预览：多轮对话持续读取历史上传文件（兼容 OpenAI Chat / Responses 与 Anthropic），零依赖解析 .docx / .xlsx / .pptx / .ppt 与全页 PDF / 超长文本，支持发送前后点击预览与系统应用打开",
-    "多模型 API（原生支持 OpenAI Chat、OpenAI Responses 与 Anthropic 三协议、搜索框一体化下拉选模、清空已配置模型、方括号模型名兼容、草稿保存与边缘拖拽跨屏排序）、多 Key 自动轮询故障转移、深度思考档位切换与联网搜索",
+    "多模型 API（原生支持 OpenAI Chat、OpenAI Responses 与 Anthropic 三协议、可选 Echo / 极简隐身 / Chatbox 客户端请求标识、搜索框一体化下拉选模、清空已配置模型、方括号模型名兼容、草稿保存与边缘拖拽跨屏排序）、多 Key 自动轮询故障转移、深度思考档位切换与联网搜索",
     "12 套独立工艺主题与实时缩微预览、内置开源中文字体、主题专属代码高亮与 6 种阅读排版，全面适配浅深色模式",
     "全量 ZIP 与单对话 JSON 非破坏性增量备份、加密隐藏对话与安全恢复"
 )
@@ -257,13 +257,11 @@ internal val V254UserUpdates = listOf(
 )
 
 internal val CurrentVersionUserUpdates = listOf(
-    "重绘顶栏「添加对话标签页」矢量图标并更名：将原「选择第二对话」重绘为标签页外框加居中加号的专属矢量图标，功能统一更名为「添加对话标签页」",
-    "统一聊天顶栏右侧三键间距并移除底色高亮：将「添加对话标签页」「对话上下文容量」「对话设置」三个按键统一为 44dp 等宽等距布局，取消标签页开启后按钮下方的圆形底色亮起，视觉间距完全一致",
-    "优化多对话标签页窗口一体化与独立显示体验：顶部工具栏可见时，对话标签栏与工具栏融为一体；隐藏输入栏与顶部工具栏时，对话标签栏独立悬浮于顶部显示而不跟随隐藏，切页保持沉浸隐藏态",
-    "扩展对话标签页至最多同时显示 3 个对话：支持在同页随时添加、切换、替换或单独关闭 1–3 个对话标签页，并在标签管理弹窗中直观查看与切换目标槽位",
-    "创建分支新增「在新标签页打开」选项：分支创建成功弹窗提供「确定 / 在新标签页打开 / 跳转到新对话」三项操作，支持普通与隐藏会话分支直接以新标签页展开对照",
-    "重新设计「更换对话标签页」矢量图标：采用中心对称的双向弧尾替换箭头替代原滑杆图标，与「对话设置」按键清晰区隔，避免误解",
-    "修复编辑模型回复与系统设定时输入法弹出遮挡点击定位的问题：在不改动输入法弹出与选区链路的前提下，当软键盘弹出导致编辑器或外层弹窗向上收缩时自动滚入已定位的可见光标行，确保点击定位始终可见；Room 保持 v40（25 个实体）与便携备份格式不变"
+    "新增「客户端请求标识」三档切换：在「设置 → 模型与连接 → 模型失败与重试」中可自由选择「Echo」「极简隐身」与「Chatbox」三种出站请求标识模式，实时展示当前请求特征并即时对新请求生效",
+    "极简隐身模式彻底隐藏软件名与版本号：切换为「极简隐身」后，改用通用移动浏览器 User-Agent、不附带额外应用识别头，避免向 API 服务商暴露 Echo-Assistant 客户端标识",
+    "Chatbox 伪装模式完整模拟主流客户端请求头：切换为「Chatbox」后，发送 Chatbox 风格 User-Agent 及 HTTP-Referer（https://chatboxai.app）/ X-Title（Chatbox）标识头，兼容 OpenAI、Anthropic、OpenRouter 与各类第三方中转网关",
+    "前缀缓存会话路由键同步匿名化：在「极简隐身」与「Chatbox」模式下，X-Session-ID、prompt_cache_key 与 session_id 由本机随机盐值与会话 ID 派生为稳定匿名 UUID，既完整保留前缀缓存命中率，又不暴露 echo-conv- 前缀与本地会话自增序号",
+    "全链路 OkHttp 通道统一接管与切档清池：主对话流式、模型列表、滚动摘要、时间线分析、向量检索与联网搜索统一接入集中式标识策略，切换模式时自动释放空闲保活连接，避免旧连接残留旧身份；Room 保持 v40（25 个实体）与便携备份格式不变"
 )
 
 internal val V260UserUpdates = listOf(
@@ -861,7 +859,7 @@ fun SettingsMenu(
     val groups = listOf(
         "模型与连接" to listOf(
             SettingsMenuEntry("api_config", "API 配置", "连接、密钥、可用模型", Icons.Default.Key),
-            SettingsMenuEntry("model_retry", "模型失败与重试", "流式输出、错误重试与备用 Key", Icons.Default.Refresh),
+            SettingsMenuEntry("model_retry", "模型失败与重试", "流式输出、客户端标识、错误重试与备用 Key", Icons.Default.Refresh),
             SettingsMenuEntry("http_access", "HTTP 访问", "明文连接与地址白名单", Icons.Default.Security)
         ),
         "使用偏好" to listOf(

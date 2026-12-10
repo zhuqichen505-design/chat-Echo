@@ -746,23 +746,21 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2920() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2921() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
-        assertTrue(updates.size >= 7)
-        assertTrue(updates.any { it.contains("添加对话标签页") && it.contains("标签页") })
-        assertTrue(updates.any { it.contains("44dp") && it.contains("底色") })
-        assertTrue(updates.any { it.contains("融为一体") && it.contains("独立悬浮") })
-        assertTrue(updates.any { it.contains("3 个对话") })
-        assertTrue(updates.any { it.contains("创建分支") && it.contains("在新标签页打开") })
-        assertTrue(updates.any { it.contains("更换对话标签页") && it.contains("对话设置") })
-        assertTrue(updates.any { it.contains("编辑模型回复") && it.contains("系统设定") && it.contains("v40") })
+        assertTrue(updates.size >= 5)
+        assertTrue(updates.any { it.contains("客户端请求标识") && it.contains("Echo") && it.contains("极简隐身") && it.contains("Chatbox") })
+        assertTrue(updates.any { it.contains("极简隐身") && it.contains("Echo-Assistant") })
+        assertTrue(updates.any { it.contains("Chatbox") && it.contains("HTTP-Referer") && it.contains("X-Title") })
+        assertTrue(updates.any { it.contains("匿名 UUID") && it.contains("echo-conv-") })
+        assertTrue(updates.any { it.contains("OkHttp") && it.contains("v40") })
 
         assertTrue(highlights.size >= 13)
         assertTrue(highlights.any { it.contains("全量可控开关体系") && it.contains("默认关闭") })
         assertTrue(highlights.any { it.contains("多对话标签页") && it.contains("3 个对话") })
         assertTrue(highlights.any { it.contains("全链路附件支持") && it.contains(".docx") && it.contains("点击预览") })
-        assertTrue(highlights.any { it.contains("OpenAI Responses") && it.contains("清空已配置模型") })
+        assertTrue(highlights.any { it.contains("OpenAI Responses") && it.contains("极简隐身") && it.contains("Chatbox") })
         assertTrue(highlights.any { it.contains("原地 Diff 改写") })
         assertTrue(highlights.any { it.contains("EPUB 3") })
         assertTrue(highlights.any { it.contains("前缀缓存") })

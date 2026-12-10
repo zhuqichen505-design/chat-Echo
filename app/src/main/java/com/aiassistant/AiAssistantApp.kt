@@ -68,6 +68,10 @@ class AiAssistantApp : Application() {
 
         cryptoManager = CryptoManager(this)
         personalizationManager = PersonalizationManager(this)
+        com.aiassistant.data.remote.ClientIdentityPolicy.initialize(
+            modeProvider = { personalizationManager.getClientIdentityMode() },
+            saltProvider = { personalizationManager.getOrCreateClientIdentitySalt() }
+        )
         tavilySearchManager = TavilySearchManager(this, cryptoManager)
         echoToolHub = com.aiassistant.tools.EchoToolHub(this, cryptoManager, tavilySearchManager)
         themePreferenceManager = ThemePreferenceManager(this)

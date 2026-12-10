@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.aiassistant.ui.screens.settings
 
 import androidx.compose.foundation.layout.*
@@ -9,13 +11,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aiassistant.data.remote.ClientIdentityMode
 import com.aiassistant.domain.model.RetryErrorType
 import com.aiassistant.domain.model.RetryPolicy
 import com.aiassistant.domain.model.RetryRule
 import com.aiassistant.ui.components.EchoSwitch
 import com.aiassistant.ui.components.EchoSwitchSize
 import com.aiassistant.ui.components.EchoSettingRow
+import com.aiassistant.ui.components.echoSegmentedButtonBorder
+import com.aiassistant.ui.components.echoSegmentedButtonColors
 import com.aiassistant.utils.EchoPromptCacheTtl
 import com.aiassistant.utils.PersonalizationManager
 
@@ -122,6 +128,52 @@ internal fun SettingsRetryControls(manager: PersonalizationManager) {
                     )
                 }
             }
+        }
+    }
+    var clientIdentityMode by remember { mutableStateOf(manager.getClientIdentityMode()) }
+    var clientIdentitySaveFailed by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("客户端请求标识", style = MaterialTheme.typography.titleSmall)
+        Text(
+            clientIdentityMode.description + "。对新请求生效，切换时自动释放旧空闲连接。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            ClientIdentityMode.entries.forEachIndexed { index, mode ->
+                val selected = clientIdentityMode == mode
+                SegmentedButton(
+                    selected = selected,
+                    onClick = {
+                        val saved = runCatching { manager.setClientIdentityMode(mode) }.getOrDefault(false)
+                        if (saved) clientIdentityMode = mode
+                        clientIdentitySaveFailed = !saved
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(
+                        index = index,
+                        count = ClientIdentityMode.entries.size
+                    ),
+                    colors = echoSegmentedButtonColors(),
+                    border = echoSegmentedButtonBorder(selected)
+                ) {
+                    Text(mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Text(
+            "当前发送特征：${clientIdentityMode.previewSummary}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (clientIdentitySaveFailed) {
+            Text(
+                "客户端请求标识保存失败，请重试。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
         }
     }
     EchoSettingRow(title = "模型失败后自动重试", subtitle = "总开关：关闭后不自动重连、不自动切换备用 Key；首次失败立即显示原因", contentPaddingHorizontal = 0.dp) {

@@ -1,5 +1,22 @@
 # Echo 当前源码与已发布版本验收走查
 
+## 2026-12-11 · 2.9.21 新增「客户端请求标识」三档切换（Echo / 极简隐身 / Chatbox）与前缀缓存会话键匿名化
+
+版本 2.9.21/256；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布实现设置页三档出站请求标识自由切换（`Echo` / `极简隐身` / `Chatbox`）并同步完成全链路 OkHttp 接管与前缀缓存路由键匿名化，更新「设置 → 关于 → 本次更新 / 功能特性」：
+- **集中式策略 `ClientIdentityPolicy.kt`**：定义 `ClientIdentityMode` 三档模式及对应 `User-Agent`、附加识别头与 `sessionRoutingKey` 派生算法；「Echo」保持既有默认行为；「极简隐身」使用通用移动浏览器 UA、不附带额外应用头；「Chatbox」发送 Chatbox 风格 UA、`HTTP-Referer: https://chatboxai.app` 与 `X-Title: Chatbox`。
+- **全链路 OkHttp 统一接管与切档清池**：`RetrofitClient.kt` 全部 5 条通道（流式主对话、REST/模型列表、滚动摘要、Embedding、长分析）及 `postJson`/`getJson` 统一接入 `ClientIdentityPolicy`，切换模式时调用 `evictIdleConnections()` 释放空闲保活连接，避免旧连接沿用旧身份。
+- **前缀缓存会话路由键同步匿名化**：`PromptCacheHelper.kt` 与 `AiRepository.kt` 覆盖 OpenAI Chat / Responses / Anthropic 主对话与同前缀摘要共 5 处调用点；在「极简隐身」与「Chatbox」模式下，基于本机随机持久化盐值（`client_identity_salt`，不随便携备份外传）与会话 ID 通过 SHA-256 派生标准匿名 UUIDv4，既保留跨轮缓存命中率又杜绝 `echo-conv-` 与自增序号泄露。
+- **本地偏好与设置页三选一分段控件**：`PersonalizationManager.kt` 持久化模式与本机盐值、`AiAssistantApp.kt` 启动初始化策略；`SettingsRetryControls.kt`（「设置 → 模型与连接 → 模型失败与重试」）新增主题感知三选一分段控件与当前发送特征预览，并更新 `SettingsScreen.kt` 菜单摘要与关于页文案。
+- **回归测试补齐**：在 `NetworkAndKeyStabilityTest.kt`（+2 项）与 `PromptCacheOptimizationTest.kt`（+2 项）补齐三档策略与本地 `ServerSocket` 全通道/双协议抓包验证，同步更新 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件 / 1,283 项测试）。
+
+冻结验收 `20261211-044406-896`：脚本 / Gradle 退出 0，287.557 秒；104 套件 / 1,283 项测试全部执行，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。
+
+Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 43 秒（284.266 秒）。`Echo-v2.9.21.apk` 46,167,547 字节（较 2.9.20 +4,016 字节），SHA-256 `a2a0430b4eb679edcafe78f495b2ab52c089116fd3e5dc67eb890a129ce0b6b9`；`com.aiassistant`、2.9.21/256、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner 验证通过（v2），证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f`，与上一版一致，Android Debug **非正式生产签名**。
+
+APK 审计：460 条目（+6 项既有 `drawable/echo_wordmark_art` 矢量资源 XML / 0 删除 / 6 项变更：`AndroidManifest.xml`、`META-INF/version-control-info.textproto`、`assets/dexopt/baseline.prof`、`assets/dexopt/baseline.profm`、`classes.dex`、`resources.arsc`，解压 CRC 全通过）；`resources.arsc` SHA-256 `f22d0a5de7f35bc55553f60cc6b9d6527a3d6fafbb170720edf18b34b34f7710`，186 张位图与 2.9.20 逐字节一致；DEX 8,671,176 字节（+5,232 字节），唯一字符串 36,221 条（较 2.9.20 +46 / -15），19 条新增可读中文与 27 条新增 ASCII 字符串经人工逐条核验均为本版客户端标识选项/说明/关于页文案、UA/Chatbox 公开标识头、偏好键名、版本号与 R8 描述符，隐私扫描新增命中 0。排他复制到本机发布目录（265 → 266 文件，264 → 265 APK），全部历史包保留。
+
+设备边界：本次未连接真机；真机覆盖安装、设置页三选一分段控件观感及三档请求标识在真实上游网关的表现待人工复验。
+
 ## 2026-12-11 · 2.9.20 多对话 3 标签页与重绘图标、顶栏三键等距去底色、一体化/隐藏独立显示、分支新标签页打开及软键盘收缩光标可见性修复
 
 版本 2.9.20/255；Room 保持 **v40（25 个实体）**不变，零新增第三方依赖，无 schema 与便携备份格式变更。本次发布围绕用户提出的 7 项对话多标签页交互、图标排版与编辑器体验需求完成端到端实现，同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`：

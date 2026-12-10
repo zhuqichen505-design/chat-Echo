@@ -3,6 +3,8 @@ package com.aiassistant
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import com.aiassistant.data.remote.ClientIdentityMode
+import com.aiassistant.data.remote.ClientIdentityPolicy
 import com.aiassistant.data.remote.RetrofitClient
 import com.aiassistant.data.repository.AiRepository
 import com.aiassistant.data.repository.ApiException
@@ -31,8 +33,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 class NetworkAndKeyStabilityTest {
-    @org.junit.Before fun allowSyntheticHttpEndpoints() { HttpTestAccess.start() }
-    @org.junit.After fun restoreClosedHttpPolicy() { HttpTestAccess.stop() }
+    @org.junit.Before fun allowSyntheticHttpEndpoints() {
+        HttpTestAccess.start()
+        ClientIdentityPolicy.resetToDefault()
+    }
+    @org.junit.After fun restoreClosedHttpPolicy() {
+        ClientIdentityPolicy.resetToDefault()
+        HttpTestAccess.stop()
+    }
 
     @Test fun startupRotationPatternsAreCompatibleWithIcuCharacterSets() {
         // Desktop Pattern accepts some classes that Android ICU reads as malformed POSIX properties.
@@ -1277,5 +1285,140 @@ class NetworkAndKeyStabilityTest {
         )
         assertEquals("synthetic quota error", failed?.inlineErrorMessage)
         assertEquals("rate_limit_exceeded", failed?.inlineErrorCode)
+    }
+
+    @Test
+    fun clientIdentityModesProduceExpectedHeadersAndDeterministicOpaqueSessionKeys() {
+        assertEquals(ClientIdentityMode.ECHO, ClientIdentityMode.fromId(null))
+        assertEquals(ClientIdentityMode.ECHO, ClientIdentityMode.fromId("unknown-mode"))
+        assertEquals(ClientIdentityMode.MINIMAL_STEALTH, ClientIdentityMode.fromId("minimal_stealth"))
+        assertEquals(ClientIdentityMode.CHATBOX, ClientIdentityMode.fromId("CHATBOX"))
+
+        val uuidV4Regex = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+        // 1. Echo 默认模式
+        assertEquals(RetrofitClient.DEFAULT_USER_AGENT, ClientIdentityPolicy.userAgentFor(ClientIdentityMode.ECHO))
+        assertTrue(ClientIdentityPolicy.extraHeadersFor(ClientIdentityMode.ECHO).isEmpty())
+        assertEquals("echo-conv-42", ClientIdentityPolicy.sessionRoutingKey(42L, ClientIdentityMode.ECHO, "salt-a"))
+
+        // 2. 极简隐身模式
+        val stealthUa = ClientIdentityPolicy.userAgentFor(ClientIdentityMode.MINIMAL_STEALTH)
+        assertEquals(ClientIdentityPolicy.MINIMAL_STEALTH_USER_AGENT, stealthUa)
+        assertFalse(stealthUa.contains("echo", ignoreCase = true))
+        assertFalse(stealthUa.contains("chatbox", ignoreCase = true))
+        assertTrue(ClientIdentityPolicy.extraHeadersFor(ClientIdentityMode.MINIMAL_STEALTH).isEmpty())
+        val stealthKeyA1 = ClientIdentityPolicy.sessionRoutingKey(42L, ClientIdentityMode.MINIMAL_STEALTH, "salt-a")
+        val stealthKeyA2 = ClientIdentityPolicy.sessionRoutingKey(42L, ClientIdentityMode.MINIMAL_STEALTH, "salt-a")
+        val stealthKeyOtherConv = ClientIdentityPolicy.sessionRoutingKey(43L, ClientIdentityMode.MINIMAL_STEALTH, "salt-a")
+        val stealthKeyOtherSalt = ClientIdentityPolicy.sessionRoutingKey(42L, ClientIdentityMode.MINIMAL_STEALTH, "salt-b")
+        assertTrue("匿名会话键应符合标准 UUIDv4 形态: $stealthKeyA1", uuidV4Regex.matches(stealthKeyA1))
+        assertEquals("同一对话同一盐值必须稳定以保留缓存命中", stealthKeyA1, stealthKeyA2)
+        assertNotEquals("不同对话必须映射为不同匿名会话键", stealthKeyA1, stealthKeyOtherConv)
+        assertNotEquals("不同设备盐值必须映射为不同匿名会话键", stealthKeyA1, stealthKeyOtherSalt)
+        assertFalse(stealthKeyA1.contains("echo", ignoreCase = true))
+
+        // 3. Chatbox 伪装模式
+        val chatboxUa = ClientIdentityPolicy.userAgentFor(ClientIdentityMode.CHATBOX)
+        assertEquals(ClientIdentityPolicy.CHATBOX_USER_AGENT, chatboxUa)
+        assertTrue(chatboxUa.contains("Chatbox/"))
+        assertFalse(chatboxUa.contains("echo", ignoreCase = true))
+        val chatboxHeaders = ClientIdentityPolicy.extraHeadersFor(ClientIdentityMode.CHATBOX)
+        assertEquals(ClientIdentityPolicy.CHATBOX_REFERER, chatboxHeaders["HTTP-Referer"])
+        assertEquals(ClientIdentityPolicy.CHATBOX_TITLE, chatboxHeaders["X-Title"])
+        val chatboxKey = ClientIdentityPolicy.sessionRoutingKey(42L, ClientIdentityMode.CHATBOX, "salt-a")
+        assertTrue(uuidV4Regex.matches(chatboxKey))
+        assertFalse(chatboxKey.contains("echo", ignoreCase = true))
+    }
+
+    @Test
+    fun retrofitAndPostJsonChannelsApplySelectedClientIdentityHeadersEndToEnd() {
+        val captured = CopyOnWriteArrayList<Map<String, String>>()
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val executor = Executors.newSingleThreadExecutor()
+        val baseUrl = "http://127.0.0.1:${server.localPort}/v1"
+        HttpTestAccess.allow(baseUrl)
+        val acceptJob = executor.submit {
+            while (!server.isClosed && captured.size < 9) {
+                val socket = try { server.accept() } catch (_: Exception) { break }
+                socket.use { s ->
+                    val reader = s.getInputStream().bufferedReader(Charsets.UTF_8)
+                    val requestLine = reader.readLine() ?: return@use
+                    val headers = linkedMapOf<String, String>()
+                    var contentLength = 0
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        val idx = line.indexOf(':')
+                        if (idx > 0) {
+                            val k = line.substring(0, idx).trim().lowercase()
+                            val v = line.substring(idx + 1).trim()
+                            headers[k] = v
+                            if (k == "content-length") contentLength = v.toIntOrNull() ?: 0
+                        }
+                    }
+                    if (contentLength > 0) {
+                        val buf = CharArray(contentLength)
+                        var read = 0
+                        while (read < contentLength) {
+                            val n = reader.read(buf, read, contentLength - read)
+                            if (n < 0) break
+                            read += n
+                        }
+                    }
+                    headers["_request_line"] = requestLine
+                    captured += headers
+                    val body = """{"data":[]}"""
+                    val resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                    s.getOutputStream().write(resp.toByteArray(Charsets.UTF_8))
+                    s.getOutputStream().flush()
+                }
+            }
+        }
+        try {
+            val modes = listOf(ClientIdentityMode.ECHO, ClientIdentityMode.MINIMAL_STEALTH, ClientIdentityMode.CHATBOX)
+            modes.forEach { mode ->
+                ClientIdentityPolicy.initialize(modeProvider = { mode })
+                RetrofitClient.evictIdleConnections()
+                RetrofitClient.postJson(
+                    baseUrl = baseUrl,
+                    path = "chat/completions",
+                    headers = mapOf("Authorization" to "Bearer test-key"),
+                    json = "{}"
+                ).use { assertEquals(200, it.code) }
+                RetrofitClient.getJson(
+                    baseUrl = baseUrl,
+                    path = "models",
+                    headers = mapOf("Authorization" to "Bearer test-key")
+                ).use { assertEquals(200, it.code) }
+                val summaryResp = RetrofitClient.getSummaryService(baseUrl).getModels("Bearer test-key").execute()
+                assertTrue(summaryResp.isSuccessful)
+            }
+
+            assertEquals(9, captured.size)
+            // ECHO (0..2)
+            for (i in 0..2) {
+                assertEquals(RetrofitClient.DEFAULT_USER_AGENT, captured[i]["user-agent"])
+                assertNull(captured[i]["http-referer"])
+                assertNull(captured[i]["x-title"])
+            }
+            // MINIMAL_STEALTH (3..5)
+            for (i in 3..5) {
+                assertEquals(ClientIdentityPolicy.MINIMAL_STEALTH_USER_AGENT, captured[i]["user-agent"])
+                assertNull(captured[i]["http-referer"])
+                assertNull(captured[i]["x-title"])
+                assertFalse("极简隐身模式任意请求头不得包含 echo", captured[i].values.any { it.contains("echo", ignoreCase = true) })
+            }
+            // CHATBOX (6..8)
+            for (i in 6..8) {
+                assertEquals(ClientIdentityPolicy.CHATBOX_USER_AGENT, captured[i]["user-agent"])
+                assertEquals(ClientIdentityPolicy.CHATBOX_REFERER, captured[i]["http-referer"])
+                assertEquals(ClientIdentityPolicy.CHATBOX_TITLE, captured[i]["x-title"])
+                assertFalse("Chatbox 伪装模式任意请求头不得包含 echo", captured[i].values.any { it.contains("echo", ignoreCase = true) })
+            }
+        } finally {
+            server.close()
+            acceptJob.cancel(true)
+            executor.shutdownNow()
+        }
     }
 }

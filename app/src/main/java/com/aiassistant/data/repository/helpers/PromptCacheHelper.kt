@@ -1,5 +1,7 @@
 package com.aiassistant.data.repository.helpers
 
+import com.aiassistant.data.remote.ClientIdentityMode
+import com.aiassistant.data.remote.ClientIdentityPolicy
 import com.aiassistant.domain.model.AnthropicCacheControl
 import com.aiassistant.domain.model.AnthropicContent
 import com.aiassistant.domain.model.AnthropicMessage
@@ -100,7 +102,10 @@ object PromptCacheHelper {
         }
     }
 
-    fun sessionRoutingKey(conversationId: Long): String = "echo-conv-$conversationId"
+    fun sessionRoutingKey(
+        conversationId: Long,
+        clientIdentityMode: ClientIdentityMode = ClientIdentityPolicy.currentMode()
+    ): String = ClientIdentityPolicy.sessionRoutingKey(conversationId, clientIdentityMode)
 
     /**
      * 计算 OpenAI 兼容协议的缓存路由与提示字段。
@@ -112,10 +117,11 @@ object PromptCacheHelper {
         modelName: String,
         conversationId: Long,
         enabled: Boolean,
-        ttl: String? = null
+        ttl: String? = null,
+        clientIdentityMode: ClientIdentityMode = ClientIdentityPolicy.currentMode()
     ): OpenAiCacheHints {
         if (!enabled || conversationId <= 0L) return OpenAiCacheHints()
-        val routingKey = sessionRoutingKey(conversationId)
+        val routingKey = sessionRoutingKey(conversationId, clientIdentityMode)
         val host = extractHost(baseUrl)
         val isOpenAiOfficial = host == "api.openai.com" || host?.endsWith(".openai.com") == true
         val isOpenRouter = host == "openrouter.ai" || host?.endsWith(".openrouter.ai") == true
@@ -145,7 +151,8 @@ object PromptCacheHelper {
         ttl: String? = null,
         tailVolatileBlock: String? = null,
         tailInstruction: String? = null,
-        cacheTailVolatileBlock: Boolean = false
+        cacheTailVolatileBlock: Boolean = false,
+        clientIdentityMode: ClientIdentityMode = ClientIdentityPolicy.currentMode()
     ): AnthropicCachedPayload {
         val cleanTail = tailVolatileBlock?.trim()?.takeIf { it.isNotEmpty() }
         val cleanInstruction = tailInstruction?.trim()?.takeIf { it.isNotEmpty() }
@@ -227,7 +234,7 @@ object PromptCacheHelper {
 
         val headers = linkedMapOf<String, String>()
         if (conversationId > 0L) {
-            headers["X-Session-ID"] = sessionRoutingKey(conversationId)
+            headers["X-Session-ID"] = sessionRoutingKey(conversationId, clientIdentityMode)
         }
         if (cc.ttl == EchoPromptCacheTtl.ONE_HOUR) {
             headers["anthropic-beta"] = EXTENDED_TTL_BETA_HEADER

@@ -58,9 +58,15 @@ object RetrofitClient {
     // 专用的 AI 请求连接池：保持最大 10 个空闲连接，空闲保活 45 秒（避免被反代/防火墙静默掐断后复用僵尸连接导致超时或断连）
     private val sharedConnectionPool = ConnectionPool(10, 45, TimeUnit.SECONDS)
 
+    /** 切换客户端请求标识后清理空闲连接，确保下一条请求通过新连接发送新标识。 */
+    fun evictIdleConnections() {
+        sharedConnectionPool.evictAll()
+    }
+
     // 专用于长文本与深度思考 SSE 流式输出（开启专用连接池与 15s 心跳保活）
     val streamHttpClient = HttpAccessPolicy.guard(OkHttpClient.Builder())
         .addInterceptor(noPostReplayInterceptor)
+        .let(ClientIdentityPolicy::attach)
         .addInterceptor(loggingInterceptor)
         .retryOnConnectionFailure(true) // Safe pre-send address recovery; one-shot bodies forbid POST replay.
         .addNetworkInterceptor { chain ->
@@ -101,6 +107,7 @@ object RetrofitClient {
     // 专用于普通 REST 请求、模型拉取与摘要生成（设置明确超时与专用连接池，防止永久挂死）
     val restHttpClient = HttpAccessPolicy.guard(OkHttpClient.Builder())
         .addInterceptor(noPostReplayInterceptor)
+        .let(ClientIdentityPolicy::attach)
         .addInterceptor(loggingInterceptor)
         .retryOnConnectionFailure(true)
         .connectionPool(sharedConnectionPool)
@@ -113,6 +120,7 @@ object RetrofitClient {
     // 连接、响应头和整次调用都设为有限的短超时，避免摘要失败拖延数分钟。
     val summaryHttpClient = HttpAccessPolicy.guard(OkHttpClient.Builder())
         .addInterceptor(noPostReplayInterceptor)
+        .let(ClientIdentityPolicy::attach)
         .addInterceptor(loggingInterceptor)
         .retryOnConnectionFailure(true)
         .connectionPool(sharedConnectionPool)
@@ -125,6 +133,7 @@ object RetrofitClient {
     // 专用于 M2 可选 Embedding 向量查询：短超时快速降级，绝不拖慢聊天发送
     val embeddingHttpClient = HttpAccessPolicy.guard(OkHttpClient.Builder())
         .addInterceptor(noPostReplayInterceptor)
+        .let(ClientIdentityPolicy::attach)
         .addInterceptor(loggingInterceptor)
         .retryOnConnectionFailure(true)
         .connectionPool(sharedConnectionPool)
@@ -137,6 +146,7 @@ object RetrofitClient {
     // 专用于全量时间线提炼、长文本深度分析与设定提炼（设置 600s 充足超时与弹性连接，支持超长篇上下文深度推理）
     val longAnalysisHttpClient = HttpAccessPolicy.guard(OkHttpClient.Builder())
         .addInterceptor(noPostReplayInterceptor)
+        .let(ClientIdentityPolicy::attach)
         .addInterceptor(loggingInterceptor)
         .retryOnConnectionFailure(true)
         .connectionPool(sharedConnectionPool)
@@ -244,14 +254,13 @@ object RetrofitClient {
         val requestBuilder = Request.Builder()
             .url(url)
             .post(body)
-            .header("User-Agent", DEFAULT_USER_AGENT)
             .header("Connection", "keep-alive")
 
         headers.forEach { (name, value) ->
             requestBuilder.header(name, value)
         }
 
-        val call = client.newCall(requestBuilder.build())
+        val call = client.newCall(ClientIdentityPolicy.applyTo(requestBuilder.build()))
         onCallCreated?.invoke(call)
         return call.execute()
     }
@@ -261,14 +270,13 @@ object RetrofitClient {
         val requestBuilder = Request.Builder()
             .url(url)
             .get()
-            .header("User-Agent", DEFAULT_USER_AGENT)
             .header("Connection", "keep-alive")
 
         headers.forEach { (name, value) ->
             requestBuilder.header(name, value)
         }
 
-        return restHttpClient.newCall(requestBuilder.build()).execute()
+        return restHttpClient.newCall(ClientIdentityPolicy.applyTo(requestBuilder.build())).execute()
     }
 
     private fun normalizeBaseUrl(url: String): String =

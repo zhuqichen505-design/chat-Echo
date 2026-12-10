@@ -1,5 +1,26 @@
 # 维护记录
 
+## 2026-12-11 · 发布 Echo 2.9.21（新增「客户端请求标识」Echo / 极简隐身 / Chatbox 三档切换与前缀缓存会话键匿名化）
+
+版本由 2.9.20/255 递增至 2.9.21/256（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
+
+改动：
+1. **新增集中式客户端请求标识策略 `ClientIdentityPolicy.kt`**：
+   - 定义 `ClientIdentityMode` 三档模式：`ECHO`（`Echo`，默认，发送 `Echo-Assistant/<版本> (Android; Mobile)` 与标准 `echo-conv-<id>` 会话缓存键）、`MINIMAL_STEALTH`（`极简隐身`，隐藏软件名与版本号，使用通用移动浏览器 `User-Agent`，不附带额外应用识别头，并将缓存会话键匿名化为确定性 RFC 4122 UUIDv4）与 `CHATBOX`（`Chatbox`，伪装为 Chatbox 客户端：发送 `Chatbox/1.10.4` 风格 `User-Agent`、`HTTP-Referer: https://chatboxai.app` 与 `X-Title: Chatbox`，同样使用匿名确定性 UUIDv4 会话缓存键）。
+2. **全链路 OkHttp 通道统一接管与切档清池**：
+   - 更新 `RetrofitClient.kt`，为 `streamHttpClient`（含 `streamClientWithReadTimeout`）、`restHttpClient`、`summaryHttpClient`、`embeddingHttpClient`、`longAnalysisHttpClient` 全部接入 `ClientIdentityPolicy.attach(...)`，并同步改造 `postJson` / `getJson` 按当前策略注入默认标识头；新增 `evictIdleConnections()`，在切换模式时立即释放空闲保活连接，避免旧 TCP/HTTP2 连接沿用旧身份。
+3. **前缀缓存路由键同步匿名化**：
+   - 更新 `PromptCacheHelper.kt` 与 `AiRepository.kt`（覆盖 OpenAI Chat、OpenAI Responses、Anthropic 主对话与同前缀滚动摘要全部 5 处调用点）：`MINIMAL_STEALTH` 与 `CHATBOX` 模式下，由本机随机持久化盐值（`client_identity_salt`，不随便携备份外传）与会话 ID 经 SHA-256 派生稳定匿名 UUIDv4 写入 `X-Session-ID`、`prompt_cache_key` 与 `session_id`，既完整保留前缀缓存命中率，又杜绝 `echo-conv-` 前缀与本地自增序号泄露。
+4. **本地偏好持久化、启动初始化与设置页三选一分段控件**：
+   - 在 `PersonalizationManager.kt` 新增 `getClientIdentityMode()` / `setClientIdentityMode()` / `getOrCreateClientIdentitySalt()`，并在 `AiAssistantApp.kt` 启动时初始化 `ClientIdentityPolicy`。
+   - 在 `SettingsRetryControls.kt`（「设置 → 模型与连接 → 模型失败与重试」）新增「客户端请求标识」三选一主题感知分段按钮（`Echo` / `极简隐身` / `Chatbox`）、模式说明与当前发送特征实时提示，并同步更新 `SettingsScreen.kt` 菜单摘要与关于页文案。
+5. **单元测试与端到端回归**：
+   - 在 `NetworkAndKeyStabilityTest.kt`（+2 项）与 `PromptCacheOptimizationTest.kt`（+2 项）补齐三档策略校验、本地 `ServerSocket` 跨通道/跨协议抓包验证（确认极简隐身与 Chatbox 模式下任意请求头均不含 `echo` 字样、匿名 UUID 同会话稳定且跨会话互异）与持久化回归，并同步更新 `ApiChatExperienceUpgradesTest.kt` 关于页断言（104 套件、1,279 → 1,283 项）。
+
+验证：冻结验收 `20261211-044406-896` 脚本 / Gradle 退出 0，287.557 秒；104 套件 / 1,283 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 120 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，4 分 43 秒（284.266 秒）；排他复制为本机发布目录 `Echo-v2.9.21.apk`（265 → 266 文件、264 → 265 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.21.apk` 46,167,547 字节（较 2.9.20 +4,016 字节），SHA-256 `a2a0430b4eb679edcafe78f495b2ab52c089116fd3e5dc67eb890a129ce0b6b9`；`com.aiassistant`、2.9.21/256、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；460 条目（+6 项既有 `drawable/echo_wordmark_art` 矢量资源 XML / 0 删除 / 6 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `f22d0a5de7f35bc55553f60cc6b9d6527a3d6fafbb170720edf18b34b34f7710`，186 张位图与 2.9.20 逐字节一致；DEX 8,671,176 字节（+5,232 字节），唯一字符串 36,221 条（较 2.9.20 +46 / -15），19 条新增可读中文与 27 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装及三档请求标识切换实机表现待人工复验。
+
 ## 2026-12-11 · 发布 Echo 2.9.20（3 对话标签页与新图标、顶栏三键等距去底色、一体化/隐藏独立显示、分支新标签页打开及软键盘收缩光标可见性修复）
 
 版本由 2.9.19/254 递增至 2.9.20/255（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
