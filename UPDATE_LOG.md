@@ -27,6 +27,8 @@
 
 APK 元数据与审计：`Echo-v2.9.20.apk` 46,163,531 字节（较 2.9.19 +16,384 字节），SHA-256 `0cdfba43c594aa25c2dfb00e283a709c132fee15f9d7fc9ced648fc96aa9202e`；`com.aiassistant`、2.9.20/255、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；454 条目（0 新增 / 0 删除 / 5 项变更，解压 CRC 全通过）；`resources.arsc` SHA-256 `0f8bdbfe49dd14e47a55db7a11ddc9d28298513e05ea47f24d399f7c45fed02d` 与 186 张位图均与 2.9.19 逐字节一致；DEX 8,665,944 字节（+15,588 字节），唯一字符串 36,190 条（较 2.9.19 +130 / -92），26 条新增可读中文与 104 条新增 ASCII 字符串均人工逐条核验完毕，隐私扫描新增命中 0。未连接真机，真机覆盖安装及 7 项实机表现待人工复验。
 
+发布核验：版本提交 `3f0492bf8174746706fe0bd0896ee6af9c151b80` 与 annotated 标签 `v2.9.20`（对象 `f10bc1bbe2e5d040b57c452551714a45086b163f`）已推送，`git ls-remote` 核验远端 main 与 peeled 标签均指向该提交；Echo 2.9.20 Release 为 Latest，唯一附件 `Echo-v2.9.20.apk` 的平台 digest（`sha256:0cdfba43c594aa25c2dfb00e283a709c132fee15f9d7fc9ced648fc96aa9202e`）、独立下载 SHA-256 与大小（46,163,531 字节）均与本机一致，正文与 `release-notes/latest.md` 逐字一致；按仅保留最新版策略已撤下远端旧 `v2.9.19` Release 与远端旧标签 `v2.9.19`，本机 `v2.9.19` 标签（`c2ab44b2cd89de80bcd9a216489d671b0088861b`）与全部历史 APK 保留（265 文件 / 264 APK）。隐私核查：暂存区 23 个文件全量与新增行、文件名、提交作者（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 130 条 DEX 字符串扫描与人工复核真实隐私命中 0。
+
 ## 2026-12-08 · 发布 Echo 2.9.19（原地精修提示词与上下文重构、重新编辑同心图标重画、对话设置模型列表排版修复、全仓覆盖浮层恢复、外观开关调序与右侧范围列表重构）
 
 版本由 2.9.18/253 递增至 2.9.19/254（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新」与 `UI_THEME_DESIGN_SPEC.md`）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。
