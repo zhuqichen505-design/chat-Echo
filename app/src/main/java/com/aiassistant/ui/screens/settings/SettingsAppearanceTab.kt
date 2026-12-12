@@ -208,12 +208,19 @@ fun AppearanceTab(
         if (manager.saveSettings(updated)) {
             settings = manager.getSettings()
             if (updated.appearancePreset != current.appearancePreset) {
-                val backgroundSaved = BackgroundImageManager.applyThemeBackground(context)
-                backgroundRevision++
-                if (!backgroundSaved) {
-                    savedMessage = "主题已更新，背景切换失败；原图片仍保留，请重试"
-                    return
+                onAppearancePresetChange(settings.appearancePreset)
+                appearanceScope.launch {
+                    val backgroundSaved = withContext(Dispatchers.IO) {
+                        BackgroundImageManager.applyThemeBackground(context)
+                    }
+                    backgroundRevision++
+                    savedMessage = if (backgroundSaved) {
+                        message
+                    } else {
+                        "主题已更新，背景切换失败；原图片仍保留，请重试"
+                    }
                 }
+                return
             }
             onAppearancePresetChange(settings.appearancePreset)
             savedMessage = message
@@ -345,9 +352,11 @@ fun AppearanceTab(
                         if (avatarBase64 != null) {
                             OutlinedButton(
                                 onClick = {
-                                    AvatarManager.deleteAvatar(context)
-                                    avatarBase64 = null
-                                    savedMessage = "已恢复默认头像"
+                                    appearanceScope.launch {
+                                        withContext(Dispatchers.IO) { AvatarManager.deleteAvatar(context) }
+                                        avatarBase64 = null
+                                        savedMessage = "已恢复默认头像"
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -463,9 +472,13 @@ fun AppearanceTab(
                 onSelected = { mode ->
                     if (mode != themeMode) {
                         onThemeModeChange(mode)
-                        val saved = BackgroundImageManager.applyThemeBackground(context)
-                        backgroundRevision++
-                        savedMessage = if (saved) "已切换${mode.label}，背景已同步为主题底色" else "背景切换失败，原图片仍保留，请重试"
+                        appearanceScope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                BackgroundImageManager.applyThemeBackground(context)
+                            }
+                            backgroundRevision++
+                            savedMessage = if (saved) "已切换${mode.label}，背景已同步为主题底色" else "背景切换失败，原图片仍保留，请重试"
+                        }
                     }
                 }
             )
@@ -1001,10 +1014,15 @@ fun AppearanceTab(
 
                                     FilledTonalButton(
                                         onClick = {
-                                            val saved = BackgroundImageManager.saveHomeBackgroundSolidColor(context, targetColorInt)
-                                            backgroundRevision++
-                                            savedMessage = if (saved) "已将「${preset.name}」应用为首页背景" else "背景保存失败，请重试"
+                                            val presetName = preset.name
                                             selectedColorPreset = null
+                                            appearanceScope.launch {
+                                                val saved = withContext(Dispatchers.IO) {
+                                                    BackgroundImageManager.saveHomeBackgroundSolidColor(context, targetColorInt)
+                                                }
+                                                backgroundRevision++
+                                                savedMessage = if (saved) "已将「$presetName」应用为首页背景" else "背景保存失败，请重试"
+                                            }
                                         },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
@@ -1013,10 +1031,15 @@ fun AppearanceTab(
 
                                     FilledTonalButton(
                                         onClick = {
-                                            val saved = BackgroundImageManager.saveChatBackgroundSolidColor(context, targetColorInt)
-                                            backgroundRevision++
-                                            savedMessage = if (saved) "已将「${preset.name}」应用为对话页背景" else "背景保存失败，请重试"
+                                            val presetName = preset.name
                                             selectedColorPreset = null
+                                            appearanceScope.launch {
+                                                val saved = withContext(Dispatchers.IO) {
+                                                    BackgroundImageManager.saveChatBackgroundSolidColor(context, targetColorInt)
+                                                }
+                                                backgroundRevision++
+                                                savedMessage = if (saved) "已将「$presetName」应用为对话页背景" else "背景保存失败，请重试"
+                                            }
                                         },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
@@ -1025,11 +1048,16 @@ fun AppearanceTab(
 
                                     Button(
                                         onClick = {
-                                            val homeSaved = BackgroundImageManager.saveHomeBackgroundSolidColor(context, targetColorInt)
-                                            val chatSaved = BackgroundImageManager.saveChatBackgroundSolidColor(context, targetColorInt)
-                                            backgroundRevision++
-                                            savedMessage = if (homeSaved && chatSaved) "已将「${preset.name}」应用为全局背景" else "部分背景保存失败，请重试"
+                                            val presetName = preset.name
                                             selectedColorPreset = null
+                                            appearanceScope.launch {
+                                                val (homeSaved, chatSaved) = withContext(Dispatchers.IO) {
+                                                    BackgroundImageManager.saveHomeBackgroundSolidColor(context, targetColorInt) to
+                                                        BackgroundImageManager.saveChatBackgroundSolidColor(context, targetColorInt)
+                                                }
+                                                backgroundRevision++
+                                                savedMessage = if (homeSaved && chatSaved) "已将「$presetName」应用为全局背景" else "部分背景保存失败，请重试"
+                                            }
                                         },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
@@ -1051,9 +1079,11 @@ fun AppearanceTab(
                     hasImage = hasHomeBackground,
                     onPick = { homeBackgroundPicker.launch("image/*") },
                     onClear = {
-                        BackgroundImageManager.deleteHomeBackground(context)
-                        backgroundRevision++
-                        savedMessage = "已恢复首页默认背景"
+                        appearanceScope.launch {
+                            withContext(Dispatchers.IO) { BackgroundImageManager.deleteHomeBackground(context) }
+                            backgroundRevision++
+                            savedMessage = "已恢复首页默认背景"
+                        }
                     }
                 )
                 BackgroundPickerRow(
@@ -1061,9 +1091,11 @@ fun AppearanceTab(
                     hasImage = hasChatBackground,
                     onPick = { chatBackgroundPicker.launch("image/*") },
                     onClear = {
-                        BackgroundImageManager.deleteChatBackground(context)
-                        backgroundRevision++
-                        savedMessage = "已恢复对话页默认背景"
+                        appearanceScope.launch {
+                            withContext(Dispatchers.IO) { BackgroundImageManager.deleteChatBackground(context) }
+                            backgroundRevision++
+                            savedMessage = "已恢复对话页默认背景"
+                        }
                     }
                 )
                 if (backgroundHistory.isNotEmpty()) {
@@ -1174,27 +1206,38 @@ fun AppearanceTab(
             title = cropTitle,
             onDismiss = { pendingCropUri = null },
             onConfirm = { croppedBitmap ->
-                when (currentTarget) {
-                    "avatar" -> {
-                        if (AvatarManager.saveAvatarBitmap(context, croppedBitmap)) {
-                            avatarBase64 = AvatarManager.getAvatar(context)
-                            savedMessage = "用户头像已更新"
-                        } else {
-                            savedMessage = "头像保存失败，请重试"
+                pendingCropUri = null
+                appearanceScope.launch {
+                    when (currentTarget) {
+                        "avatar" -> {
+                            val newBase64 = withContext(Dispatchers.IO) {
+                                if (AvatarManager.saveAvatarBitmap(context, croppedBitmap)) {
+                                    AvatarManager.getAvatar(context)
+                                } else null
+                            }
+                            if (newBase64 != null) {
+                                avatarBase64 = newBase64
+                                savedMessage = "用户头像已更新"
+                            } else {
+                                savedMessage = "头像保存失败，请重试"
+                            }
+                        }
+                        "home_bg" -> {
+                            val saved = withContext(Dispatchers.IO) {
+                                BackgroundImageManager.saveHomeBackgroundBitmap(context, croppedBitmap)
+                            }
+                            backgroundRevision++
+                            savedMessage = if (saved) "已设置首页背景" else "背景保存失败，请重试"
+                        }
+                        "chat_bg" -> {
+                            val saved = withContext(Dispatchers.IO) {
+                                BackgroundImageManager.saveChatBackgroundBitmap(context, croppedBitmap)
+                            }
+                            backgroundRevision++
+                            savedMessage = if (saved) "已设置对话页背景" else "背景保存失败，请重试"
                         }
                     }
-                    "home_bg" -> {
-                        val saved = BackgroundImageManager.saveHomeBackgroundBitmap(context, croppedBitmap)
-                        backgroundRevision++
-                        savedMessage = if (saved) "已设置首页背景" else "背景保存失败，请重试"
-                    }
-                    "chat_bg" -> {
-                        val saved = BackgroundImageManager.saveChatBackgroundBitmap(context, croppedBitmap)
-                        backgroundRevision++
-                        savedMessage = if (saved) "已设置对话页背景" else "背景保存失败，请重试"
-                    }
                 }
-                pendingCropUri = null
             }
         )
     }

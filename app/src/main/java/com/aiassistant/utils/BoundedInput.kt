@@ -8,6 +8,7 @@ object BoundedInput {
     const val MAX_TOTAL_CHARS = 32 * 1024 * 1024
 
     fun bytes(input: InputStream, limit: Int = MAX_FILE_BYTES): ByteArray {
+        require(limit >= 0) { "读取上限不能为负数" }
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         var total = 0
@@ -15,7 +16,14 @@ object BoundedInput {
             val count = input.read(buffer, 0, minOf(buffer.size, limit - total + 1))
             if (count < 0) break
             total += count
-            require(total <= limit) { "附件超过 ${limit / 1024 / 1024} MB 限制" }
+            require(total <= limit) {
+                val limitText = when {
+                    limit >= 1024 * 1024 -> "${limit / 1024 / 1024} MB"
+                    limit >= 1024 -> "${limit / 1024} KB"
+                    else -> "$limit 字节"
+                }
+                "附件超过 $limitText 限制"
+            }
             output.write(buffer, 0, count)
         }
         return output.toByteArray()

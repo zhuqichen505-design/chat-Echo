@@ -209,12 +209,12 @@ fun HomeScreen(
         delay(220)
         val byId = conversations.associateBy { it.id }
         homeMessageHits = repository.searchMessagesForTerms(homeTerms)
-            .take(20)
             .mapNotNull { message ->
                 val conversation = byId[message.conversationId] ?: return@mapNotNull null
                 val snippet = buildSearchSnippet(message.content, homeTerms) ?: return@mapNotNull null
                 MessageSearchHit(conversation, message, snippet)
             }
+            .take(20)
         isSearchingHomeMessages = false
     }
     val visibleConversationIds = remember(filteredConversations) {
@@ -404,7 +404,7 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        if (filteredConversations.isEmpty()) {
+                        if (filteredConversations.isEmpty() && homeMessageHits.isEmpty()) {
                             when {
                                 isSearchingHomeMessages -> {
                                     item(key = "home_searching") {

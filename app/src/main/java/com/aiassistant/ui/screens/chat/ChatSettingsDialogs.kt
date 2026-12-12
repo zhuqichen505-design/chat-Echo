@@ -187,6 +187,7 @@ fun ChatSettingsDialog(
     onSave: (TempChatSettings, String?) -> Unit,
     onModelSelected: (ChatModelOption) -> Unit,
     onSavePromptTemplate: (String, String) -> Unit,
+    onSavePromptTemplateDetailed: ((name: String, content: String, description: String?, category: String) -> Unit)? = null,
     onModelAvatarChanged: () -> Unit,
     onConvertToRoleplay: () -> Unit = {},
     conversationId: Long = 0L,
@@ -200,13 +201,14 @@ fun ChatSettingsDialog(
     worldBookHitSummary: String? = null
 ) {
     val context = LocalContext.current
+    val dialogScope = rememberCoroutineScope()
     val dialogContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
     val dialogContentColor = readableTextColorFor(
         background = dialogContainerColor,
         fallbackSurface = MaterialTheme.colorScheme.background
     )
     val dialogSecondaryColor = dialogContentColor.copy(alpha = 0.72f)
-    var maxTokens by remember { mutableStateOf(tempSettings.maxTokens.toString()) }
+    var maxTokens by remember { mutableStateOf(tempSettings.maxTokens.takeIf { it > 0 }?.toString().orEmpty()) }
     var topP by remember { mutableStateOf(tempSettings.topP) }
     var enableThinking by remember { mutableStateOf(tempSettings.enableThinking) }
     var thinkingEffort by remember { mutableStateOf(tempSettings.thinkingEffort) }
@@ -252,6 +254,17 @@ fun ChatSettingsDialog(
             )
         )
     }
+    var lastIncomingPrompt by remember(conversationId) { mutableStateOf(currentPrompt.orEmpty()) }
+    LaunchedEffect(currentPrompt) {
+        val incomingPrompt = currentPrompt.orEmpty()
+        if (promptTextFieldValue.text == lastIncomingPrompt && incomingPrompt != lastIncomingPrompt) {
+            promptTextFieldValue = TextFieldValue(
+                text = incomingPrompt,
+                selection = TextRange(incomingPrompt.length)
+            )
+        }
+        lastIncomingPrompt = incomingPrompt
+    }
     var showTemplates by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var settingsTab by rememberSaveable(conversationId) { mutableIntStateOf(0) }
@@ -295,7 +308,7 @@ fun ChatSettingsDialog(
         val previous = lastIncomingSettings
         val local = TempChatSettings(
             temperature = temperature,
-            maxTokens = maxTokens.toIntOrNull() ?: previous.maxTokens,
+            maxTokens = maxTokens.toIntOrNull()?.takeIf { it > 0 } ?: if (maxTokens.isBlank()) 0 else previous.maxTokens,
             topP = topP,
             enableThinking = enableThinking,
             thinkingEffort = thinkingEffort,
@@ -324,7 +337,9 @@ fun ChatSettingsDialog(
         )
         val merged = mergeChatSettingsDraft(local, previous, tempSettings)
         // 空白/尚未输入完成的数字也属于草稿，不被外部更新替换。
-        if (maxTokens == previous.maxTokens.toString()) maxTokens = merged.maxTokens.toString()
+        if (maxTokens == previous.maxTokens.takeIf { it > 0 }?.toString().orEmpty()) {
+            maxTokens = merged.maxTokens.takeIf { it > 0 }?.toString().orEmpty()
+        }
         temperature = merged.temperature.coerceIn(0f, tuningProfile.temperatureMax)
         topP = merged.topP
         enableThinking = merged.enableThinking
@@ -356,7 +371,7 @@ fun ChatSettingsDialog(
 
     fun buildCurrentTempSettings(): TempChatSettings = TempChatSettings(
         temperature = temperature.coerceIn(0f, tuningProfile.temperatureMax),
-        maxTokens = maxTokens.toIntOrNull() ?: 4096,
+        maxTokens = maxTokens.toIntOrNull()?.takeIf { it > 0 } ?: 0,
         topP = topP,
         enableThinking = enableThinking,
         thinkingEffort = thinkingEffort,
@@ -403,16 +418,24 @@ fun ChatSettingsDialog(
         }
     }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
-    val modelAvatarBitmap = remember(context, avatarRevision, currentConversationModelAvatarUri) {
-        if (!currentConversationModelAvatarUri.isNullOrBlank()) {
-            runCatching {
-                val uri = Uri.parse(currentConversationModelAvatarUri)
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }
-            }.getOrNull()
-        } else {
-            AvatarManager.getModelAvatarBitmap(context)
+    val modelAvatarBitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = context,
+        key2 = avatarRevision,
+        key3 = currentConversationModelAvatarUri
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (!currentConversationModelAvatarUri.isNullOrBlank()) {
+                runCatching {
+                    AvatarManager.decodeDownsampledBitmapFromUri(
+                        context,
+                        Uri.parse(currentConversationModelAvatarUri),
+                        maxSidePx = 256
+                    )
+                }.getOrNull()
+            } else {
+                AvatarManager.getModelAvatarBitmap(context)
+            }
         }
     }
     val modelAvatarPicker = rememberLauncherForActivityResult(
@@ -431,14 +454,20 @@ fun ChatSettingsDialog(
             onDismiss = { pendingCropUri = null },
             onConfirm = { croppedBitmap ->
                 pendingCropUri = null
-                if (conversationId > 0L && onUpdateConversationModelAvatar != null) {
-                    val savedUri = AvatarManager.saveConversationModelAvatarBitmap(context, conversationId, croppedBitmap)
-                    onUpdateConversationModelAvatar(savedUri)
-                } else {
-                    AvatarManager.saveModelAvatarBitmap(context, croppedBitmap)
-                    onModelAvatarChanged()
+                dialogScope.launch {
+                    if (conversationId > 0L && onUpdateConversationModelAvatar != null) {
+                        val savedUri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            AvatarManager.saveConversationModelAvatarBitmap(context, conversationId, croppedBitmap)
+                        }
+                        onUpdateConversationModelAvatar(savedUri)
+                    } else {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            AvatarManager.saveModelAvatarBitmap(context, croppedBitmap)
+                        }
+                        onModelAvatarChanged()
+                    }
+                    avatarRevision++
                 }
-                avatarRevision++
             }
         )
     }
@@ -642,8 +671,8 @@ fun ChatSettingsDialog(
                             Slider(
                                 value = temperature,
                                 onValueChange = { newValue ->
-                                    // 精度为0.05
-                                    temperature = (newValue * 20).toInt() / 20f
+                                    // 精度为0.05（四舍五入防截断跳格）
+                                    temperature = Math.round(newValue * 20f) / 20f
                                 },
                                 valueRange = 0f..tuningProfile.temperatureMax,
                                 steps = (tuningProfile.temperatureMax * 20).toInt().coerceAtLeast(1) - 1,
@@ -827,7 +856,7 @@ fun ChatSettingsDialog(
                             Slider(
                                 value = topP,
                                 onValueChange = { newValue ->
-                                    topP = (newValue * 20).toInt() / 20f
+                                    topP = Math.round(newValue * 20f) / 20f
                                 },
                                 valueRange = 0f..1f,
                                 steps = 19
@@ -1255,9 +1284,10 @@ fun ChatSettingsDialog(
                                         .background(MaterialTheme.colorScheme.surfaceVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (modelAvatarBitmap != null) {
+                                    val resolvedModelAvatar = modelAvatarBitmap
+                                    if (resolvedModelAvatar != null) {
                                         Image(
-                                            bitmap = modelAvatarBitmap.asImageBitmap(),
+                                            bitmap = resolvedModelAvatar.asImageBitmap(),
                                             contentDescription = "模型头像",
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -1298,14 +1328,20 @@ fun ChatSettingsDialog(
                                         if (modelAvatarBitmap != null || !currentConversationModelAvatarUri.isNullOrBlank()) {
                                             TextButton(
                                                 onClick = {
-                                                    if (conversationId > 0L && onUpdateConversationModelAvatar != null) {
-                                                        AvatarManager.deleteConversationModelAvatar(context, currentConversationModelAvatarUri)
-                                                        onUpdateConversationModelAvatar(null)
-                                                    } else {
-                                                        AvatarManager.deleteModelAvatar(context)
-                                                        onModelAvatarChanged()
+                                                    dialogScope.launch {
+                                                        if (conversationId > 0L && onUpdateConversationModelAvatar != null) {
+                                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                                AvatarManager.deleteConversationModelAvatar(context, currentConversationModelAvatarUri)
+                                                            }
+                                                            onUpdateConversationModelAvatar(null)
+                                                        } else {
+                                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                                AvatarManager.deleteModelAvatar(context)
+                                                            }
+                                                            onModelAvatarChanged()
+                                                        }
+                                                        avatarRevision++
                                                     }
-                                                    avatarRevision++
                                                 }
                                             ) {
                                                 Text("恢复默认", maxLines = 1)
@@ -1317,26 +1353,28 @@ fun ChatSettingsDialog(
                         }
                     }
 
-                    item {
-                        EchoGlassCard(
-                            onClick = onConvertToRoleplay,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = EchoTokens.Radius.shapeMd,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    if (!isRoleplay) {
+                        item {
+                            EchoGlassCard(
+                                onClick = onConvertToRoleplay,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = EchoTokens.Radius.shapeMd,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                             ) {
-                                Icon(Icons.Default.AutoStories, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("转为角色扮演 / 故事创作", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = dialogContentColor)
-                                    Text("平滑升级为故事会话，解锁角色卡、世界观与剧情推进指令", style = MaterialTheme.typography.bodySmall, color = dialogSecondaryColor)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.AutoStories, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("转为角色扮演 / 故事创作", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = dialogContentColor)
+                                        Text("平滑升级为故事会话，解锁角色卡、世界观与剧情推进指令", style = MaterialTheme.typography.bodySmall, color = dialogSecondaryColor)
+                                    }
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = dialogSecondaryColor)
                                 }
-                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = dialogSecondaryColor)
                             }
                         }
                     }
@@ -1393,8 +1431,7 @@ fun ChatSettingsDialog(
                                         )
                                         Spacer(modifier = Modifier.weight(1f))
                                         Text(
-                                            text = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-                                                .format(Date(favorite.messageCreatedAt)),
+                                            text = formatMessageClock(favorite.messageCreatedAt),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = dialogSecondaryColor
                                         )
@@ -1462,6 +1499,14 @@ fun ChatSettingsDialog(
             onDismiss = { showSaveDialog = false },
             onSave = { name, content ->
                 onSavePromptTemplate(name, content)
+                showSaveDialog = false
+            },
+            onSaveDetailed = { name, content, description, category ->
+                if (onSavePromptTemplateDetailed != null) {
+                    onSavePromptTemplateDetailed(name, content, description, category)
+                } else {
+                    onSavePromptTemplate(name, content)
+                }
                 showSaveDialog = false
             }
         )

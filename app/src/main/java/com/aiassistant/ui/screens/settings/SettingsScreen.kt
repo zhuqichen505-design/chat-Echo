@@ -125,20 +125,18 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 internal val CurrentFeatureHighlights = listOf(
-    "全量可控开关体系：所有细节优化（关于我单会话开关、全局提示词、内置助手规范、创作教学指引、宏与正则、近端锚点、M3 剧情块、创作 HUD 及章节/伏笔/Codex/文风注入）均提供显式开关且默认关闭，绝不强制开启",
-    "聚焦对话与侧栏工作台两种可选首页布局，统一提供会话、创作、统计和设置四入口导航",
-    "创作工作室一体化管理：章节节拍、伏笔台账、角色档案演进、时间线、文风 DNA 与 Markdown / EPUB 3 整书导出",
-    "双端可控原地 Diff 改写：支持整条或按段落自定义指令润色、红绿行内对照、双视图预览、多候选切换与无损回退",
-    "完整世界书、统一宏与双模式正则引擎：次关键词逻辑、Sticky/Cooldown/Delay、级联递归、@D 深度插入与 SillyTavern 导入导出",
-    "三区前缀缓存优化与静默诊断：方案 A 稳定排序、同前缀滚动摘要压缩与缓存写入/读取实时统计",
-    "M1 / M2 / M3 三级长期记忆与 FTS 全文检索：支持可选语义向量融合、四桶剧情分块、冲突软归档与召回轨迹观测",
-    "对话与创作记忆严格隔离，支持时间线/设定全屏检索工作台与增量审阅",
-    "无损三段式人格设定与高级采样参数抽屉，普通对话默认零侵入",
-    "同页多对话标签页快速切换：支持同时打开最多 3 个对话标签页并一键瞬切，创建分支可直接在新标签页打开，工具栏显示时合为一体、隐藏工具栏时独立悬浮显示，独立保留各自阅读位置与输入草稿",
-    "全链路附件支持与零依赖预览：多轮对话持续读取历史上传文件（兼容 OpenAI Chat / Responses 与 Anthropic），零依赖解析 .docx / .xlsx / .pptx / .ppt 与全页 PDF / 超长文本，支持发送前后点击预览与系统应用打开",
-    "多模型 API（原生支持 OpenAI Chat、OpenAI Responses 与 Anthropic 三协议、可选 Echo / 极简隐身 / Chatbox 客户端请求标识、搜索框一体化下拉选模、清空已配置模型、方括号模型名兼容、草稿保存与边缘拖拽跨屏排序）、多 Key 自动轮询故障转移、深度思考档位切换与联网搜索",
-    "12 套独立工艺主题与实时缩微预览、内置开源中文字体、主题专属代码高亮与 6 种阅读排版，全面适配浅深色模式",
-    "全量 ZIP 与单对话 JSON 非破坏性增量备份、加密隐藏对话与安全恢复"
+    "首页布局与分类导航：提供「聚焦对话」与「侧栏工作台」两种首页样式，统一配备「会话、创作、统计和设置」四大入口，支持文件夹分类、置顶与全局搜索，可在「设置 → 使用偏好 → 界面与外观」随时切换布局",
+    "多模型自由接入与切换：支持接入 OpenAI、Claude 及兼容接口的各类官方与第三方模型服务，支持同服务多密钥自动轮换与故障切换；可在「设置 → 模型与连接 → 模型失败与重试」自由切换对外请求身份（Echo / 极简隐身 / Chatbox）",
+    "同页多对话标签页：在聊天顶栏点击「添加对话标签页」，即可在同一页面同时打开最多 3 个对话并一键切换；从任意消息创建分支时也可选择「在新标签页打开」，各标签独立保留阅读进度和输入草稿",
+    "多格式文件与图片对话：支持上传图片、Word、Excel、PowerPoint、PDF 及长文本代码；多轮追问中模型会持续记住历史附件，发送前后点击附件均可直接预览内容",
+    "可控联网搜索与深度思考：对话栏可随时开关联网搜索与深度思考档位；仅在你主动打开联网开关时才会联网检索，模型思考过程支持折叠展开与一键翻译；搜索源可在「设置 → 使用偏好 → 搜索与工具」按需配置",
+    "长对话记忆与时间线管理：支持提取跨对话长期记忆、当前会话专属设定与事件时间线，并在「对话设置」或「设置 → 使用偏好 → 提示词与记忆」中搜索、置顶、修改或手动审核；普通对话与创作记忆严格隔离",
+    "长对话压缩与回复原地精修：对话变长时，点击顶栏容量圆环即可切换压缩档位或生成前情摘要；对不满意的回复，在消息菜单点击「原地精修」即可按你的要求局部润色、逐句对比前后变化并随时恢复原版",
+    "角色扮演与长篇创作中心：在「创作」入口一站式管理角色卡、世界观、世界书、章节大纲、伏笔记录与文风参考，支持导入常见角色卡与世界书，并可将作品直接导出为 Markdown 文档或 EPUB 电子书",
+    "进阶辅助功能默认关闭、按需开启：个人画像（「关于我」）、全局系统提示词、创作辅助卡片等细节功能均设有独立开关且默认关闭，打开才生效，不会在后台悄悄干预普通对话",
+    "12 套精致主题与阅读排版：内置 12 套风格各异的主题、多款中文字体与 6 种阅读排版，支持浅色/深色自动跟随、自定义聊天背景与头像，同时适配平板大屏与悬浮小窗",
+    "隐私保护与可控备份：提供不留记忆、不进备份的私密对话，以及带 6 位密码保护、后台超时自动上锁的隐藏对话；支持整机或单对话增量备份，导出时可自选是否包含密钥、隐藏对话与附件原文件",
+    "清晰的用量与速度统计：在「统计」页按天、按模型查看对话次数、字数消耗、首字响应速度与成功率变化，轻松掌握使用情况"
 )
 
 internal val V205UserUpdates = listOf(
@@ -257,11 +255,13 @@ internal val V254UserUpdates = listOf(
 )
 
 internal val CurrentVersionUserUpdates = listOf(
-    "新增「客户端请求标识」三档切换：在「设置 → 模型与连接 → 模型失败与重试」中可自由选择「Echo」「极简隐身」与「Chatbox」三种出站请求标识模式，实时展示当前请求特征并即时对新请求生效",
-    "极简隐身模式彻底隐藏软件名与版本号：切换为「极简隐身」后，改用通用移动浏览器 User-Agent、不附带额外应用识别头，避免向 API 服务商暴露 Echo-Assistant 客户端标识",
-    "Chatbox 伪装模式完整模拟主流客户端请求头：切换为「Chatbox」后，发送 Chatbox 风格 User-Agent 及 HTTP-Referer（https://chatboxai.app）/ X-Title（Chatbox）标识头，兼容 OpenAI、Anthropic、OpenRouter 与各类第三方中转网关",
-    "前缀缓存会话路由键同步匿名化：在「极简隐身」与「Chatbox」模式下，X-Session-ID、prompt_cache_key 与 session_id 由本机随机盐值与会话 ID 派生为稳定匿名 UUID，既完整保留前缀缓存命中率，又不暴露 echo-conv- 前缀与本地会话自增序号",
-    "全链路 OkHttp 通道统一接管与切档清池：主对话流式、模型列表、滚动摘要、时间线分析、向量检索与联网搜索统一接入集中式标识策略，切换模式时自动释放空闲保活连接，避免旧连接残留旧身份；Room 保持 v40（25 个实体）与便携备份格式不变"
+    "【新增】备份可自选排除隐私内容：手动备份时可自由开关「包含 API 密钥与私密环境变量」「包含隐藏对话」「包含附件原文件」（默认全部关闭，定时自动备份也不包含密钥与隐藏对话，私密对话永不导出）；导入恢复时会一并还原头像、背景与外观偏好。使用方法：前往「设置 → 数据与应用 → 数据备份」，按需勾选开关后再点「立即备份」或「导出备份」",
+    "【新增】隐藏对话后台超时自动上锁与隐私联动：解锁隐藏对话后，应用切到后台超过 1 分钟会自动重新上锁；连续多次输错密码将短暂锁定一段时间；锁定期间，隐藏对话里收藏的消息也会自动隐藏，防止被旁人看到。使用方法：在「设置 → 数据与应用 → 其他对话」中设置或输入 6 位密码管理隐藏会话",
+    "【优化】联网搜索完全由你手动开关：取消提到特定词语就自动联网的行为，只有主动打开联网开关时才会搜索网页，避免意外联网或消耗搜索额度。使用方法：发消息前在对话输入框点亮联网图标即可开启，关闭后不会联网",
+    "【优化】扫描版 PDF 改由视觉模型直接识别，安装包更精简：移除了旧版离线文字识别模块；上传文字版 PDF 会直接提取内容，遇到扫描版或图片型 PDF 时，选用支持看图的模型即可直接看图识别（单份最多 10 页）；若当前是纯文本模型会给出切换提示。使用方法：在输入框点击附件按钮选择 PDF，并选择支持视觉的模型发送",
+    "【优化】创作对话转为普通对话不丢资料：将角色扮演或故事创作对话转为普通对话时，原有角色设定、世界观场景与剧情记忆会自动整理合并到新对话的系统设定中。使用方法：在创作对话右上角打开设置面板，点击「转为普通对话」即可",
+    "【修复】阅读排版、编辑与导出稳定性修复：修复消息包含特殊代码符号或复杂嵌套格式时卡顿甚至闪退的问题；修复数学公式误改文字、点击异常链接的问题；修复设置页面修改时偶发重置、精修弹窗生成中无法取消、删除设定项后文字错位、文件夹删后列表空白，以及导出电子书偶发漏章和统计图表断层的问题",
+    "【修复】记忆判断、世界书与模型连接稳定性修复：修复系统误把他人信息或界面偏好当成你的个人记忆覆盖的问题；修复世界书词条持续生效轮数统计不准、混合关键词误触发的问题；修复多轮对话偶发断流、部分模型开启深度思考时参数冲突，以及搜索服务密钥明文暴露等问题，并整体优化了图片加载与页面滑动流畅度"
 )
 
 internal val V260UserUpdates = listOf(
@@ -590,8 +590,15 @@ fun SettingsInputField(
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    isSecret: Boolean = false
 ) {
+    var secretVisible by remember(isSecret) { mutableStateOf(false) }
+    val effectiveVisualTransformation = if (isSecret && !secretVisible) {
+        PasswordVisualTransformation()
+    } else {
+        visualTransformation
+    }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = title,
@@ -613,8 +620,18 @@ fun SettingsInputField(
             maxLines = maxLines,
             shape = SettingsInnerShape,
             textStyle = MaterialTheme.typography.bodyMedium,
-            visualTransformation = visualTransformation,
+            visualTransformation = effectiveVisualTransformation,
             keyboardOptions = keyboardOptions,
+            trailingIcon = if (isSecret && value.isNotEmpty()) {
+                {
+                    IconButton(onClick = { secretVisible = !secretVisible }) {
+                        Icon(
+                            imageVector = if (secretVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (secretVisible) "隐藏密钥" else "显示密钥"
+                        )
+                    }
+                }
+            } else null,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -1563,8 +1580,20 @@ fun ApiConfigCard(
                 }
             }
 
-            // 第三行：密钥信息（如果有）
-            val parsedKeys = remember(config.apiKey) { AiRepository.parseNamedApiKeys(config.apiKey) }
+            // 第三行：密钥信息（解密后仅解析备注与启用数，不展示明文 Key）
+            val parsedKeys by produceState<List<com.aiassistant.domain.model.NamedApiKey>>(
+                initialValue = emptyList(),
+                key1 = config.id,
+                key2 = config.apiKey
+            ) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val decryptedRaw = runCatching {
+                        AiAssistantApp.instance.cryptoManager.decrypt(config.apiKey)
+                    }.getOrDefault("")
+                    if (decryptedRaw.isBlank()) emptyList()
+                    else AiRepository.parseNamedApiKeys(decryptedRaw)
+                }
+            }
             if (parsedKeys.isNotEmpty()) {
                 val enabledCount = parsedKeys.count { it.isEnabled }
                 val keySummary = if (parsedKeys.size > 1) {

@@ -138,7 +138,7 @@ object TextDiffHelper {
                 }
                 c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' -> {
                     val start = i
-                    while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+                    while (i < text.length && (text[i] in 'a'..'z' || text[i] in 'A'..'Z' || text[i] in '0'..'9' || text[i] == '_')) i++
                     tokens += text.substring(start, i)
                 }
                 else -> {
@@ -171,6 +171,10 @@ object TextDiffHelper {
             raw += DiffSegment(DiffOp.INSERT, midB.joinToString(""))
         } else if (m == 0 && n > 0) {
             raw += DiffSegment(DiffOp.DELETE, midA.joinToString(""))
+        } else if (n > 0 && m > 0 && n.toLong() * m.toLong() > 400_000L) {
+            // 极端超长文本超过 DP 矩阵安全上限时，走 O(N) 首尾剥离后的整段替换，避免主线程 OOM / ANR
+            raw += DiffSegment(DiffOp.DELETE, midA.joinToString(""))
+            raw += DiffSegment(DiffOp.INSERT, midB.joinToString(""))
         } else if (n > 0 && m > 0) {
             val dp = Array(n + 1) { IntArray(m + 1) }
             for (i in n - 1 downTo 0) {

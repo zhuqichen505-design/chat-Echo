@@ -8,179 +8,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * 包含版本 1 至 29 的所有 Migration 定义与兜底 repairSchema 逻辑
  */
 object AppDatabaseMigrations {
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("""
-                    CREATE TABLE IF NOT EXISTS `folders` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `name` TEXT NOT NULL,
-                        `icon` TEXT NOT NULL DEFAULT 'folder',
-                        `color` INTEGER NOT NULL DEFAULT 0,
-                        `parentId` INTEGER,
-                        `sortOrder` INTEGER NOT NULL DEFAULT 0,
-                        `createdAt` INTEGER NOT NULL,
-                        `updatedAt` INTEGER NOT NULL
-                    )
-                """)
-                database.execSQL("CREATE INDEX IF NOT EXISTS `index_folders_parentId` ON `folders` (`parentId`)")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `topK` INTEGER NOT NULL DEFAULT 50")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `frequencyPenalty` REAL NOT NULL DEFAULT 0.0")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `presencePenalty` REAL NOT NULL DEFAULT 0.0")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `enableThinking` INTEGER NOT NULL DEFAULT 0")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `thinkingBudget` INTEGER NOT NULL DEFAULT 1024")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `thinkingEffort` TEXT NOT NULL DEFAULT 'medium'")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `stopSequences` TEXT")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `seed` INTEGER")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `responseFormat` TEXT")
-                database.execSQL("ALTER TABLE `conversations` ADD COLUMN `folderId` INTEGER")
-                database.execSQL("ALTER TABLE `conversations` ADD COLUMN `isPinned` INTEGER NOT NULL DEFAULT 0")
-                database.execSQL("ALTER TABLE `conversations` ADD COLUMN `tags` TEXT")
-                database.execSQL("CREATE INDEX IF NOT EXISTS `index_conversations_folderId` ON `conversations` (`folderId`)")
-                database.execSQL("ALTER TABLE `messages` ADD COLUMN `thinkingContent` TEXT")
-                database.execSQL("ALTER TABLE `messages` ADD COLUMN `thinkingTokens` INTEGER NOT NULL DEFAULT 0")
-                database.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_conversationId` ON `messages` (`conversationId`)")
-                database.execSQL("ALTER TABLE `api_usage_stats` ADD COLUMN `thinkingTokens` INTEGER NOT NULL DEFAULT 0")
-            }
-        }
-
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `enableWebSearch` INTEGER NOT NULL DEFAULT 0")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `searchContextSize` TEXT NOT NULL DEFAULT 'medium'")
-                database.execSQL("ALTER TABLE `messages` ADD COLUMN `attachments` TEXT")
-            }
-        }
-
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `apiType` TEXT NOT NULL DEFAULT 'openai'")
-                database.execSQL("ALTER TABLE `api_configs` ADD COLUMN `availableModels` TEXT")
-            }
-        }
-
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("""
-                    CREATE TABLE IF NOT EXISTS `prompt_templates` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `name` TEXT NOT NULL,
-                        `content` TEXT NOT NULL,
-                        `description` TEXT,
-                        `category` TEXT NOT NULL DEFAULT 'general',
-                        `variables` TEXT,
-                        `isBuiltIn` INTEGER NOT NULL DEFAULT 0,
-                        `useCount` INTEGER NOT NULL DEFAULT 0,
-                        `createdAt` INTEGER NOT NULL,
-                        `updatedAt` INTEGER NOT NULL
-                    )
-                """)
-                database.execSQL("CREATE INDEX IF NOT EXISTS `index_prompt_templates_category` ON `prompt_templates` (`category`)")
-            }
-        }
-
-        // 从任意旧版本迁移到版本10（空迁移，只是提高版本号）
-        private val MIGRATION_5_10 = object : Migration(5, 10) {
-            override fun migrate(database: SupportSQLiteDatabase) {}
-        }
-        private val MIGRATION_6_10 = object : Migration(6, 10) {
-            override fun migrate(database: SupportSQLiteDatabase) {}
-        }
-        private val MIGRATION_7_10 = object : Migration(7, 10) {
-            override fun migrate(database: SupportSQLiteDatabase) {}
-        }
-        private val MIGRATION_8_10 = object : Migration(8, 10) {
-            override fun migrate(database: SupportSQLiteDatabase) {}
-        }
-        private val MIGRATION_9_10 = object : Migration(9, 10) {
-            override fun migrate(database: SupportSQLiteDatabase) {}
-        }
-
-        // 从版本10迁移到版本11 - 添加新表
-        private val MIGRATION_10_11 = object : Migration(10, 11) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                // 创建会话分支表
-                database.execSQL("""
-                    CREATE TABLE IF NOT EXISTS `conversation_branches` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `parentConversationId` INTEGER NOT NULL,
-                        `branchMessageId` INTEGER NOT NULL,
-                        `childConversationId` INTEGER NOT NULL,
-                        `createdAt` INTEGER NOT NULL
-                    )
-                """)
-                database.execSQL("CREATE INDEX IF NOT EXISTS `index_conversation_branches_parentConversationId` ON `conversation_branches` (`parentConversationId`)")
-
-                // 创建选择的模型表
-                database.execSQL("""
-                    CREATE TABLE IF NOT EXISTS `selected_models` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `apiConfigId` INTEGER NOT NULL,
-                        `modelName` TEXT NOT NULL,
-                        `displayName` TEXT,
-                        `isEnabled` INTEGER NOT NULL DEFAULT 1,
-                        `sortOrder` INTEGER NOT NULL DEFAULT 0,
-                        `createdAt` INTEGER NOT NULL
-                    )
-                """)
-                database.execSQL("CREATE INDEX IF NOT EXISTS `index_selected_models_apiConfigId` ON `selected_models` (`apiConfigId`)")
-
-                // 给api_usage_stats表添加缓存token字段
-                addColumnIfMissing(database, "api_usage_stats", "cachedTokens", "INTEGER NOT NULL DEFAULT 0")
-            }
-        }
-
-        // 从版本11迁移到版本12 - 添加对话级别配置
-        private val MIGRATION_11_12 = object : Migration(11, 12) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                addConversationSettingsColumns(database)
-            }
-        }
-
-        // 从版本12迁移到版本13 - 修复历史版本空迁移可能留下的缺失字段。
-        private val MIGRATION_12_13 = object : Migration(12, 13) {
-            override fun migrate(database: SupportSQLiteDatabase) {
-                addColumnIfMissing(database, "api_configs", "apiType", "TEXT NOT NULL DEFAULT 'openai'")
-                addColumnIfMissing(database, "api_configs", "availableModels", "TEXT")
-                addColumnIfMissing(database, "api_configs", "topK", "INTEGER NOT NULL DEFAULT 50")
-                addColumnIfMissing(database, "api_configs", "frequencyPenalty", "REAL NOT NULL DEFAULT 0.0")
-                addColumnIfMissing(database, "api_configs", "presencePenalty", "REAL NOT NULL DEFAULT 0.0")
-                addColumnIfMissing(database, "api_configs", "enableThinking", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "api_configs", "thinkingBudget", "INTEGER NOT NULL DEFAULT 1024")
-                addColumnIfMissing(database, "api_configs", "thinkingEffort", "TEXT NOT NULL DEFAULT 'medium'")
-                addColumnIfMissing(database, "api_configs", "enableWebSearch", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "api_configs", "searchContextSize", "TEXT NOT NULL DEFAULT 'medium'")
-                addColumnIfMissing(database, "api_configs", "stopSequences", "TEXT")
-                addColumnIfMissing(database, "api_configs", "seed", "INTEGER")
-                addColumnIfMissing(database, "api_configs", "responseFormat", "TEXT")
-
-                addColumnIfMissing(database, "messages", "thinkingContent", "TEXT")
-                addColumnIfMissing(database, "messages", "thinkingTokens", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "messages", "attachments", "TEXT")
-
-                addColumnIfMissing(database, "api_usage_stats", "inputTokens", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "api_usage_stats", "outputTokens", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "api_usage_stats", "thinkingTokens", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "api_usage_stats", "cachedTokens", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "api_usage_stats", "responseTime", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "api_usage_stats", "errorMessage", "TEXT")
-
-                addColumnIfMissing(database, "conversations", "folderId", "INTEGER")
-                addColumnIfMissing(database, "conversations", "isPinned", "INTEGER NOT NULL DEFAULT 0")
-                addColumnIfMissing(database, "conversations", "tags", "TEXT")
-                database.execSQL("CREATE INDEX IF NOT EXISTS `index_conversations_folderId` ON `conversations` (`folderId`)")
-                addConversationSettingsColumns(database)
-            }
-        }
-
-        private fun addConversationSettingsColumns(database: SupportSQLiteDatabase) {
-            addColumnIfMissing(database, "conversations", "temperature", "REAL")
-            addColumnIfMissing(database, "conversations", "maxTokens", "INTEGER")
-            addColumnIfMissing(database, "conversations", "topP", "REAL")
-            addColumnIfMissing(database, "conversations", "enableThinking", "INTEGER")
-            addColumnIfMissing(database, "conversations", "thinkingEffort", "TEXT")
-            addColumnIfMissing(database, "conversations", "enableWebSearch", "INTEGER")
-        }
-
         // 从版本17迁移到版本18 - 添加角色扮演相关表
         private val MIGRATION_17_18 = object : Migration(17, 18) {
             override fun migrate(database: SupportSQLiteDatabase) {
@@ -749,6 +576,16 @@ object AppDatabaseMigrations {
             }
         }
 
+        val MIGRATION_40_41 = object : Migration(40, 41) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 为高频统计查询与分支反查补齐索引
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_api_usage_stats_timestamp` ON `api_usage_stats` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_api_usage_stats_provider` ON `api_usage_stats` (`provider`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversation_branches_childConversationId` ON `conversation_branches` (`childConversationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_conversation_branches_branchMessageId` ON `conversation_branches` (`branchMessageId`)")
+            }
+        }
+
         val LEGACY_REPAIR_MIGRATIONS: Array<Migration> = ((1..22)
             .map { startVersion ->
                 object : Migration(startVersion, 23) {
@@ -756,9 +593,10 @@ object AppDatabaseMigrations {
                         repairSchema(database)
                     }
                 }
-            } + MIGRATION_17_18 + MIGRATION_18_19 + MIGRATION_19_20 + MIGRATION_20_21 + MIGRATION_21_22 + MIGRATION_22_23 + MIGRATION_23_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27 + MIGRATION_27_28 + MIGRATION_28_29 + MIGRATION_29_30 + MIGRATION_30_31 + MIGRATION_31_32 + MIGRATION_32_33 + MIGRATION_33_34 + MIGRATION_34_35 + MIGRATION_35_36 + MIGRATION_36_37 + MIGRATION_37_38 + MIGRATION_38_39 + MIGRATION_39_40).toTypedArray()
+            } + MIGRATION_17_18 + MIGRATION_18_19 + MIGRATION_19_20 + MIGRATION_20_21 + MIGRATION_21_22 + MIGRATION_22_23 + MIGRATION_23_24 + MIGRATION_24_25 + MIGRATION_25_26 + MIGRATION_26_27 + MIGRATION_27_28 + MIGRATION_28_29 + MIGRATION_29_30 + MIGRATION_30_31 + MIGRATION_31_32 + MIGRATION_32_33 + MIGRATION_33_34 + MIGRATION_34_35 + MIGRATION_35_36 + MIGRATION_36_37 + MIGRATION_37_38 + MIGRATION_38_39 + MIGRATION_39_40 + MIGRATION_40_41).toTypedArray()
 
         private fun repairSchema(database: SupportSQLiteDatabase) {
+            database.execSQL("PRAGMA defer_foreign_keys=ON;")
             database.execSQL("PRAGMA foreign_keys=OFF;")
             try {
                 repairTable(
@@ -1057,6 +895,11 @@ object AppDatabaseMigrations {
                     "CREATE INDEX IF NOT EXISTS `index_roleplay_sessions_scenarioId` ON `roleplay_sessions` (`scenarioId`)",
                     "CREATE INDEX IF NOT EXISTS `index_roleplay_sessions_conversationId` ON `roleplay_sessions` (`conversationId`)",
                     "CREATE INDEX IF NOT EXISTS `index_roleplay_sessions_createdAt` ON `roleplay_sessions` (`createdAt`)"
+                ),
+                tableConstraints = listOf(
+                    "FOREIGN KEY(`characterId`) REFERENCES `character_profiles`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL",
+                    "FOREIGN KEY(`scenarioId`) REFERENCES `roleplay_scenarios`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL",
+                    "FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE"
                 )
             )
             repairTable(
@@ -1076,6 +919,9 @@ object AppDatabaseMigrations {
                     "CREATE INDEX IF NOT EXISTS `index_roleplay_memories_sessionId` ON `roleplay_memories` (`sessionId`)",
                     "CREATE INDEX IF NOT EXISTS `index_roleplay_memories_memoryType` ON `roleplay_memories` (`memoryType`)",
                     "CREATE INDEX IF NOT EXISTS `index_roleplay_memories_createdAt` ON `roleplay_memories` (`createdAt`)"
+                ),
+                tableConstraints = listOf(
+                    "FOREIGN KEY(`sessionId`) REFERENCES `roleplay_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE"
                 )
             )
             repairTable(
@@ -1095,7 +941,12 @@ object AppDatabaseMigrations {
                     ColumnSpec("characterId", "INTEGER NOT NULL", "0"),
                     ColumnSpec("tagId", "INTEGER NOT NULL", "0")
                 ),
-                indices = listOf("CREATE INDEX IF NOT EXISTS `index_character_tag_cross_ref_tagId` ON `character_tag_cross_ref` (`tagId`)")
+                indices = listOf("CREATE INDEX IF NOT EXISTS `index_character_tag_cross_ref_tagId` ON `character_tag_cross_ref` (`tagId`)"),
+                tableConstraints = listOf(
+                    "PRIMARY KEY(`characterId`, `tagId`)",
+                    "FOREIGN KEY(`characterId`) REFERENCES `character_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE",
+                    "FOREIGN KEY(`tagId`) REFERENCES `character_tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE"
+                )
             )
             repairTable(
                 database,
@@ -1134,6 +985,9 @@ object AppDatabaseMigrations {
                     "CREATE INDEX IF NOT EXISTS `index_world_book_entries_isEnabled` ON `world_book_entries` (`isEnabled`)",
                     "CREATE INDEX IF NOT EXISTS `index_world_book_entries_isConstant` ON `world_book_entries` (`isConstant`)",
                     "CREATE INDEX IF NOT EXISTS `index_world_book_entries_priority` ON `world_book_entries` (`priority`)"
+                ),
+                tableConstraints = listOf(
+                    "FOREIGN KEY(`bookId`) REFERENCES `world_books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE"
                 )
             )
             repairTable(
@@ -1153,6 +1007,9 @@ object AppDatabaseMigrations {
                     "CREATE INDEX IF NOT EXISTS `index_timeline_nodes_conversationId` ON `timeline_nodes` (`conversationId`)",
                     "CREATE INDEX IF NOT EXISTS `index_timeline_nodes_orderIndex` ON `timeline_nodes` (`orderIndex`)",
                     "CREATE INDEX IF NOT EXISTS `index_timeline_nodes_updatedAt` ON `timeline_nodes` (`updatedAt`)"
+                ),
+                tableConstraints = listOf(
+                    "FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE"
                 )
             )
         } finally {
@@ -1164,9 +1021,10 @@ object AppDatabaseMigrations {
             database: SupportSQLiteDatabase,
             tableName: String,
             columns: List<ColumnSpec>,
-            indices: List<String> = emptyList()
+            indices: List<String> = emptyList(),
+            tableConstraints: List<String> = emptyList()
         ) {
-            val createSql = buildCreateTableSql(tableName, columns)
+            val createSql = buildCreateTableSql(tableName, columns, tableConstraints)
             if (!tableExists(database, tableName)) {
                 database.execSQL(createSql)
                 indices.forEach { database.execSQL(it) }
@@ -1175,7 +1033,7 @@ object AppDatabaseMigrations {
 
             val tempTable = "${tableName}_room_repair"
             database.execSQL("DROP TABLE IF EXISTS `$tempTable`")
-            database.execSQL(buildCreateTableSql(tempTable, columns))
+            database.execSQL(buildCreateTableSql(tempTable, columns, tableConstraints))
 
             val existingColumns = getColumns(database, tableName)
             val columnNames = columns.joinToString(", ") { "`${it.name}`" }
@@ -1190,15 +1048,19 @@ object AppDatabaseMigrations {
                     column.fallbackSql
                 }
             }
-            database.execSQL("INSERT INTO `$tempTable` ($columnNames) SELECT $selectValues FROM `$tableName`")
+            database.execSQL("INSERT OR IGNORE INTO `$tempTable` ($columnNames) SELECT $selectValues FROM `$tableName`")
             database.execSQL("DROP TABLE `$tableName`")
             database.execSQL("ALTER TABLE `$tempTable` RENAME TO `$tableName`")
             indices.forEach { database.execSQL(it) }
         }
 
-        private fun buildCreateTableSql(tableName: String, columns: List<ColumnSpec>): String {
-            val definitions = columns.joinToString(", ") { "`${it.name}` ${it.definition}" }
-            return "CREATE TABLE IF NOT EXISTS `$tableName` ($definitions)"
+        private fun buildCreateTableSql(
+            tableName: String,
+            columns: List<ColumnSpec>,
+            tableConstraints: List<String> = emptyList()
+        ): String {
+            val parts = columns.map { "`${it.name}` ${it.definition}" } + tableConstraints
+            return "CREATE TABLE IF NOT EXISTS `$tableName` (${parts.joinToString(", ")})"
         }
 
         private fun tableExists(database: SupportSQLiteDatabase, tableName: String): Boolean {

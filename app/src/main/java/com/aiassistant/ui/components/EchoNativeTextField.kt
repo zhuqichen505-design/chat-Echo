@@ -335,7 +335,9 @@ internal class NativeEditorState(initialValue: TextFieldValue) {
         if (field.text.toString() != value.text || field.selection != value.selection) {
             field.edit {
                 if (toString() != value.text) replace(0, length, value.text)
-                selection = value.selection
+                val clampedStart = value.selection.start.coerceIn(0, length)
+                val clampedEnd = value.selection.end.coerceIn(0, length)
+                selection = androidx.compose.ui.text.TextRange(clampedStart, clampedEnd)
             }
         }
         previousPublished = currentValue()
@@ -604,8 +606,13 @@ internal fun EchoNativeTextField(
             layout = textLayout,
             selection = editor.field.selection,
             textLayoutInRoot = textLayoutInRoot,
+            scrollY = scrollState.value,
             onSelectionChange = { range ->
-                editor.field.edit { selection = range }
+                editor.field.edit {
+                    val clampedStart = range.start.coerceIn(0, length)
+                    val clampedEnd = range.end.coerceIn(0, length)
+                    selection = androidx.compose.ui.text.TextRange(clampedStart, clampedEnd)
+                }
             }
         )
     }

@@ -2,14 +2,18 @@ package com.aiassistant.utils
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.Keep
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import com.google.gson.JsonSerializer
 import java.io.File
 import java.util.UUID
 
 /**
  * 时间线梳理草稿模型（支持断点续梳与实时持久化）
  */
+@Keep
 data class TimelineReconcileDraft(
     val conversationId: Long,
     val lastProcessedMessageId: Long = 0L,
@@ -25,6 +29,7 @@ data class TimelineReconcileDraft(
 /**
  * 时间线梳理水线与检查点模型（记录上一次已梳理入库的对话节点与状态）
  */
+@Keep
 data class TimelineReconcileCheckpoint(
     val conversationId: Long,
     val lastReconciledMessageId: Long,
@@ -43,6 +48,18 @@ object TimelineDraftManager {
     private const val DRAFT_DIR_NAME = "timeline_drafts"
 
     private val gson: Gson = GsonBuilder()
+        .registerTypeAdapter(
+            TimelineEventItem::class.java,
+            JsonSerializer<TimelineEventItem> { src, _, _ ->
+                JsonObject().apply {
+                    addProperty("id", src.id)
+                    addProperty("timeTag", src.timeTag)
+                    addProperty("content", src.content)
+                    addProperty("category", src.category.name)
+                    addProperty("isSelected", src.isSelected)
+                }
+            }
+        )
         .registerTypeAdapter(
             TimelineEventItem::class.java,
             com.google.gson.JsonDeserializer { json, _, _ ->
@@ -86,8 +103,13 @@ object TimelineDraftManager {
     fun saveDraft(context: Context, draft: TimelineReconcileDraft) {
         try {
             val file = getDraftFile(context, draft.conversationId)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
             val json = gson.toJson(draft)
-            file.writeText(json, Charsets.UTF_8)
+            tmp.writeText(json, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
         } catch (e: Exception) {
             Log.e(TAG, "保存时间线梳理草稿失败: ${e.message}", e)
         }
@@ -182,8 +204,13 @@ object TimelineDraftManager {
     fun saveCheckpoint(context: Context, checkpoint: TimelineReconcileCheckpoint) {
         try {
             val file = getCheckpointFile(context, checkpoint.conversationId)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
             val json = gson.toJson(checkpoint)
-            file.writeText(json, Charsets.UTF_8)
+            tmp.writeText(json, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
             Log.d(TAG, "已记录会话 ${checkpoint.conversationId} 时间线梳理检查点: 消息 #${checkpoint.lastReconciledMessageId} (第 ${checkpoint.lastReconciledMessageIndex} 条)")
         } catch (e: Exception) {
             Log.e(TAG, "保存时间线梳理检查点失败: ${e.message}", e)

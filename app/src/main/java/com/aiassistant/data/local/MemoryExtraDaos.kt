@@ -67,6 +67,15 @@ interface VectorEmbeddingDao {
     @Query("DELETE FROM vector_embeddings WHERE targetType = :targetType AND conversationId = :conversationId")
     suspend fun deleteByTypeAndConversation(targetType: String, conversationId: Long)
 
+    @Query("DELETE FROM vector_embeddings WHERE targetType = :targetType AND conversationId IS NULL")
+    suspend fun deleteGlobalByType(targetType: String)
+
+    @Query("DELETE FROM vector_embeddings WHERE conversationId = :conversationId")
+    suspend fun deleteByConversation(conversationId: Long)
+
+    @Query("DELETE FROM vector_embeddings WHERE targetType = :targetType")
+    suspend fun deleteByType(targetType: String)
+
     @Query("DELETE FROM vector_embeddings WHERE embeddingSpaceId != :currentSpaceId")
     suspend fun purgeStaleSpaces(currentSpaceId: String)
 

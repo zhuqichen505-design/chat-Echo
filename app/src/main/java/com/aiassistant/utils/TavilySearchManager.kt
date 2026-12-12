@@ -75,7 +75,7 @@ class TavilySearchManager(
     fun saveSettings(settings: TavilySearchSettings): Boolean {
         val cleanKey = settings.apiKey.trim()
         return prefs.edit()
-            .putBoolean(KEY_ENABLED, settings.enabled || cleanKey.isNotBlank())
+            .putBoolean(KEY_ENABLED, settings.enabled)
             .putString(KEY_API_KEY, cryptoManager.encrypt(cleanKey))
             .putString(KEY_SEARCH_DEPTH, settings.searchDepth.ifBlank { "basic" })
             .putInt(KEY_MAX_RESULTS, settings.maxResults.coerceIn(1, MAX_SEARCH_RESULTS))
@@ -116,14 +116,17 @@ class TavilySearchManager(
                     "Content-Type" to "application/json",
                     "Authorization" to "Bearer ${settings.apiKey}"
                 ),
-                json = requestJson
+                json = requestJson,
+                client = RetrofitClient.restHttpClient
             ).use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return Result.failure(Exception("Tavily 搜索失败 (${response.code}): ${body.ifBlank { response.message }}"))
+                    val snippet = body.trim().take(300).ifBlank { response.message }
+                    return Result.failure(Exception("Tavily 搜索失败 (${response.code}): $snippet"))
                 }
 
                 val parsed = gson.fromJson(body, TavilySearchResponse::class.java)
+                    ?: return Result.failure(Exception("Tavily 返回空响应"))
                 val documents = parsed.results.orEmpty()
                     .filter { !it.url.isNullOrBlank() || !it.content.isNullOrBlank() }
                     .map {

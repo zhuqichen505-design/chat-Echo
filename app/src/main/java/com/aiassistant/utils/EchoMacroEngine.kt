@@ -16,6 +16,11 @@ object EchoMacroEngine {
     private val gson = Gson()
     private val macroTokenRegex = Regex("""\{\{\s*([^{}]+?)\s*\}\}""")
 
+    const val MAX_CHAT_VAR_ENTRIES = 64
+    const val MAX_CHAT_VAR_KEY_LENGTH = 64
+    const val MAX_CHAT_VAR_VALUE_LENGTH = 512
+    const val MAX_CHAT_VARS_JSON_BYTES = 16_384
+
     data class MacroContext(
         val charName: String = "",
         val userName: String = "我",
@@ -24,7 +29,8 @@ object EchoMacroEngine {
         val lastUserMessage: String = "",
         val envVars: Map<String, String> = emptyMap(),
         val chatVars: MutableMap<String, String> = linkedMapOf(),
-        val allowMutations: Boolean = true
+        val allowMutations: Boolean = true,
+        val allowEnvVars: Boolean = true
     )
 
     data class RenderResult(
@@ -37,12 +43,45 @@ object EchoMacroEngine {
         if (json.isNullOrBlank()) return linkedMapOf()
         return runCatching {
             val type = TypeToken.getParameterized(LinkedHashMap::class.java, String::class.java, String::class.java).type
-            gson.fromJson<LinkedHashMap<String, String>>(json, type) ?: linkedMapOf()
+            val raw = gson.fromJson<LinkedHashMap<String, String>>(json, type) ?: linkedMapOf()
+            sanitizeChatVars(raw)
         }.getOrDefault(linkedMapOf())
     }
 
-    fun encodeChatVars(vars: Map<String, String>): String? =
-        vars.filterKeys { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.let { gson.toJson(it) }
+    fun encodeChatVars(vars: Map<String, String>): String? {
+        val sanitized = sanitizeChatVars(vars)
+        if (sanitized.isEmpty()) return null
+        while (sanitized.isNotEmpty()) {
+            val encoded = gson.toJson(sanitized)
+            if (encoded.toByteArray(Charsets.UTF_8).size <= MAX_CHAT_VARS_JSON_BYTES) {
+                return encoded
+            }
+            val oldestKey = sanitized.keys.firstOrNull() ?: break
+            sanitized.remove(oldestKey)
+        }
+        return null
+    }
+
+    private fun sanitizeChatVars(vars: Map<String, String>): MutableMap<String, String> {
+        val result = linkedMapOf<String, String>()
+        for ((rawKey, rawVal) in vars) {
+            val key = rawKey.trim()
+            if (key.isEmpty() || key.length > MAX_CHAT_VAR_KEY_LENGTH) continue
+            if (result.size >= MAX_CHAT_VAR_ENTRIES && !result.containsKey(key)) break
+            result[key] = rawVal.take(MAX_CHAT_VAR_VALUE_LENGTH)
+        }
+        return result
+    }
+
+    private fun putBoundedChatVar(vars: MutableMap<String, String>, key: String, rawValue: String): Boolean {
+        val cleanKey = key.trim()
+        if (cleanKey.isEmpty() || cleanKey.length > MAX_CHAT_VAR_KEY_LENGTH) return false
+        if (!vars.containsKey(cleanKey) && vars.size >= MAX_CHAT_VAR_ENTRIES) return false
+        val boundedValue = rawValue.take(MAX_CHAT_VAR_VALUE_LENGTH)
+        if (vars[cleanKey] == boundedValue) return false
+        vars[cleanKey] = boundedValue
+        return true
+    }
 
     fun render(input: String, context: MacroContext): RenderResult {
         if (input.isBlank() || !input.contains("{{")) {
@@ -80,8 +119,7 @@ object EchoMacroEngine {
                 val key = parts.getOrNull(1)?.trim().orEmpty()
                 val value = parts.drop(2).joinToString("::").trim()
                 if (key.isEmpty()) null else {
-                    if (ctx.allowMutations && ctx.chatVars[key] != value) {
-                        ctx.chatVars[key] = value
+                    if (ctx.allowMutations && putBoundedChatVar(ctx.chatVars, key, value)) {
                         onMutate()
                     }
                     ""
@@ -100,8 +138,7 @@ object EchoMacroEngine {
                         } else {
                             (cur.orEmpty()) + deltaRaw
                         }
-                        if (ctx.chatVars[key] != nextVal) {
-                            ctx.chatVars[key] = nextVal
+                        if (putBoundedChatVar(ctx.chatVars, key, nextVal)) {
                             onMutate()
                         }
                     }
@@ -113,8 +150,9 @@ object EchoMacroEngine {
                 if (key.isEmpty()) null else {
                     if (ctx.allowMutations) {
                         val nextVal = formatNumber((ctx.chatVars[key]?.toDoubleOrNull() ?: 0.0) + 1.0)
-                        ctx.chatVars[key] = nextVal
-                        onMutate()
+                        if (putBoundedChatVar(ctx.chatVars, key, nextVal)) {
+                            onMutate()
+                        }
                     }
                     ctx.chatVars[key].orEmpty()
                 }
@@ -124,23 +162,27 @@ object EchoMacroEngine {
                 if (key.isEmpty()) null else {
                     if (ctx.allowMutations) {
                         val nextVal = formatNumber((ctx.chatVars[key]?.toDoubleOrNull() ?: 0.0) - 1.0)
-                        ctx.chatVars[key] = nextVal
-                        onMutate()
+                        if (putBoundedChatVar(ctx.chatVars, key, nextVal)) {
+                            onMutate()
+                        }
                     }
                     ctx.chatVars[key].orEmpty()
                 }
             }
             "env" -> {
+                if (!ctx.allowEnvVars) return null
                 val key = parts.getOrNull(1)?.trim().orEmpty()
                 ctx.envVars[key] ?: ctx.envVars.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
             }
             else -> {
-                // 兼容既有 EnvironmentVariable 的 {{varName}} 直接写法
+                // 兼容既有 EnvironmentVariable 的 {{varName}} 直接写法（仅在 allowEnvVars=true 时展开环境变量）
                 if (parts.size == 1) {
                     val rawKey = parts[0].trim()
                     ctx.chatVars[rawKey]
-                        ?: ctx.envVars[rawKey]
-                        ?: ctx.envVars.entries.firstOrNull { it.key.equals(rawKey, ignoreCase = true) }?.value
+                        ?: if (ctx.allowEnvVars) {
+                            ctx.envVars[rawKey]
+                                ?: ctx.envVars.entries.firstOrNull { it.key.equals(rawKey, ignoreCase = true) }?.value
+                        } else null
                 } else null
             }
         }

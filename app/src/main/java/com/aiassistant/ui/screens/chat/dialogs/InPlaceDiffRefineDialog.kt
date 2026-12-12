@@ -76,6 +76,11 @@ fun InPlaceDiffRefineDialog(
     var customInstruction by remember(message.id) { mutableStateOf("") }
     var followUpTweak by remember(message.id) { mutableStateOf("") }
     var isGenerating by remember { mutableStateOf(false) }
+    var activeRequestId by remember(message.id) { mutableIntStateOf(0) }
+    var isDisposed by remember(message.id) { mutableStateOf(false) }
+    DisposableEffect(message.id) {
+        onDispose { isDisposed = true }
+    }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var candidates by remember(message.id) { mutableStateOf<List<String>>(emptyList()) }
     var activeCandidateIndex by remember(message.id) { mutableIntStateOf(0) }
@@ -90,9 +95,18 @@ fun InPlaceDiffRefineDialog(
         }
     }
     val activeCandidate = candidates.getOrNull(activeCandidateIndex)
-    val diffChunks = remember(activeSlice.text, activeCandidate) {
-        if (activeCandidate != null) TextDiffHelper.computeDiff(activeSlice.text, activeCandidate)
-        else emptyList()
+    val diffChunks by produceState<List<TextDiffHelper.DiffSegment>>(
+        initialValue = emptyList(),
+        key1 = activeSlice.text,
+        key2 = activeCandidate
+    ) {
+        value = if (activeCandidate != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                TextDiffHelper.computeDiff(activeSlice.text, activeCandidate)
+            }
+        } else {
+            emptyList()
+        }
     }
     val diffStats = remember(diffChunks) { TextDiffHelper.summarize(diffChunks) }
     val semanticColors = rememberEchoSemanticColors()
@@ -113,6 +127,7 @@ fun InPlaceDiffRefineDialog(
             return
         }
         val whole = refineWholeMessage || paragraphs.size <= 1
+        val reqId = ++activeRequestId
         isGenerating = true
         errorMessage = null
         onGenerate(
@@ -125,6 +140,7 @@ fun InPlaceDiffRefineDialog(
             prev,
             tweak
         ) { result ->
+            if (isDisposed || reqId != activeRequestId) return@onGenerate
             isGenerating = false
             result.onSuccess { generated ->
                 candidates = candidates + generated
@@ -138,7 +154,11 @@ fun InPlaceDiffRefineDialog(
 
     EchoGlassDialog(
         hazeState = hazeState,
-        onDismissRequest = { if (!isGenerating) onDismiss() },
+        onDismissRequest = {
+            activeRequestId++
+            isGenerating = false
+            onDismiss()
+        },
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -501,8 +521,14 @@ fun InPlaceDiffRefineDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !isGenerating, onClick = onDismiss) {
-                Text("取消")
+            TextButton(
+                onClick = {
+                    activeRequestId++
+                    isGenerating = false
+                    onDismiss()
+                }
+            ) {
+                Text(if (isGenerating) "取消等待" else "取消")
             }
         }
     )

@@ -1086,7 +1086,7 @@ fun TimelineReconcileDialog(
                         }
 
                         // 垂直时间轴事件流 (Timeline Events Stream)
-                        itemsIndexed(filteredEvents) { idx, item ->
+                        itemsIndexed(filteredEvents, key = { _, item -> "event_${item.id}" }) { idx, item ->
                             val isLast = (idx == filteredEvents.size - 1)
                             val catColor = item.category.safeTagColor()
                             val relativeTime = remember(item.timeTag, storyTime) {

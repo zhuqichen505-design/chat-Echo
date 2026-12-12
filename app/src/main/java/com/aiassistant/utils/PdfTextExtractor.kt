@@ -94,14 +94,29 @@ object PdfTextExtractor {
 
     fun extractFromFile(file: File): PdfExtractionResult {
         if (!file.isFile) return PdfExtractionResult(0, emptyMap(), emptyList())
+        if (file.length() > AttachmentStorage.MAX_ATTACHMENT_FILE_BYTES) {
+            return PdfExtractionResult(0, emptyMap(), emptyList())
+        }
         return try {
             extractFromBytes(file.readBytes())
         } catch (_: Exception) {
+            PdfExtractionResult(0, emptyMap(), emptyList())
+        } catch (_: OutOfMemoryError) {
             PdfExtractionResult(0, emptyMap(), emptyList())
         }
     }
 
     fun extractFromBytes(pdfBytes: ByteArray): PdfExtractionResult {
+        return try {
+            extractFromBytesInternal(pdfBytes)
+        } catch (_: Exception) {
+            PdfExtractionResult(0, emptyMap(), emptyList())
+        } catch (_: OutOfMemoryError) {
+            PdfExtractionResult(0, emptyMap(), emptyList())
+        }
+    }
+
+    private fun extractFromBytesInternal(pdfBytes: ByteArray): PdfExtractionResult {
         if (pdfBytes.size < 16) return PdfExtractionResult(0, emptyMap(), emptyList())
         val latin = String(pdfBytes, StandardCharsets.ISO_8859_1)
         if (!latin.contains("%PDF-")) return PdfExtractionResult(0, emptyMap(), emptyList())
@@ -488,8 +503,8 @@ object PdfTextExtractor {
         for (filter in filters) {
             current = when (filter) {
                 "FlateDecode", "Fl" -> inflateBytes(current, totalDecompressed) ?: return null
-                "ASCIIHexDecode", "AHx" -> decodeAsciiHex(current)
-                "ASCII85Decode", "A85" -> decodeAscii85(current)
+                "ASCIIHexDecode", "AHx" -> decodeAsciiHex(current, totalDecompressed) ?: return null
+                "ASCII85Decode", "A85" -> decodeAscii85(current, totalDecompressed) ?: return null
                 else -> return null
             }
         }
@@ -537,7 +552,7 @@ object PdfTextExtractor {
         return tryInflate(false)?.takeIf { it.isNotEmpty() } ?: tryInflate(true)
     }
 
-    private fun decodeAsciiHex(data: ByteArray): ByteArray {
+    private fun decodeAsciiHex(data: ByteArray, totalDecompressed: LongArray): ByteArray? {
         val out = ByteArrayOutputStream()
         var high = -1
         for (b in data) {
@@ -549,14 +564,21 @@ object PdfTextExtractor {
                 high = digit
             } else {
                 out.write((high shl 4) or digit)
+                totalDecompressed[0] += 1L
+                if (out.size() > MAX_DECOMPRESSED_STREAM_BYTES || totalDecompressed[0] > MAX_TOTAL_DECOMPRESSED_BYTES) {
+                    return null
+                }
                 high = -1
             }
         }
-        if (high >= 0) out.write(high shl 4)
+        if (high >= 0) {
+            out.write(high shl 4)
+            totalDecompressed[0] += 1L
+        }
         return out.toByteArray()
     }
 
-    private fun decodeAscii85(data: ByteArray): ByteArray {
+    private fun decodeAscii85(data: ByteArray, totalDecompressed: LongArray): ByteArray? {
         val out = ByteArrayOutputStream()
         val group = IntArray(5)
         var count = 0
@@ -568,6 +590,10 @@ object PdfTextExtractor {
             if (c == '~'.code) break
             if (c == 'z'.code && count == 0) {
                 out.write(0); out.write(0); out.write(0); out.write(0)
+                totalDecompressed[0] += 4L
+                if (out.size() > MAX_DECOMPRESSED_STREAM_BYTES || totalDecompressed[0] > MAX_TOTAL_DECOMPRESSED_BYTES) {
+                    return null
+                }
                 continue
             }
             if (c < 33 || c > 117) continue
@@ -579,6 +605,10 @@ object PdfTextExtractor {
                 out.write(((v shr 16) and 0xFF).toInt())
                 out.write(((v shr 8) and 0xFF).toInt())
                 out.write((v and 0xFF).toInt())
+                totalDecompressed[0] += 4L
+                if (out.size() > MAX_DECOMPRESSED_STREAM_BYTES || totalDecompressed[0] > MAX_TOTAL_DECOMPRESSED_BYTES) {
+                    return null
+                }
                 count = 0
             }
         }
@@ -588,13 +618,14 @@ object PdfTextExtractor {
             for (k in 0 until 5) v = v * 85L + group[k]
             for (k in 0 until count - 1) {
                 out.write(((v shr (24 - k * 8)) and 0xFF).toInt())
+                totalDecompressed[0] += 1L
             }
         }
         return out.toByteArray()
     }
 
     private fun applyPngPredictor(data: ByteArray, columns: Int): ByteArray {
-        if (columns <= 0) return data
+        if (columns <= 0 || columns > 1_048_576) return data
         val rowBytes = columns + 1
         val out = ByteArrayOutputStream()
         var prev = ByteArray(columns)

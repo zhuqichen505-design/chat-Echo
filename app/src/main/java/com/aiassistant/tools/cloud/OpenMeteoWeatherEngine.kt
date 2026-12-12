@@ -1,8 +1,8 @@
 package com.aiassistant.tools.cloud
 
+import com.aiassistant.data.remote.RetrofitClient
 import com.google.gson.Gson
 import com.google.gson.JsonObject
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
 import java.util.Locale
@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 class OpenMeteoWeatherEngine {
 
-    private val httpClient = com.aiassistant.data.remote.HttpAccessPolicy.guard(OkHttpClient.Builder())
+    private val httpClient = RetrofitClient.restHttpClient.newBuilder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
@@ -54,16 +54,19 @@ class OpenMeteoWeatherEngine {
                 }
 
                 val root = gson.fromJson(body, JsonObject::class.java)
-                val current = root.getAsJsonObject("current")
-                val daily = root.getAsJsonObject("daily")
+                    ?: return Result.failure(Exception("Open-Meteo 返回空数据"))
+                val current = root.get("current")?.takeIf { it.isJsonObject }?.asJsonObject
+                val daily = root.get("daily")?.takeIf { it.isJsonObject }?.asJsonObject
 
-                val temp = current?.get("temperature_2m")?.asDouble ?: 0.0
-                val humidity = current?.get("relative_humidity_2m")?.asInt ?: 0
-                val weatherCode = current?.get("weather_code")?.asInt ?: 0
-                val windSpeed = current?.get("wind_speed_10m")?.asDouble ?: 0.0
+                val temp = current?.get("temperature_2m")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
+                val humidity = current?.get("relative_humidity_2m")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                val weatherCode = current?.get("weather_code")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                val windSpeed = current?.get("wind_speed_10m")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
 
-                val maxTemp = daily?.getAsJsonArray("temperature_2m_max")?.get(0)?.asDouble
-                val minTemp = daily?.getAsJsonArray("temperature_2m_min")?.get(0)?.asDouble
+                val maxTemp = daily?.get("temperature_2m_max")?.takeIf { it.isJsonArray }?.asJsonArray
+                    ?.takeIf { it.size() > 0 }?.get(0)?.takeIf { it.isJsonPrimitive }?.asDouble
+                val minTemp = daily?.get("temperature_2m_min")?.takeIf { it.isJsonArray }?.asJsonArray
+                    ?.takeIf { it.size() > 0 }?.get(0)?.takeIf { it.isJsonPrimitive }?.asDouble
 
                 val condition = mapWmoWeatherCodeToChinese(weatherCode)
 
@@ -91,14 +94,14 @@ class OpenMeteoWeatherEngine {
             val request = Request.Builder().url(url).build()
             httpClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return null
-                val root = gson.fromJson(resp.body?.string().orEmpty(), JsonObject::class.java)
-                val results = root.getAsJsonArray("results")
+                val root = gson.fromJson(resp.body?.string().orEmpty(), JsonObject::class.java) ?: return null
+                val results = root.get("results")?.takeIf { it.isJsonArray }?.asJsonArray
                 if (results != null && results.size() > 0) {
-                    val item = results.get(0).asJsonObject
-                    val lat = item.get("latitude").asDouble
-                    val lon = item.get("longitude").asDouble
-                    val name = item.get("name").asString
-                    val admin = item.get("admin1")?.asString
+                    val item = results.get(0).takeIf { it.isJsonObject }?.asJsonObject ?: return null
+                    val lat = item.get("latitude")?.takeIf { it.isJsonPrimitive }?.asDouble ?: return null
+                    val lon = item.get("longitude")?.takeIf { it.isJsonPrimitive }?.asDouble ?: return null
+                    val name = item.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: return null
+                    val admin = item.get("admin1")?.takeIf { it.isJsonPrimitive }?.asString
                     val resolvedName = if (!admin.isNullOrBlank() && admin != name) "$admin $name" else name
                     Triple(lat, lon, resolvedName)
                 } else null

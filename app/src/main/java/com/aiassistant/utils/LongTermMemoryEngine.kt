@@ -137,9 +137,12 @@ object LongTermMemoryEngine {
             val containedRatio = firstTokens.count { it in tokens }.toFloat() / firstTokens.size.toFloat()
             if (containedRatio >= 0.55f) repeatedLegacyCount++
         }
-        // 若超过一半的旧版后续分块仍完整包裹第 1 段内容，判定为旧版累计快照污染，仅保留显式独立块
+        // 若超过一半的旧版后续分块仍完整包裹第 1 段内容，判定为旧版累计快照污染，保留首个非累计开篇块及显式独立块
+        val firstLegacyId = legacyChunks.first().id
         return if (repeatedLegacyCount * 2 >= (legacyChunks.size - 1)) {
-            nonCumulative.filter { it.sourceKind.trim().uppercase(Locale.ROOT) in explicitDeltaKinds }
+            nonCumulative.filter {
+                it.id == firstLegacyId || it.sourceKind.trim().uppercase(Locale.ROOT) in explicitDeltaKinds
+            }
         } else {
             nonCumulative
         }

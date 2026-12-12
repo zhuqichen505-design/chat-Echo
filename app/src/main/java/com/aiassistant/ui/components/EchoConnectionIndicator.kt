@@ -3,7 +3,7 @@ package com.aiassistant.ui.components
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -36,25 +36,22 @@ fun EchoPulseRing(
     animated: Boolean = true
 ) {
     val reduced = rememberReducedMotion()
-    // 检查报告 P3-2：reduced motion / 静态圆环下条件创建 InfiniteTransition，避免帧回调空转（微功耗）
-    val pulse: Float = if (reduced) {
-        0.8f
-    } else if (!animated) {
-        1f
+    // 检查报告 P3-2：仅持有 State<Float> 引用并在 Canvas 绘制阶段读取 .value，彻底避免 60/120fps 触发重组
+    val pulseState: State<Float>? = if (reduced || !animated) {
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "echoPulseRing")
-        val v by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.6f,
             targetValue = 1f,
             animationSpec = EchoMotion.reverseCycleSpec<Float>(EchoMotion.Cycle.pulse),
             label = "pulseScale"
         )
-        v
     }
     Canvas(modifier) {
         val radius = ringSize.toPx() / 2f - strokeWidth.toPx() / 2f
-        val scale = pulse
-        val alpha = if (reduced || !animated) 0.85f else pulse
+        val scale = pulseState?.value ?: if (reduced) 0.8f else 1f
+        val alpha = if (reduced || !animated) 0.85f else scale
         drawCircle(
             color = color.copy(alpha = alpha),
             radius = radius * scale,
@@ -77,23 +74,21 @@ fun EchoDoubleArcRing(
     strokeWidth: Dp = 1.8.dp
 ) {
     val reduced = rememberReducedMotion()
-    // 检查报告 P3-2：reduced motion 下条件创建（静态 0° 单弧）
-    val rotation: Float = if (reduced) {
-        0f
+    val rotationState: State<Float>? = if (reduced) {
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "echoDoubleArc")
-        val v by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = EchoMotion.linearCycleSpec(EchoMotion.Cycle.reconnectArc),
             label = "arcRotation"
         )
-        v
     }
     Canvas(modifier) {
         val radius = ringSize.toPx() / 2f - strokeWidth.toPx() / 2f
         val sweep = 100f
-        val baseRotation = rotation
+        val baseRotation = rotationState?.value ?: 0f
         val center = Offset(size.width / 2f, size.height / 2f)
         // 双弧追逐：主弧 100° + 次弧 60°，相位差 180°
         drawArc(
@@ -142,20 +137,19 @@ fun EchoThinkingDots(
     dotRadius: Dp = 2.8.dp
 ) {
     val reduced = rememberReducedMotion()
-    // 检查报告 P3-2：reduced motion 下条件创建 InfiniteTransition，避免帧回调空转
-    val t: Float = if (reduced) {
-        0f
+    val phaseState: State<Float>? = if (reduced) {
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "echoThinkingDots")
-        val v by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = EchoMotion.linearCycleSpec(EchoMotion.Cycle.thinkingDots),
             label = "dotPhase"
         )
-        v
     }
     Canvas(modifier) {
+        val t = phaseState?.value ?: 0f
         val r = dotRadius.toPx()
         val gap = r * 3.4f
         val totalWidth = gap * 2

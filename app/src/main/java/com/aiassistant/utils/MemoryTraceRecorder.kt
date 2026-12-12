@@ -3,7 +3,6 @@ package com.aiassistant.utils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * 可观测记忆提取调试追踪器（P1-5，借鉴 Kelivo MemoryTraceRecorder）：
@@ -25,7 +24,8 @@ object MemoryTraceRecorder {
         val category: String? = null
     )
 
-    private val entries = CopyOnWriteArrayList<TraceEntry>()
+    private val lock = Any()
+    private val entries = ArrayDeque<TraceEntry>(MAX_ENTRIES + 1)
     private val _tracesFlow = MutableStateFlow<List<TraceEntry>>(emptyList())
     val tracesFlow: StateFlow<List<TraceEntry>> = _tracesFlow.asStateFlow()
 
@@ -45,17 +45,22 @@ object MemoryTraceRecorder {
             detail = detail.trim().take(240),
             category = category
         )
-        entries.add(0, entry)
-        while (entries.size > MAX_ENTRIES) {
-            entries.removeAt(entries.lastIndex)
+        val snapshot = synchronized(lock) {
+            entries.addFirst(entry)
+            while (entries.size > MAX_ENTRIES) {
+                entries.removeLast()
+            }
+            entries.toList()
         }
-        _tracesFlow.value = entries.toList()
+        _tracesFlow.value = snapshot
     }
 
-    fun getAll(): List<TraceEntry> = entries.toList()
+    fun getAll(): List<TraceEntry> = synchronized(lock) { entries.toList() }
 
     fun clear() {
-        entries.clear()
+        synchronized(lock) {
+            entries.clear()
+        }
         _tracesFlow.value = emptyList()
     }
 }

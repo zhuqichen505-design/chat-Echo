@@ -1,5 +1,34 @@
 # 维护记录
 
+## 2026-12-13 · 发布 Echo 2.9.22（全项目缺陷审计统一修复、可选隐私备份、移除离线 OCR、面向用户重写关于页与 README 及双仓库自动双推）
+
+版本由 2.9.21/256 递增至 2.9.22/257（更新 `app/build.gradle.kts` 并重写 `README.md` 及「设置 → 关于 → 本次更新 / 功能特性」）；Room 由 v40 显式升级至 **v41（25 个实体，`MIGRATION_40_41`，导出 `41.json`）**；移除 ML Kit OCR、`datastore-preferences` 与 `security-crypto` 三项依赖，零新增第三方依赖；严格保留 OpenAI 模型相关逻辑与 `echoRelease` 签名配置不变。
+
+改动：
+1. **P0 崩溃、R8 混淆与安全漏洞全面修复**：
+   - 修复 `SyntaxHighlighter.kt` 遇 `@` 字符死循环；`MarkdownInlineParser.kt` 限制递归深度 16、启用 `http/https/mailto` 链接白名单、修复转义 HTML 实体与 `</font>` 吞空格；`ApiResponseText.kt` 与 `TextDiffHelper.kt` 增加规模与深度上限保护。
+   - 补齐 `proguard-rules.pro` 与持久化模型 `@Keep` 规则，修复 `TimelineCategory` 反序列化兼容。
+   - 修复 `CryptoManager.kt` 与 `ApiConfigValidation.kt` 解密失败密文回吐问题，为 `SettingsWebSearchTab.kt` 搜索 API Key 增加密文遮罩。
+   - `AttachmentStorage.kt` 与 `HistoryExchange.kt` 强制 canonical 路径校验并清洗导入附件路径；新增 `BoundedRegex.kt` 为正则匹配加步数与耗时上限。
+   - `HiddenConversationLock.kt` 升级为 PBKDF2-HMAC-SHA256（兼容旧 SHA-256 首次验证透明升级）、5/8 次错误临时锁定与后台超 1 分钟自动重锁；锁定态拦截直达 `chat/{id}` 并在收藏页隐藏隐藏/私密对话收藏。
+2. **可选隐私备份、完整媒体恢复与联网开关精准控制**：
+   - `BackupGraphStore.kt`、`BackupManager.kt` 与 `SettingsSecurityAndBackupTab.kt` 新增 `BackupOptions`（手动备份可选包含 API 密钥与环境变量、隐藏对话、附件原文件，默认全关；`autoBackup` 始终排除密钥与隐藏；`private` 私密对话与 `client_identity_salt` 永不导出），恢复时同步还原头像、背景、媒体历史与外观偏好并重建 FTS、清理过期向量。
+   - `EchoToolHub.kt` 改为仅在显式打开 `enableWebSearch == true` 时触发联网搜索，移除关键词自动触发。
+3. **移除离线 OCR、扫描版 PDF 视觉直传与无损模式转换**：
+   - 从 `app/build.gradle.kts` 移除 `com.google.mlkit:text-recognition:16.0.1` 及相关 OCR 代码与设置；保留纯 Kotlin `PdfTextExtractor.kt`，扫描页经系统 `PdfRenderer` 渲染最多 10 页 JPEG 直接交给支持视觉的模型，纯文本模型给出切换提示。
+   - `ConversationConverter.kt` 的 `convertToNormal` 改为单事务执行，删除角色扮演会话前无损合并全部角色、场景与 `roleplay_memories`。
+4. **数据库、领域引擎与全仓 UI/性能修复**：
+   - Room 升级至 v41（修复 `LEGACY_REPAIR_MIGRATIONS`，`MIGRATION_40_41` 补齐 `api_usage_stats` / `conversation_branches` / `roleplay_sessions` 高频索引）；`UsageStatDao.getDailyStatsSince` 补齐 `'localtime'` 时区；补齐 Claude 思考态温度约束。
+   - `EchoMacroEngine.kt` 限制环境变量仅在用户系统提示词与导演便签展开，并限制 `chatVars` 条目数与体积；修复 `WorldBookActivation.kt`、`WorldBookImport.kt`、`AdvancedMemoryEngine.kt`、`SmartMemoryExtractor.kt`、`ContentPruningHelper.kt`、`StoryExportHelper.kt`（EPUB 3）、`CompressionTier.kt` 与 `SemanticEmbeddingEngine.kt`。
+   - 全仓头像/背景 I/O 迁至 `Dispatchers.IO`（`AvatarManager` 新增两段降采样）、消息气泡监听改为全局 `StateFlow`、缓存日期格式与行内 Markdown、`StatsScreen` 180 天聚合迁至 `Dispatchers.Default` 并修复折线空桶与占比条；清理 `app/lint.xml` 无效/重复 ID、完善 `AndroidManifest.xml` 与 `data_extraction_rules.xml`、修复 `tools/device/echo-device-test.ps1` 命令守卫与 `EchoPaperTexture` 缓存回收、启动异步清理孤儿私密会话。
+5. **文档重构与面向用户关于页重写**：
+   - 重写仓库 `README.md`（去除历史原始验收日志堆砌，重构为清晰的中文说明、功能介绍、目录结构与构建指南）。
+   - 重写 `SettingsScreen.kt` 中的 `CurrentVersionUserUpdates` 与 `CurrentFeatureHighlights`（面向用户、明确说明新增/优化内容、使用方法与修复问题，去除晦涩技术术语）并优化 `SettingsSecurityAndBackupTab.kt` 中 `FeatureItem` 排版；新增 `AuditDefectFixesRegressionTest.kt`（21 项）并更新 `ApiChatExperienceUpgradesTest.kt`（105 套件 / 1,304 项测试）。
+
+验证：冻结验收 `20261213-033630-343` 脚本 / Gradle 退出 0，458.655 秒；105 套件 / 1,304 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 110 Warning；输入哈希一致；`git diff --check` 退出 0。Release 构建 `assembleRelease --no-daemon` 退出 0，264.219 秒（4 分 24 秒）；排他复制为本机发布目录 `Echo-v2.9.22.apk`（266 → 267 文件、265 → 266 APK，历史包全部保留）。
+
+APK 元数据与审计：`Echo-v2.9.22.apk` 32,726,685 字节（较 2.9.21 `-13,440,862` 字节），SHA-256 `5ba2013589ad56a15b87d7422a71f42046219c6b805ad3f89e9a89717e6d16a5`；`com.aiassistant`、2.9.22/257、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；112 条目（+1 `res/4j.xml` / -349 ML Kit 与未使用依赖条目 / 变更 11，解压 CRC 全通过）；`resources.arsc` SHA-256 `2350a26415f4ec605742167ca17c52eb2ebe4873aea201a924913703e87506c9`；DEX 7,750,440 字节（-920,736 字节），唯一字符串 30,768 条（较 2.9.21 +5,019 / -10,472），157 条新增可读中文人工复核完毕，隐私扫描命中 0。未连接真机，真机覆盖安装及各项修复表现待人工复验。
+
 ## 2026-12-11 · 发布 Echo 2.9.21（新增「客户端请求标识」Echo / 极简隐身 / Chatbox 三档切换与前缀缓存会话键匿名化）
 
 版本由 2.9.20/255 递增至 2.9.21/256（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。

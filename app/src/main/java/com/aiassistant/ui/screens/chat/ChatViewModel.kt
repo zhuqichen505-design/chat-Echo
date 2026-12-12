@@ -301,7 +301,10 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
     private var apiConfig: ApiConfig? = null
     private var generationJob: Job? = null
     private var systemPromptSaveJob: Job? = null
+    private var settingsSaveJob: Job? = null
     private var storySettingsSaveJob: Job? = null
+    private var modeChipsSaveJob: Job? = null
+    private var attachedSessionJob: Job? = null
     private val storySettingsSaveMutex = Mutex()
     private var isMessageSaved = false
     @Volatile private var isUserStopping = false
@@ -348,57 +351,68 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
             // （提示挂在会话上，用户离开后重进仍能应答，等待中的请求不会被永久挂起）
             _keyAttemptErrors.value = activeSession.keyAttemptErrors.value
 
-            viewModelScope.launch {
-                activeSession.currentResponse.collect { res ->
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _currentResponse.value = res
-                }
-            }
-            viewModelScope.launch {
-                activeSession.currentThinking.collect { thk ->
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _currentThinking.value = thk
-                }
-            }
-            viewModelScope.launch {
-                activeSession.reconnectStatus.collect { st ->
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _reconnectStatus.value = st
-                }
-            }
-            viewModelScope.launch {
-                activeSession.error.collect { err ->
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _error.value = err
-                }
-            }
-            viewModelScope.launch {
-                activeSession.keyAttemptErrors.collect { errs ->
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _keyAttemptErrors.value = errs
-                }
-            }
-            viewModelScope.launch {
-                activeSession.pendingReplyDirection.collect {
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _pendingReplyDirection.value = it
-                }
-            }
-            viewModelScope.launch {
-                activeSession.pendingContextFallbackPrompt.collect { prompt ->
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _pendingContextFallbackPrompt.value = prompt
-                }
-            }
-            viewModelScope.launch {
-                activeSession.isGenerating.collect { gen ->
-                    if (ChatGenerationManager.isCurrentSession(conversationId, activeSession) ||
-                        (!gen && ChatGenerationManager.getSession(conversationId) == null)) {
-                        _isGenerating.value = gen
-                    }
-                    if (!gen && ChatGenerationManager.getSession(conversationId) == null) {
-                        _currentResponse.value = ""
-                        _currentThinking.value = ""
-                        _reconnectStatus.value = null
-                        _error.value = null
-                        _keyAttemptErrors.value = emptyList()
-                        loadConversation()
+            attachedSessionJob?.cancel()
+            lateinit var parentJob: Job
+            parentJob = viewModelScope.launch {
+                launch {
+                    activeSession.currentResponse.collect { res ->
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _currentResponse.value = res
                     }
                 }
+                launch {
+                    activeSession.currentThinking.collect { thk ->
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _currentThinking.value = thk
+                    }
+                }
+                launch {
+                    activeSession.reconnectStatus.collect { st ->
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _reconnectStatus.value = st
+                    }
+                }
+                launch {
+                    activeSession.error.collect { err ->
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _error.value = err
+                    }
+                }
+                launch {
+                    activeSession.keyAttemptErrors.collect { errs ->
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _keyAttemptErrors.value = errs
+                    }
+                }
+                launch {
+                    activeSession.pendingReplyDirection.collect {
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _pendingReplyDirection.value = it
+                    }
+                }
+                launch {
+                    activeSession.pendingContextFallbackPrompt.collect { prompt ->
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession)) _pendingContextFallbackPrompt.value = prompt
+                    }
+                }
+                launch {
+                    activeSession.isGenerating.collect { gen ->
+                        if (ChatGenerationManager.isCurrentSession(conversationId, activeSession) ||
+                            (!gen && ChatGenerationManager.getSession(conversationId) == null)) {
+                            _isGenerating.value = gen
+                        }
+                        if (!gen) {
+                            if (ChatGenerationManager.getSession(conversationId) == null) {
+                                _generatingAnchor.value = null
+                                _currentResponse.value = ""
+                                _currentThinking.value = ""
+                                _reconnectStatus.value = null
+                                // 保留后台生成结束时的最终错误，不悄悄吞掉报错横幅
+                                _error.value = activeSession.error.value
+                                _keyAttemptErrors.value = emptyList()
+                                loadConversation()
+                                checkAndDispatchQueue()
+                            }
+                            parentJob.cancel()
+                        }
+                    }
+                }
             }
+            attachedSessionJob = parentJob
         }
     }
 
@@ -802,7 +816,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         refreshContextUsage()
     }
 
-    fun updateChatSettings(settings: TempChatSettings, prompt: String?) {
+    fun updateChatSettings(settings: TempChatSettings, prompt: String?, syncRoleplaySession: Boolean = true) {
         if (settings.enableInputInjection && settings.inputInjectionTrigger.isBlank()) return
         if (ChatGenerationManager.getSession(conversationId)?.directionPhase == true) stopGeneration()
         val normalizedPrompt = normalizeSystemPrompt(prompt)
@@ -814,7 +828,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 enableThinking = settings.enableThinking
             )
         }
-        saveConversationSettings(settings, normalizedPrompt)
+        saveConversationSettings(settings, normalizedPrompt, syncRoleplaySession = syncRoleplaySession)
         refreshContextUsage()
     }
 
@@ -1134,8 +1148,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         val modelName = _currentModel.value ?: conversation?.modelName ?: _uiState.value.modelName
         val maxTokens = (_useTempSettings.value)
             .takeIf { it }
-            ?.let { _tempSettings.value.maxTokens }
-            ?: conversation?.maxTokens
+            ?.let { _tempSettings.value.maxTokens.takeIf { v -> v > 0 } }
+            ?: conversation?.maxTokens?.takeIf { it > 0 }
             ?: apiConfig?.maxTokens
         val contextOverride = (_useTempSettings.value)
             .takeIf { it }
@@ -1220,12 +1234,13 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
     // 保存对话级别配置
     private fun saveConversationSettings(
         settings: TempChatSettings?,
-        systemPrompt: String? = _uiState.value.systemPrompt
+        systemPrompt: String? = _uiState.value.systemPrompt,
+        syncRoleplaySession: Boolean = true
     ) {
         conversation?.let { conv ->
             val updated = conv.copy(
                 temperature = settings?.temperature,
-                maxTokens = settings?.maxTokens,
+                maxTokens = settings?.maxTokens?.takeIf { it > 0 },
                 topP = settings?.topP,
                 enableThinking = settings?.enableThinking,
                 thinkingEffort = settings?.thinkingEffort,
@@ -1254,8 +1269,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 systemPrompt = normalizeSystemPrompt(systemPrompt)
             )
             conversation = updated
-            systemPromptSaveJob?.cancel()
-            systemPromptSaveJob = viewModelScope.launch {
+            settingsSaveJob?.cancel()
+            settingsSaveJob = viewModelScope.launch {
                 try {
                 updateConversationFields { current -> current.copy(
                     temperature = updated.temperature, maxTokens = updated.maxTokens, topP = updated.topP,
@@ -1272,18 +1287,23 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     stopSequences = updated.stopSequences, seed = updated.seed, minP = updated.minP,
                     repetitionPenalty = updated.repetitionPenalty, extraBodyJson = updated.extraBodyJson,
                     systemPrompt = updated.systemPrompt) }
-                // 若当前会话为角色扮演会话，同步保存至角色扮演会话实体
-                val rpRepo = AiAssistantApp.instance.roleplayRepository
-                val rpSession = _uiState.value.roleplaySession ?: rpRepo.getSessionByConversationId(conversationId)
-                if (rpSession != null && settings != null) {
-                    val updatedRp = rpSession.copy(
-                        enableExternalMemory = settings.enableExternalMemory,
-                        enableWorldBook = settings.enableWorldBook,
-                        activeWorldBookIds = settings.activeWorldBookIds,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                    rpRepo.updateSession(updatedRp)
-                    _uiState.update { it.copy(roleplaySession = updatedRp) }
+                // 若当前会话为角色扮演会话，同步保存至角色扮演会话实体（走统一互斥锁防覆盖并发修改；
+                // 从 saveStorySettings 调用时由外层持锁直接写入，避免不可重入互斥锁自锁）
+                if (settings != null && syncRoleplaySession) {
+                    storySettingsSaveMutex.withLock {
+                        val rpRepo = AiAssistantApp.instance.roleplayRepository
+                        val rpSession = rpRepo.getSessionByConversationId(conversationId) ?: _uiState.value.roleplaySession
+                        if (rpSession != null) {
+                            val updatedRp = rpSession.copy(
+                                enableExternalMemory = settings.enableExternalMemory,
+                                enableWorldBook = settings.enableWorldBook,
+                                activeWorldBookIds = settings.activeWorldBookIds,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                            rpRepo.updateSession(updatedRp)
+                            _uiState.update { it.copy(roleplaySession = updatedRp) }
+                        }
+                    }
                 }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
@@ -1304,12 +1324,13 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         }
     }
 
-    fun sendMessage(content: String, attachments: List<Attachment> = emptyList(), targetAssistantId: Long? = null) {
+    fun sendMessage(content: String, attachments: List<Attachment> = emptyList(), targetAssistantId: Long? = null): Boolean {
+        if (content.isBlank() && attachments.isEmpty()) return false
         if (_isGenerating.value) {
             enqueueMessage(content, attachments)
-            return
+            return true
         }
-        sendMessageInternal(content, attachments, saveUserMessage = true, injectionTargetAssistantId = targetAssistantId)
+        return sendMessageInternal(content, attachments, saveUserMessage = true, injectionTargetAssistantId = targetAssistantId)
     }
 
     fun enqueueMessage(content: String, attachments: List<Attachment> = emptyList()) {
@@ -1365,8 +1386,13 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         }
     }
 
-    fun sendEditedMessage(source: Message, content: String, attachments: List<Attachment> = emptyList()) {
-        if (_isGenerating.value) return
+    fun sendEditedMessage(source: Message, content: String, attachments: List<Attachment> = emptyList()): Boolean {
+        if (_isGenerating.value || (content.isBlank() && attachments.isEmpty())) return false
+        val hasConfig = _currentModelOption.value != null || (conversation != null && apiConfig != null)
+        if (!hasConfig) {
+            _error.value = "API配置不存在，请在设置中配置API"
+            return false
+        }
 
         viewModelScope.launch {
             val allMessages = repository.getMessagesList(conversationId)
@@ -1410,6 +1436,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 injectionBeforeUserMessageId = source.id
             )
         }
+        return true
     }
 
     private fun sendMessageInternal(
@@ -1425,8 +1452,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         injectionTargetAssistantId: Long? = null,
         injectionBeforeUserMessageId: Long? = null,
         requestContentOverride: String? = null
-    ) {
-        if ((content.isBlank() && attachments.isEmpty()) || _isGenerating.value) return
+    ): Boolean {
+        if ((content.isBlank() && attachments.isEmpty()) || _isGenerating.value) return false
 
         val selectedOption = _currentModelOption.value ?: conversation?.let { conv ->
             val cfg = apiConfig
@@ -1444,23 +1471,20 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
 
         if (selectedOption == null) {
             _error.value = "API配置不存在，请在设置中配置API"
-            return
+            return false
         }
+
+        // 同步置位生成态，避免同帧双击或快速重入并发触发两轮请求
+        _isGenerating.value = true
+        _currentResponse.value = ""
+        _currentThinking.value = ""
+        _error.value = null
+        _reconnectStatus.value = null
+        _keyAttemptErrors.value = emptyList()
 
         val pendingContextOperation = contextOperationJob
         val pendingCompressionSettingsSave = compressionSettingsSaveJob
         cancelContextOperation()
-
-        // 保存用户消息（超大文本或多图自动外置，保障不触发 Android SQLite CursorWindow 上限）
-        val storableAttachments = if (attachments.isNotEmpty()) {
-            com.aiassistant.utils.AttachmentStorage.ensureSqliteSafeForPersistence(
-                context = runCatching { AiAssistantApp.instance }.getOrNull(),
-                attachments = attachments
-            )
-        } else emptyList()
-        val attachmentsJson = if (storableAttachments.isNotEmpty()) {
-            gson.toJson(storableAttachments)
-        } else null
 
         isMessageSaved = false
         isUserStopping = false
@@ -1469,6 +1493,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
 
         // Capture the save that preceded this send; effective settings are read only after it completes.
         val pendingStorySettingsSave = storySettingsSaveJob
+        val pendingSettingsSave = settingsSaveJob
 
         val session = ChatGenerationManager.startSession(
             conversationId = conversationId,
@@ -1488,6 +1513,18 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         generationJob = AiAssistantApp.instance.applicationScope.launch {
             pendingContextOperation?.join()
             session.generationJob = coroutineContext[Job]
+            // 在 IO 线程安全外置大附件，避免主线程文件 I/O 阻塞
+            val storableAttachments = if (attachments.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    com.aiassistant.utils.AttachmentStorage.ensureSqliteSafeForPersistence(
+                        context = runCatching { AiAssistantApp.instance }.getOrNull(),
+                        attachments = attachments
+                    )
+                }
+            } else emptyList()
+            val attachmentsJson = if (storableAttachments.isNotEmpty()) {
+                gson.toJson(storableAttachments)
+            } else null
             // 重新生成/重发必须是一次全新的连接尝试：启动前取消上一轮可能仍阻塞在
             // HTTP 读取中的残留调用（startSession 只取消了旧 Job，阻塞中的 call 不受影响），
             // 并彻底清空上一轮错误状态，防止旧轮次报错在新一轮开头被原样弹出
@@ -1499,6 +1536,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
             _reconnectStatus.value = null
             _keyAttemptErrors.value = emptyList()
             session._keyAttemptErrors.value = emptyList()
+            pendingSettingsSave?.join()
             val currentCallingModel = selectedOption.modelName
             val requestStartTime = System.currentTimeMillis()
             runtimeMessageModelMap[requestStartTime] = currentCallingModel
@@ -1609,7 +1647,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                         else -> null
                     },
                     temperature = settings?.temperature,
-                    maxTokens = settings?.maxTokens,
+                    maxTokens = settings?.maxTokens?.takeIf { it > 0 },
                     topP = settings?.topP,
                     enableThinking = settings?.enableThinking ?: conversation?.enableThinking ?: effectiveConfig.enableThinking,
                     thinkingEffort = settings?.thinkingEffort ?: conversation?.thinkingEffort ?: effectiveConfig.thinkingEffort,
@@ -1810,10 +1848,12 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                                         _currentResponse.value = ""
                                         _currentThinking.value = ""
                                     }
-                                } else if (isStillCurrentRound && session.isMessageSaved.compareAndSet(false, true)) {
-                                    isMessageSaved = true
-                                    session.setError(errorMsg)
-                                    saveErrorReply(errorMsg, session, false)
+                                } else {
+                                    if (isStillCurrentRound && session.isMessageSaved.compareAndSet(false, true)) {
+                                        isMessageSaved = true
+                                        session.setError(errorMsg)
+                                        saveErrorReply(errorMsg, session, false)
+                                    }
                                     session.markFinished()
                                     ChatGenerationManager.removeSession(conversationId, session)
                                     if (isStillCurrentRound) {
@@ -1901,13 +1941,15 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                         isMessageSaved = true
                         session.setError(errorMsg)
                         saveErrorReply(errorMsg, session, false)
-                        session.markFinished()
-                        ChatGenerationManager.removeSession(conversationId, session)
-                        if (isStillCurrentRound) {
-                            _error.value = errorMsg
-                            _currentResponse.value = ""
-                            _currentThinking.value = ""
-                        }
+                    }
+                    session.markFinished()
+                    ChatGenerationManager.removeSession(conversationId, session)
+                    if (isStillCurrentRound) {
+                        _isGenerating.value = false
+                        _generatingAnchor.value = null
+                        _error.value = errorMsg
+                        _currentResponse.value = ""
+                        _currentThinking.value = ""
                     }
                 }
             } finally {
@@ -1927,6 +1969,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 }
             }
         }
+        return true
     }
 
     private fun publishGenerationState(session: ChatGenerationManager.ActiveSession) {
@@ -1990,9 +2033,15 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 modelName = savedModelName,
                 replyDirection = session?.selectedReplyDirection
             )
-            repository.saveMessage(message, expectedMutationEpoch)
-            withContext(Dispatchers.Main) {
-                loadConversation()
+            try {
+                repository.saveMessage(message, expectedMutationEpoch)
+                withContext(Dispatchers.Main) {
+                    loadConversation()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ChatViewModel", "Failed to save error/interrupted reply for conversation $conversationId", e)
             }
         }
     }
@@ -2049,7 +2098,13 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     modelName = savedModelName,
                     replyDirection = session?.selectedReplyDirection
                 )
-                repository.saveMessage(message, expectedMutationEpoch)
+                try {
+                    repository.saveMessage(message, expectedMutationEpoch)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("ChatViewModel", "Failed to save stopped reply for conversation $conversationId", e)
+                }
             }
         }
     }
@@ -2128,7 +2183,11 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
             } ?: messages.lastOrNull { it.role == "assistant" } ?: return@launch
 
             val isError = AiRepository.isErrorPlaceholderMessage(lastAssistantMessage.content)
-            val lastUserMessage = messages.lastOrNull { it.role == "user" && it.createdAt < lastAssistantMessage.createdAt }
+            val assistantIdx = messages.indexOfFirst { it.id == lastAssistantMessage.id }
+            val lastUserMessage = (if (assistantIdx > 0) {
+                messages.subList(0, assistantIdx).lastOrNull { it.role == "user" }
+            } else null)
+                ?: messages.lastOrNull { it.role == "user" && it.createdAt < lastAssistantMessage.createdAt }
                 ?: messages.lastOrNull { it.role == "user" }
             if (lastUserMessage != null) {
                 // 附件内容与正文分开存储；重新生成必须恢复原附件，包含无文字的图片/文件消息。
@@ -2482,9 +2541,12 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 )
                 _showTimelineReconcileDialog.value = true
             } finally {
-                _isReconcilingTimeline.value = false
-                _timelineReconcileProgress.value = null
-                timelineReconcileJob = null
+                val thisJob = coroutineContext[Job]
+                if (timelineReconcileJob === thisJob) {
+                    _isReconcilingTimeline.value = false
+                    _timelineReconcileProgress.value = null
+                    timelineReconcileJob = null
+                }
             }
         }
     }
@@ -2994,7 +3056,12 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 messageDao = db.messageDao(),
                 roleplaySessionDao = db.roleplaySessionDao(),
                 characterProfileDao = db.characterProfileDao(),
-                roleplayScenarioDao = db.roleplayScenarioDao()
+                roleplayScenarioDao = db.roleplayScenarioDao(),
+                memoryDao = db.memoryDao(),
+                timelineNodeDao = db.timelineNodeDao(),
+                roleplayMemoryDao = db.roleplayMemoryDao(),
+                database = db,
+                apiConfigDao = db.apiConfigDao()
             )
             val sessionId = converter.convertToRoleplay(
                 conversationId = conversationId,
@@ -3016,7 +3083,12 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 messageDao = db.messageDao(),
                 roleplaySessionDao = db.roleplaySessionDao(),
                 characterProfileDao = db.characterProfileDao(),
-                roleplayScenarioDao = db.roleplayScenarioDao()
+                roleplayScenarioDao = db.roleplayScenarioDao(),
+                memoryDao = db.memoryDao(),
+                timelineNodeDao = db.timelineNodeDao(),
+                roleplayMemoryDao = db.roleplayMemoryDao(),
+                database = db,
+                apiConfigDao = db.apiConfigDao()
             )
             val success = converter.convertToNormal(conversationId)
             if (success) {
@@ -3050,10 +3122,16 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
     private fun destroyPrivateConversation() {
         if (privateExitHandled) return
         privateExitHandled = true
+        isUserStopping = true
+        val activeSession = ChatGenerationManager.getSession(conversationId)
+        activeSession?.isMessageSaved?.set(true)
+        ChatGenerationManager.cancelSession(conversationId)
         repository.cancelActiveRequest(conversationId)
+        activeSession?.generationJob?.cancel(CancellationException("隐私对话退出"))
         generationJob?.cancel(CancellationException("隐私对话退出"))
         AiAssistantApp.instance.applicationScope.launch {
-            repository.destroyPrivateConversation(conversationId)
+            runCatching { repository.destroyPrivateConversation(conversationId) }
+                .onFailure { Log.w("ChatViewModel", "Failed to destroy private conversation $conversationId", it) }
         }
     }
 
@@ -3194,11 +3272,19 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         val saveJob = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 storySettingsSaveMutex.withLock {
+                    settingsSaveJob?.join()
                     systemPromptSaveJob?.join()
-                    persistStorySessionContext(characterIds, scenarioId, narrativeMode, plotSummary)
-                    updateChatSettings(settings, prompt)
+                    persistStorySessionContext(
+                        characterIds = characterIds,
+                        scenarioId = scenarioId,
+                        narrativeMode = narrativeMode,
+                        plotSummary = plotSummary,
+                        settings = settings
+                    )
+                    updateChatSettings(settings, prompt, syncRoleplaySession = false)
+                    settingsSaveJob?.join()
                     systemPromptSaveJob?.join()
-                    check(systemPromptSaveJob?.isCancelled != true) { "对话设置保存被取消" }
+                    check(settingsSaveJob?.isCancelled != true && systemPromptSaveJob?.isCancelled != true) { "对话设置保存被取消" }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -3215,7 +3301,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         characterIds: List<Long>,
         scenarioId: Long?,
         narrativeMode: NarrativeMode,
-        plotSummary: String
+        plotSummary: String,
+        settings: TempChatSettings? = null
     ) {
         val roleplayRepo = AiAssistantApp.instance.roleplayRepository
         val currentSession = roleplayRepo.getSessionByConversationId(conversationId) ?: error("当前作品已不存在")
@@ -3224,10 +3311,17 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         val selected = StorySessionBindings.select(currentSession,
             (currentSession.getCustomizedCharacters(effectiveCharacters) + libraryCharacters).distinctBy { it.id },
             characterIds, scenarioId, narrativeMode, plotSummary)
-        val updated = if (selected.customScenarioData == null && selected.scenarioId != null) {
-            val world = roleplayRepo.getScenarioById(selected.scenarioId)
-            selected.copy(customScenarioData = world?.let { gson.toJson(it) })
+        val withWorldBook = if (settings != null) {
+            selected.copy(
+                enableExternalMemory = settings.enableExternalMemory,
+                enableWorldBook = settings.enableWorldBook,
+                activeWorldBookIds = settings.activeWorldBookIds
+            )
         } else selected
+        val updated = if (withWorldBook.customScenarioData == null && withWorldBook.scenarioId != null) {
+            val world = roleplayRepo.getScenarioById(withWorldBook.scenarioId)
+            withWorldBook.copy(customScenarioData = world?.let { gson.toJson(it) })
+        } else withWorldBook
         roleplayRepo.updateSession(updated)
         val rpCharacters = roleplayRepo.getEffectiveCharactersForSession(updated)
         val rpScenario = roleplayRepo.getEffectiveScenarioForSession(updated)
@@ -3623,36 +3717,50 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                     }
                 """.trimIndent()
 
-                val config = apiConfig?.takeIf { it.isEnabled } ?: repository.getDefaultApiConfig()
+                val rawDefaultConfig = apiConfig?.takeIf { it.isEnabled }
+                    ?: repository.getDefaultApiConfig()?.takeIf { it.isEnabled }
+                val config = rawDefaultConfig?.let { cfg ->
+                    repository.getDecryptedConfig(cfg.id)?.takeIf { it.isEnabled } ?: cfg
+                }
                 if (config == null) {
                     withContext(Dispatchers.Main) { onError("未找到可用的 API 配置") }
                     return@launch
                 }
-                val responseText = withContext(Dispatchers.IO) {
+                val rawResponseText = withContext(Dispatchers.IO) {
                     repository.executeQuickCompletion(config, prompt, maxTokens = 1024).orEmpty()
                 }
+                val responseText = com.aiassistant.utils.TimelineMemoryHelper
+                    .stripThinkingTags(rawResponseText)
                 val jsonStart = responseText.indexOf('{')
                 val jsonEnd = responseText.lastIndexOf('}')
                 val jsonStr = if (jsonStart >= 0 && jsonEnd > jsonStart) responseText.substring(jsonStart, jsonEnd + 1) else null
 
                 if (jsonStr != null) {
-                    val parsed = com.google.gson.JsonParser.parseString(jsonStr).asJsonObject
-                    val newSummary = parsed.get("plotSummary")?.asString.orEmpty()
-                    val factsArray = parsed.get("extractedFacts")?.asJsonArray
+                    val parsed = runCatching { com.google.gson.JsonParser.parseString(jsonStr).asJsonObject }.getOrNull()
+                    val newSummary = parsed?.get("plotSummary")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asString
+                        ?.trim()
+                        .orEmpty()
+                    val factsArray = parsed?.get("extractedFacts")
+                        ?.takeIf { it.isJsonArray }
+                        ?.asJsonArray
 
                     if (newSummary.isNotBlank()) {
                         AiAssistantApp.instance.roleplayRepository.savePlotSummary(roleplaySession.id, newSummary)
                     }
+                    var addedFacts = 0
                     factsArray?.forEach { el ->
-                        val factStr = el.asString.trim()
+                        val factStr = el?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
                         if (factStr.isNotBlank()) {
                             AiAssistantApp.instance.roleplayRepository.addPinnedFact(roleplaySession.id, factStr)
+                            addedFacts++
                         }
                     }
                     val updatedSession = AiAssistantApp.instance.roleplayRepository.getSessionById(roleplaySession.id)
                     _uiState.update { it.copy(roleplaySession = updatedSession) }
                     withContext(Dispatchers.Main) {
-                        onSuccess("已成功提炼剧情摘要与 ${factsArray?.size() ?: 0} 条关键事实！")
+                        onSuccess("已成功提炼剧情摘要与 $addedFacts 条关键事实！")
                     }
                 } else {
                     AiAssistantApp.instance.roleplayRepository.savePlotSummary(roleplaySession.id, responseText.take(200))
@@ -3662,6 +3770,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                         onSuccess("已保存剧情摘要")
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     onError(e.message ?: "提炼失败")
@@ -3761,6 +3871,27 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         }
     }
 
+    fun updateDirectorNoteAndModeChips(note: String, activeModeChips: String?) {
+        val cleanedNote = note.trim()
+        val cleanedChips = activeModeChips?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.distinct()
+            ?.joinToString(",")
+            ?.ifBlank { null }
+        _tempSettings.update { it.copy(directorNote = cleanedNote, activeModeChips = cleanedChips) }
+        conversation = conversation?.copy(
+            directorNote = cleanedNote.ifBlank { null },
+            activeModeChips = cleanedChips
+        )
+        modeChipsSaveJob?.cancel()
+        modeChipsSaveJob = viewModelScope.launch {
+            repository.updateConversationDirectorNote(conversationId, cleanedNote.ifBlank { null })
+            repository.updateConversationModeChips(conversationId, cleanedChips)
+            refreshContextUsage()
+        }
+    }
+
     fun toggleModeChip(chipId: String) {
         val current = _tempSettings.value.activeModeChips.orEmpty()
             .split(",")
@@ -3771,7 +3902,8 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
         val joined = current.joinToString(",").ifBlank { null }
         _tempSettings.update { it.copy(activeModeChips = joined) }
         conversation = conversation?.copy(activeModeChips = joined)
-        viewModelScope.launch {
+        modeChipsSaveJob?.cancel()
+        modeChipsSaveJob = viewModelScope.launch {
             repository.updateConversationModeChips(conversationId, joined)
             refreshContextUsage()
         }
@@ -3811,11 +3943,13 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
 
     fun setActiveStoryChapter(chapterId: Long?) {
         viewModelScope.launch {
-            val rpRepo = AiAssistantApp.instance.roleplayRepository
-            val rp = _uiState.value.roleplaySession ?: rpRepo.getSessionByConversationId(conversationId) ?: return@launch
-            val updated = rp.copy(activeChapterId = chapterId, updatedAt = System.currentTimeMillis())
-            rpRepo.updateSession(updated)
-            _uiState.update { it.copy(roleplaySession = updated) }
+            storySettingsSaveMutex.withLock {
+                val rpRepo = AiAssistantApp.instance.roleplayRepository
+                val rp = rpRepo.getSessionByConversationId(conversationId) ?: _uiState.value.roleplaySession ?: return@withLock
+                val updated = rp.copy(activeChapterId = chapterId, updatedAt = System.currentTimeMillis())
+                rpRepo.updateSession(updated)
+                _uiState.update { it.copy(roleplaySession = updated) }
+            }
             refreshContextUsage()
         }
     }
@@ -3875,22 +4009,26 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
 
     fun updateStoryStyleDna(profile: StyleDnaProfile?) {
         viewModelScope.launch {
-            val rpRepo = AiAssistantApp.instance.roleplayRepository
-            val rp = _uiState.value.roleplaySession ?: rpRepo.getSessionByConversationId(conversationId) ?: return@launch
-            val updated = rp.copy(styleDnaJson = profile?.toJson(), updatedAt = System.currentTimeMillis())
-            rpRepo.updateSession(updated)
-            _uiState.update { it.copy(roleplaySession = updated) }
+            storySettingsSaveMutex.withLock {
+                val rpRepo = AiAssistantApp.instance.roleplayRepository
+                val rp = rpRepo.getSessionByConversationId(conversationId) ?: _uiState.value.roleplaySession ?: return@withLock
+                val updated = rp.copy(styleDnaJson = profile?.toJson(), updatedAt = System.currentTimeMillis())
+                rpRepo.updateSession(updated)
+                _uiState.update { it.copy(roleplaySession = updated) }
+            }
             refreshContextUsage()
         }
     }
 
     fun updateStoryProsePriorityMode(mode: ProsePriorityMode) {
         viewModelScope.launch {
-            val rpRepo = AiAssistantApp.instance.roleplayRepository
-            val rp = _uiState.value.roleplaySession ?: rpRepo.getSessionByConversationId(conversationId) ?: return@launch
-            val updated = rp.copy(prosePriorityMode = mode.code, updatedAt = System.currentTimeMillis())
-            rpRepo.updateSession(updated)
-            _uiState.update { it.copy(roleplaySession = updated) }
+            storySettingsSaveMutex.withLock {
+                val rpRepo = AiAssistantApp.instance.roleplayRepository
+                val rp = rpRepo.getSessionByConversationId(conversationId) ?: _uiState.value.roleplaySession ?: return@withLock
+                val updated = rp.copy(prosePriorityMode = mode.code, updatedAt = System.currentTimeMillis())
+                rpRepo.updateSession(updated)
+                _uiState.update { it.copy(roleplaySession = updated) }
+            }
             refreshContextUsage()
         }
     }
@@ -3946,6 +4084,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
     ) {
         viewModelScope.launch {
             storySettingsSaveJob?.join()
+            settingsSaveJob?.join()
             systemPromptSaveJob?.join()
             val opt = _currentModelOption.value
             val settings = if (_useTempSettings.value) _tempSettings.value else null
@@ -4003,6 +4142,7 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
     ) {
         if (_isAnalyzingBook.value) return
         bookAnalysisJob = viewModelScope.launch {
+            val thisJob = coroutineContext[Job]
             _isAnalyzingBook.value = true
             _bookAnalysisProgress.value = "正在按章节切分文本…"
             try {
@@ -4024,7 +4164,10 @@ class ChatViewModel(private val conversationId: Long) : ViewModel() {
                 }
                 onFinished(res.map { it.size })
             } finally {
-                _isAnalyzingBook.value = false
+                if (bookAnalysisJob === thisJob) {
+                    _isAnalyzingBook.value = false
+                    bookAnalysisJob = null
+                }
             }
         }
     }
@@ -4151,6 +4294,7 @@ data class ContextUsageUiState(
 )
 
 // 临时聊天设置（仅当前对话有效）
+@androidx.annotation.Keep
 data class TempChatSettings(
     val temperature: Float = 0.95f,
     val maxTokens: Int = 4096,

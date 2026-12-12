@@ -79,6 +79,14 @@ object LatexUnicodeConverter {
         "\\{" to "{", "\\}" to "}", "\\%" to "%", "\\_" to "_", "\\&" to "&"
     ).sortedByDescending { it.first.length }
 
+    // 预编译命令边界正则：字母类 LaTeX 命令（如 \to / \in / \sin）必须止于非字母边界，避免误改 \top / \index / \sinc
+    private val LATEX_SYMBOL_RULES: List<Pair<Regex?, Pair<String, String>>> = LATEX_SYMBOL_MAP_SORTED.map { pair ->
+        val cmd = pair.first
+        val isAlphaCmd = cmd.length >= 2 && cmd[0] == '\\' && cmd.drop(1).all { it in 'a'..'z' || it in 'A'..'Z' }
+        val regex = if (isAlphaCmd) Regex(Regex.escape(cmd) + "(?![a-zA-Z])") else null
+        regex to pair
+    }
+
     // v2.7.3 流畅度：映射表与正则原先在每次 parseLaTeXToUnicode / convertSuperSubScripts 调用时
     // 全量重建（符号表 150 项 + sortedByDescending 排序 + 5 个 Regex），流式尾部每个行内公式
     // 片段每帧触发；提升为常量，一次构建终身复用（不可变、线程安全）
@@ -136,9 +144,15 @@ fun parseLaTeXToUnicode(raw: String): String {
         text = text.replace(latex, unicode)
     }
 
-    // 6. 符号与函数映射表（v2.7.3 提升为常量并预排序）
-    for ((latex, unicode) in LATEX_SYMBOL_MAP_SORTED) {
-        text = text.replace(latex, unicode)
+    // 6. 符号与函数映射表（字母类命令强制命令边界，避免 \to 误改 \top 或 \in 误改 \index）
+    for ((regex, pair) in LATEX_SYMBOL_RULES) {
+        val (latex, unicode) = pair
+        if (!text.contains(latex)) continue
+        text = if (regex != null) {
+            regex.replace(text) { unicode }
+        } else {
+            text.replace(latex, unicode)
+        }
     }
 
     // 7. 转换上下标

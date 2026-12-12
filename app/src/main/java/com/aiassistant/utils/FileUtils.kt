@@ -11,14 +11,10 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import com.aiassistant.domain.model.Attachment
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -27,17 +23,22 @@ import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
-import kotlin.coroutines.resume
 
 object FileUtils {
+
+    /** 扫描版 PDF 渲染为视觉图片发送给多模态模型时的单文件最大页数上限（控制 Token 与内存）。 */
+    const val MAX_SCANNED_PDF_VISION_PAGES = 10
 
     // 获取文件名
     fun getFileName(context: Context, uri: Uri): String {
         var fileName = "unknown"
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (cursor.moveToFirst() && nameIndex >= 0) {
-                fileName = cursor.getString(nameIndex)
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && nameIndex >= 0) {
+                    val value = cursor.getString(nameIndex)
+                    if (!value.isNullOrBlank()) fileName = value
+                }
             }
         }
         return fileName
@@ -167,7 +168,6 @@ object FileUtils {
         context: Context,
         uri: Uri,
         modelName: String,
-        forceOcr: Boolean = false,
         supportsImageInputOverride: Boolean? = null,
         onProgress: ((String) -> Unit)? = null
     ): Attachment? = withContext(Dispatchers.IO) {
@@ -193,27 +193,14 @@ object FileUtils {
             val modelSupportsImages = supportsImageInputOverride ?: supportsImageInput(modelName)
 
             when {
-                image && (forceOcr || !modelSupportsImages) -> {
-                    onProgress?.invoke("正在识别图片文字...")
-                    val ocrText = (localFile?.let { recognizeImageTextFromFile(it) } ?: recognizeImageText(context, uri))
-                        .orEmpty().trim()
-                    val fullText = if (ocrText.isNotBlank()) {
-                        "[图片OCR识别：$name]\n$ocrText"
-                    } else {
-                        "[图片OCR识别：$name]\n未识别到文字。"
-                    }
-                    withPersistedText(
-                        context = context,
-                        base = Attachment(
-                            uri = uri.toString(),
-                            name = name,
-                            mimeType = mimeType,
-                            size = size,
-                            ocrText = ocrText.ifBlank { null },
-                            processingNote = if (forceOcr) "已OCR" else "纯文本模型，已自动OCR",
-                            localFilePath = localFilePath
-                        ),
-                        fullText = fullText
+                image && !modelSupportsImages -> {
+                    Attachment(
+                        uri = uri.toString(),
+                        name = name,
+                        mimeType = mimeType,
+                        size = size,
+                        processingNote = "当前模型不支持视觉输入，请切换视觉模型",
+                        localFilePath = localFilePath
                     )
                 }
                 image -> {
@@ -230,51 +217,60 @@ object FileUtils {
                             localFilePath = localFilePath
                         )
                     } else {
-                        val ocrText = (localFile?.let { recognizeImageTextFromFile(it) } ?: recognizeImageText(context, uri))
-                            .orEmpty().trim()
-                        val fullText = if (ocrText.isNotBlank()) {
-                            "[图片OCR识别：$name]\n$ocrText"
-                        } else {
-                            "[图片：$name]\n图片读取失败，且未识别到文字。"
-                        }
-                        withPersistedText(
-                            context = context,
-                            base = Attachment(
-                                uri = uri.toString(),
-                                name = name,
-                                mimeType = mimeType,
-                                size = size,
-                                ocrText = ocrText.ifBlank { null },
-                                processingNote = "图片读取失败，已尝试OCR",
-                                localFilePath = localFilePath
-                            ),
-                            fullText = fullText
+                        Attachment(
+                            uri = uri.toString(),
+                            name = name,
+                            mimeType = mimeType,
+                            size = size,
+                            processingNote = "图片读取失败",
+                            localFilePath = localFilePath
                         )
                     }
                 }
                 isPdf(mimeType, name) -> {
                     onProgress?.invoke("正在解析 PDF：$name...")
-                    val pdfOutcome = extractFullPdfContent(context, localFile, uri, onProgress)
-                    val fullText = if (!pdfOutcome.text.isNullOrBlank()) {
-                        val prefix = if (pdfOutcome.usedOcr && !pdfOutcome.usedEmbeddedText) {
-                            "[PDF OCR识别：$name]"
-                        } else {
-                            "[PDF 文本提取：$name]"
+                    val pdfOutcome = extractFullPdfContent(
+                        context = context,
+                        localFile = localFile,
+                        uri = uri,
+                        pdfFileName = name,
+                        allowVisionPages = modelSupportsImages,
+                        onProgress = onProgress
+                    )
+                    val fullText = when {
+                        !pdfOutcome.text.isNullOrBlank() -> "[PDF 文本提取：$name]\n${pdfOutcome.text}"
+                        pdfOutcome.renderedPageImagePaths.isNotEmpty() -> {
+                            val totalNote = if (pdfOutcome.totalPages > pdfOutcome.renderedPageImagePaths.size) {
+                                "（共 ${pdfOutcome.totalPages} 页，已附前 ${pdfOutcome.renderedPageImagePaths.size} 页扫描图像）"
+                            } else {
+                                "（共 ${pdfOutcome.renderedPageImagePaths.size} 页扫描图像）"
+                            }
+                            "[扫描版 PDF：$name]$totalNote"
                         }
-                        "$prefix\n${pdfOutcome.text}"
-                    } else {
-                        getFileSummary(context, uri, mimeType, name)
+                        pdfOutcome.scannedPageCount > 0 -> {
+                            "[扫描版 PDF：$name]\n未检测到内嵌文字（共 ${pdfOutcome.scannedPageCount} 页扫描页）。当前模型不支持视觉输入，请切换支持视觉的多模态模型后重新发送。"
+                        }
+                        else -> getFileSummary(context, uri, mimeType, name)
                     }
                     val note = when {
-                        !pdfOutcome.text.isNullOrBlank() && pdfOutcome.totalPages > 0 -> {
-                            val mode = when {
-                                pdfOutcome.usedEmbeddedText && pdfOutcome.usedOcr -> "已解析+OCR"
-                                pdfOutcome.usedEmbeddedText -> "已解析"
-                                else -> "已OCR"
+                        !pdfOutcome.text.isNullOrBlank() && pdfOutcome.renderedPageImagePaths.isNotEmpty() -> {
+                            "PDF已解析+转图（共 ${pdfOutcome.totalPages} 页，含 ${pdfOutcome.renderedPageImagePaths.size} 页扫描图）"
+                        }
+                        pdfOutcome.renderedPageImagePaths.isNotEmpty() -> {
+                            if (pdfOutcome.totalPages > pdfOutcome.renderedPageImagePaths.size) {
+                                "扫描版 PDF（已转 ${pdfOutcome.renderedPageImagePaths.size}/${pdfOutcome.totalPages} 页图片）"
+                            } else {
+                                "扫描版 PDF（已转 ${pdfOutcome.renderedPageImagePaths.size} 页图片）"
                             }
-                            "PDF$mode（共 ${pdfOutcome.totalPages} 页）"
+                        }
+                        !pdfOutcome.text.isNullOrBlank() && pdfOutcome.scannedPageCount > 0 -> {
+                            "PDF已解析（另含 ${pdfOutcome.scannedPageCount} 页扫描页，需视觉模型）"
+                        }
+                        !pdfOutcome.text.isNullOrBlank() && pdfOutcome.totalPages > 0 -> {
+                            "PDF已解析（共 ${pdfOutcome.totalPages} 页）"
                         }
                         !pdfOutcome.text.isNullOrBlank() -> "PDF已解析"
+                        pdfOutcome.scannedPageCount > 0 -> "扫描版 PDF（无内嵌文字，请切换视觉模型）"
                         else -> "PDF已附加"
                     }
                     withPersistedText(
@@ -284,9 +280,9 @@ object FileUtils {
                             name = name,
                             mimeType = mimeType,
                             size = size,
-                            ocrText = if (pdfOutcome.usedOcr) pdfOutcome.text?.takeIf { it.isNotBlank() } else null,
                             processingNote = note,
-                            localFilePath = localFilePath
+                            localFilePath = localFilePath,
+                            renderedPageImagePaths = pdfOutcome.renderedPageImagePaths.ifEmpty { null }
                         ),
                         fullText = fullText
                     )
@@ -371,14 +367,16 @@ object FileUtils {
     private data class PdfFullContentResult(
         val text: String?,
         val totalPages: Int,
-        val usedEmbeddedText: Boolean,
-        val usedOcr: Boolean
+        val scannedPageCount: Int,
+        val renderedPageImagePaths: List<String>
     )
 
     private suspend fun extractFullPdfContent(
         context: Context,
         localFile: File?,
         uri: Uri,
+        pdfFileName: String,
+        allowVisionPages: Boolean,
         onProgress: ((String) -> Unit)?
     ): PdfFullContentResult {
         val embedded = if (localFile != null) {
@@ -396,31 +394,33 @@ object FileUtils {
         val pageMap = linkedMapOf<Int, String>()
         pageMap.putAll(embedded.pageTexts)
         var totalPages = embedded.totalPages
-        var usedOcr = false
-        val usedEmbedded = embedded.pageTexts.isNotEmpty()
+        var scannedPageCount = embedded.pagesNeedingOcr.size
+        var renderedPaths = emptyList<String>()
 
-        // 仅对未提取到内嵌文字的页面（如扫描件）或解析未检出页数的 PDF 执行原生 PdfRenderer + OCR（不限页数）
-        val shouldRunOcr = embedded.totalPages == 0 || embedded.pagesNeedingOcr.isNotEmpty()
-        if (shouldRunOcr) {
+        // 对于无内嵌文字的扫描页：视觉模型按上限渲染页面为 JPEG 图片直传给模型识别；纯文本模型明确标注扫描页。
+        val needsVisualFallback = embedded.totalPages == 0 || embedded.pagesNeedingOcr.isNotEmpty()
+        if (needsVisualFallback) {
             val targetPages = if (embedded.totalPages == 0) null else embedded.pagesNeedingOcr.toSet()
-            val ocrResult = recognizePdfPages(
-                context = context,
-                localFile = localFile,
-                uri = uri,
-                onlyPageIndices = targetPages,
-                onProgress = onProgress
-            )
-            if (ocrResult.totalPages > totalPages) totalPages = ocrResult.totalPages
-            if (ocrResult.pageTexts.isNotEmpty()) {
-                usedOcr = true
-                ocrResult.pageTexts.forEach { (idx, txt) ->
-                    if (pageMap[idx].isNullOrBlank()) pageMap[idx] = txt
+            if (allowVisionPages) {
+                val rendered = renderPdfPagesToImages(
+                    context = context,
+                    localFile = localFile,
+                    uri = uri,
+                    pdfFileName = pdfFileName,
+                    onlyPageIndices = targetPages,
+                    maxPages = MAX_SCANNED_PDF_VISION_PAGES,
+                    onProgress = onProgress
+                )
+                if (rendered.totalPages > totalPages) totalPages = rendered.totalPages
+                if (embedded.totalPages == 0) scannedPageCount = rendered.totalPages
+                renderedPaths = rendered.imagePaths
+            } else if (embedded.totalPages == 0) {
+                val counted = readPdfPageCount(context, localFile, uri)
+                if (counted > 0) {
+                    totalPages = counted
+                    scannedPageCount = counted
                 }
             }
-        }
-
-        if (pageMap.isEmpty()) {
-            return PdfFullContentResult(null, totalPages, usedEmbedded, usedOcr)
         }
 
         val sb = StringBuilder()
@@ -434,24 +434,44 @@ object FileUtils {
         return PdfFullContentResult(
             text = sb.toString().ifBlank { null },
             totalPages = maxOf(totalPages, (pageMap.keys.maxOrNull() ?: -1) + 1),
-            usedEmbeddedText = usedEmbedded,
-            usedOcr = usedOcr
+            scannedPageCount = scannedPageCount,
+            renderedPageImagePaths = renderedPaths
         )
     }
 
-    private data class PdfOcrResult(
+    private data class PdfRenderedPagesResult(
         val totalPages: Int,
-        val pageTexts: Map<Int, String>
+        val imagePaths: List<String>
     )
 
-    private suspend fun recognizePdfPages(
+    private fun readPdfPageCount(context: Context, localFile: File?, uri: Uri): Int {
+        var descriptor: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        return try {
+            descriptor = if (localFile != null && localFile.isFile) {
+                ParcelFileDescriptor.open(localFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            } else {
+                context.contentResolver.openFileDescriptor(uri, "r")
+            } ?: return 0
+            renderer = PdfRenderer(descriptor)
+            renderer.pageCount
+        } catch (_: Exception) {
+            0
+        } finally {
+            runCatching { renderer?.close() }
+            runCatching { descriptor?.close() }
+        }
+    }
+
+    private suspend fun renderPdfPagesToImages(
         context: Context,
         localFile: File?,
         uri: Uri,
+        pdfFileName: String,
         onlyPageIndices: Set<Int>?,
-        maxPages: Int = Int.MAX_VALUE,
+        maxPages: Int = MAX_SCANNED_PDF_VISION_PAGES,
         onProgress: ((String) -> Unit)? = null
-    ): PdfOcrResult = withContext(Dispatchers.IO) {
+    ): PdfRenderedPagesResult = withContext(Dispatchers.IO) {
         var descriptor: ParcelFileDescriptor? = null
         var renderer: PdfRenderer? = null
         try {
@@ -459,43 +479,52 @@ object FileUtils {
                 ParcelFileDescriptor.open(localFile, ParcelFileDescriptor.MODE_READ_ONLY)
             } else {
                 context.contentResolver.openFileDescriptor(uri, "r")
-            } ?: return@withContext PdfOcrResult(0, emptyMap())
+            } ?: return@withContext PdfRenderedPagesResult(0, emptyList())
 
             renderer = PdfRenderer(descriptor)
             val totalPages = renderer.pageCount
-            val limit = minOf(totalPages, maxPages)
-            val pageTexts = linkedMapOf<Int, String>()
+            val candidateIndices = (0 until totalPages).filter { onlyPageIndices == null || it in onlyPageIndices }
+            val chosen = candidateIndices.take(maxPages)
+            val savedPaths = mutableListOf<String>()
+            val baseName = pdfFileName.substringBeforeLast('.').ifBlank { "pdf" }
 
-            for (index in 0 until limit) {
+            chosen.forEachIndexed { pos, pageIdx ->
                 currentCoroutineContext().ensureActive()
-                if (onlyPageIndices != null && index !in onlyPageIndices) continue
-                onProgress?.invoke("正在识别 PDF 第 ${index + 1}/$totalPages 页...")
-                renderer.openPage(index).use { page ->
-                    val scale = minOf(2.0, 1536.0 / maxOf(page.width, page.height).coerceAtLeast(1))
+                onProgress?.invoke("正在渲染扫描版 PDF 第 ${pos + 1}/${chosen.size} 页...")
+                renderer.openPage(pageIdx).use { page ->
+                    val scale = minOf(2.0, 1280.0 / maxOf(page.width, page.height).coerceAtLeast(1))
                     val width = (page.width * scale).toInt().coerceAtLeast(1)
                     val height = (page.height * scale).toInt().coerceAtLeast(1)
                     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    try {
+                    val jpgBytes = try {
                         bitmap.eraseColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val pageText = recognizeInputImage(InputImage.fromBitmap(bitmap, 0)).orEmpty().trim()
-                        if (pageText.isNotBlank()) {
-                            pageTexts[index] = pageText
+                        ByteArrayOutputStream().use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                            out.toByteArray()
                         }
                     } finally {
                         bitmap.recycle()
                     }
+                    if (jpgBytes.isNotEmpty()) {
+                        val path = AttachmentStorage.saveLocalFileFromStream(
+                            context = context,
+                            input = jpgBytes.inputStream(),
+                            fileName = "${baseName}_page_${pageIdx + 1}.jpg"
+                        )
+                        savedPaths += path
+                    }
                 }
             }
-            PdfOcrResult(totalPages, pageTexts)
+            PdfRenderedPagesResult(totalPages, savedPaths)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             e.printStackTrace()
-            PdfOcrResult(0, emptyMap())
+            PdfRenderedPagesResult(0, emptyList())
         } finally {
-            renderer?.close()
-            descriptor?.close()
+            runCatching { renderer?.close() }
+            runCatching { descriptor?.close() }
         }
     }
 
@@ -534,89 +563,6 @@ object FileUtils {
         return visionSignals.any { name.contains(it) }
     }
 
-    suspend fun recognizeImageText(context: Context, uri: Uri): String? {
-        return try {
-            val bitmap = decodeSampled(context, uri, 2048, 2048) ?: return null
-            try {
-                recognizeInputImage(InputImage.fromBitmap(bitmap, 0))
-            } finally {
-                bitmap.recycle()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
-
-    suspend fun recognizeImageTextFromFile(file: File): String? {
-        return try {
-            val bitmap = decodeSampledFromFile(file, 2048, 2048) ?: return null
-            try {
-                recognizeInputImage(InputImage.fromBitmap(bitmap, 0))
-            } finally {
-                bitmap.recycle()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
-
-    private suspend fun recognizeInputImage(image: InputImage): String? {
-        return try {
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            suspendCancellableCoroutine { continuation ->
-                recognizer.process(image)
-                    .addOnSuccessListener { text ->
-                        if (continuation.isActive) {
-                            continuation.resume(text.text)
-                        }
-                    }
-                    .addOnFailureListener {
-                        if (continuation.isActive) {
-                            continuation.resume(null)
-                        }
-                    }
-                    .addOnCompleteListener {
-                        recognizer.close()
-                    }
-                continuation.invokeOnCancellation {
-                    recognizer.close()
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
-
-    suspend fun recognizePdfText(
-        context: Context,
-        uri: Uri,
-        maxPages: Int = Int.MAX_VALUE,
-        onProgress: ((String) -> Unit)? = null
-    ): String? {
-        val result = recognizePdfPages(
-            context = context,
-            localFile = null,
-            uri = uri,
-            onlyPageIndices = null,
-            maxPages = maxPages,
-            onProgress = onProgress
-        )
-        if (result.pageTexts.isEmpty()) return null
-        return buildString {
-            result.pageTexts.keys.sorted().forEach { idx ->
-                val text = result.pageTexts[idx].orEmpty().trim()
-                if (text.isNotBlank()) {
-                    appendLine("第${idx + 1}页:")
-                    appendLine(text)
-                    appendLine()
-                }
-            }
-        }.trim().ifBlank { null }
-    }
-
     // 将图片转换为Base64
     fun imageToBase64(context: Context, uri: Uri, maxWidth: Int = 1024, maxHeight: Int = 1024): String? {
         return try {
@@ -639,17 +585,21 @@ object FileUtils {
     }
 
     private fun bitmapToBase64(bitmap: Bitmap, maxWidth: Int, maxHeight: Int): String {
-        val scaledBitmap = scaleBitmap(bitmap, maxWidth, maxHeight)
-        val byteArrayOutputStream = ByteArrayOutputStream()
-        scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 85, byteArrayOutputStream)
-        val byteArray = byteArrayOutputStream.toByteArray()
-
-        if (scaledBitmap != bitmap) {
-            scaledBitmap.recycle()
+        var scaledBitmap: Bitmap? = null
+        try {
+            scaledBitmap = scaleBitmap(bitmap, maxWidth, maxHeight)
+            val byteArrayOutputStream = ByteArrayOutputStream()
+            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 85, byteArrayOutputStream)
+            val byteArray = byteArrayOutputStream.toByteArray()
+            return Base64.encodeToString(byteArray, Base64.NO_WRAP)
+        } finally {
+            if (scaledBitmap != null && scaledBitmap !== bitmap && !scaledBitmap.isRecycled) {
+                scaledBitmap.recycle()
+            }
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
         }
-        bitmap.recycle()
-
-        return Base64.encodeToString(byteArray, Base64.NO_WRAP)
     }
 
     // 缩放图片

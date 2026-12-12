@@ -15,11 +15,25 @@ object CodexProgressionHelper {
     fun parse(json: String?): List<CodexProgression> {
         if (json.isNullOrBlank()) return emptyList()
         return runCatching {
-            val type = TypeToken.getParameterized(List::class.java, CodexProgression::class.java).type
-            gson.fromJson<List<CodexProgression>>(json, type)
-                .orEmpty()
-                .filter { it.deltaNote.isNotBlank() }
-                .sortedBy { it.effectiveFromChapter }
+            val arr = com.google.gson.JsonParser.parseString(json)
+                .takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+            arr.mapNotNull { el ->
+                val obj = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val deltaNote = obj.get("deltaNote")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString.orEmpty()
+                if (deltaNote.isBlank()) return@mapNotNull null
+                val id = obj.get("id")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
+                val chapter = obj.get("effectiveFromChapter")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 1
+                val timelineNodeId = obj.get("timelineNodeId")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong
+                val label = obj.get("label")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString.orEmpty()
+                CodexProgression(
+                    id = id,
+                    effectiveFromChapter = chapter,
+                    timelineNodeId = timelineNodeId,
+                    label = label,
+                    deltaNote = deltaNote
+                )
+            }.sortedBy { it.effectiveFromChapter }
         }.getOrDefault(emptyList())
     }
 

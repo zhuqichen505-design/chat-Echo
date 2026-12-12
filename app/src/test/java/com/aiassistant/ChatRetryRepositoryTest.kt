@@ -2762,7 +2762,7 @@ class ChatRetryRepositoryTest {
 
             // 补全有效地址、Key 与模型后，可正常启用并进入可用模型列表
             val updated = f.repository.getApiConfigById(draftId)!!.copy(
-                apiKey = "enc:v1:synthetic-completed-key",
+                apiKey = "synthetic-completed-key",
                 isEnabled = false
             )
             f.repository.saveApiConfig(updated)

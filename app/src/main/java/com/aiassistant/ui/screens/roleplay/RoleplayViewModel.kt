@@ -783,6 +783,7 @@ class RoleplayViewModel(application: Application) : AndroidViewModel(application
                 )
             )
             loadMemories(sessionId)
+            loadPinnedFacts(sessionId)
         }
     }
 
@@ -790,6 +791,7 @@ class RoleplayViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.updateMemory(memory)
             loadMemories(memory.sessionId)
+            loadPinnedFacts(memory.sessionId)
         }
     }
 
@@ -797,6 +799,7 @@ class RoleplayViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.deleteMemory(memory)
             loadMemories(memory.sessionId)
+            loadPinnedFacts(memory.sessionId)
         }
     }
 

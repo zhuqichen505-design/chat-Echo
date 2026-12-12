@@ -35,14 +35,22 @@ object ReplyDirections {
     """.trimIndent()
 
     fun parse(text: String, count: Int): List<ReplyDirection> {
-        val json = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val array = JsonParser.parseString(json).asJsonObject.getAsJsonArray("directions")
+        val stripped = com.aiassistant.utils.TimelineMemoryHelper.stripThinkingTags(text)
+        val cleaned = stripped.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        val json = if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
+        val root = JsonParser.parseString(json)
+        require(root.isJsonObject) { "方向响应格式不正确" }
+        val directionsElem = root.asJsonObject.get("directions")
+        val array = directionsElem?.takeIf { it.isJsonArray }?.asJsonArray
             ?: error("方向响应缺少 directions 数组")
         require(array.size() == count.coerceIn(2, 4)) { "模型返回的方向数量不符合设置，请重试或跳过选择" }
         val result = array.map { item ->
+            require(item.isJsonObject) { "方向条目必须是对象" }
             val obj = item.asJsonObject
-            val title = obj.get("title")?.asString?.trim().orEmpty()
-            val description = obj.get("description")?.asString?.trim().orEmpty()
+            val title = obj.get("title")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString?.trim().orEmpty()
+            val description = obj.get("description")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString?.trim().orEmpty()
             require(title.isNotEmpty() && title.length <= 60 && description.isNotEmpty() && description.length <= 360) { "方向内容为空或过长" }
             ReplyDirection(title, description)
         }

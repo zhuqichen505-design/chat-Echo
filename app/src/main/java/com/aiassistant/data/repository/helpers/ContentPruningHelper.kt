@@ -11,7 +11,7 @@ object ContentPruningHelper {
     private val OCR_BLOCK_REGEX = Regex("""\[(?:图片|PDF)\s*OCR识别[：:][^\]]+\]\n[\s\S]*?(?=(\n\n|\Z))""")
 
     private val TOOL_BLOCK_REGEX = Regex(
-        """(【(?:实时联网参考信息|网页正文内容|实时气象报告|手机设备与硬件状态|手机健康与运动数据|本地定位信息|系统时间与日历日程|联网搜索状态|网页提取状态|天气服务状态)】[\s\S]*?)(?=(【用户输入的问题/指令】|\Z))"""
+        """((?:以下是联网搜索得到的实时参考资料。|\[联网搜索状态\]|【(?:实时联网参考信息|网页正文长文提取|网页正文内容|实时气象报告[^】]*|手机设备与硬件状态|用户手机运动与健康数据|手机健康与运动数据|当前设备地理位置|本地定位信息|当前设备时间|今日日程安排|系统时间与日历日程|联网搜索状态|网页提取状态|天气服务状态)】)[\s\S]*?)(?=(【用户输入的问题/指令】|\Z))"""
     )
 
     private val CODE_BLOCK_PATTERN = Pattern.compile("```([\\w+-]*)\\n([\\s\\S]*?)\\n```")
@@ -20,7 +20,7 @@ object ContentPruningHelper {
 
     /**
      * 对消息正文执行轻量修剪：
-     * 1. 剔除附件 OCR 识别全文 -> [附件OCR已省略]
+     * 1. 剔除历史附件 OCR 识别全文 -> [附件OCR内容已省略]
      * 2. 剔除工具/联网搜索大块结果 -> [联网与工具调用信息已省略]
      * 3. 折叠多于 8 行的长代码块 -> 占位说明
      */
@@ -29,7 +29,7 @@ object ContentPruningHelper {
 
         var result = content
 
-        // 1. 修剪 OCR 块
+        // 1. 修剪历史 OCR 块
         if (result.contains("OCR识别")) {
             result = OCR_BLOCK_REGEX.replace(result) {
                 "[附件OCR内容已省略]\n"
@@ -37,7 +37,10 @@ object ContentPruningHelper {
         }
 
         // 2. 修剪各类联网与工具结果块
-        if (result.contains("【") && (result.contains("实时联网") || result.contains("网页正文") || result.contains("设备状态") || result.contains("健康数据") || result.contains("实时气象"))) {
+        if (result.contains("以下是联网搜索得到的实时参考资料") ||
+            result.contains("[联网搜索状态]") ||
+            result.contains("【")
+        ) {
             result = TOOL_BLOCK_REGEX.replace(result) {
                 "[联网与工具调用信息已省略]\n\n"
             }

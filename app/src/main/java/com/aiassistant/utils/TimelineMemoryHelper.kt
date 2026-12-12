@@ -1,5 +1,6 @@
 package com.aiassistant.utils
 
+import androidx.annotation.Keep
 import com.aiassistant.domain.model.Message
 import com.aiassistant.domain.model.TimelineNode
 import com.google.gson.JsonElement
@@ -11,6 +12,7 @@ import java.util.regex.Pattern
 /**
  * 时间线与设定条目分类
  */
+@Keep
 enum class TimelineCategory(val displayName: String, val emoji: String, val tagColorHex: String) {
     PLOT_EVENT("剧情事件", "📖", "#2196F3"),
     TURNING_POINT("转折关键", "⚡", "#E91E63"),
@@ -101,6 +103,7 @@ enum class DayPhase(val order: Int, val displayName: String, val typicalActiviti
 /**
  * 时间线单条事件或时间锚定设定模型
  */
+@Keep
 data class TimelineEventItem(
     val id: String = UUID.randomUUID().toString(),
     var timeTag: String = "",
@@ -112,6 +115,7 @@ data class TimelineEventItem(
 /**
  * 与具体时间无关的全局角色/世界设定模型（用于确认加入记忆）
  */
+@Keep
 data class AtemporalSettingItem(
     val id: String = UUID.randomUUID().toString(),
     var category: String = "角色特质", // 6维/5维设定轮转

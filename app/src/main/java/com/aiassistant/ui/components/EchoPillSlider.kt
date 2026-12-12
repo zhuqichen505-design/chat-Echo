@@ -204,7 +204,11 @@ fun EchoPillSlider(
                 }
                 .pointerInput(valueRange, steps) {
                     detectHorizontalDragGestures(
-                        onDragStart = { isDragging = true; lastReportedStep = -1 },
+                        onDragStart = { offset ->
+                            isDragging = true
+                            lastTouchX = offset.x
+                            lastReportedStep = -1
+                        },
                         onDragCancel = { isDragging = false },
                         onDragEnd = { snapToNearest(lastTouchX) }
                     ) { change, _ -> updateContinuous(change.position.x) }

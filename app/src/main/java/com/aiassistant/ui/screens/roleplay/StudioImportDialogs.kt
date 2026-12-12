@@ -70,7 +70,7 @@ internal fun SmartAnalyzeStudioDialog(
     var progressStatus by remember { mutableStateOf("") }
     var analyzeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    val apiConfigs by repository.getEnabledApiConfigs().collectAsState(initial = emptyList())
+    val apiConfigs by remember(repository) { repository.getEnabledApiConfigs() }.collectAsState(initial = emptyList())
     val visibleOptions = remember { mutableStateOf<List<com.aiassistant.domain.model.ChatModelOption>>(emptyList()) }
     LaunchedEffect(Unit) {
         visibleOptions.value = repository.getAllVisibleChatModelOptions()
@@ -131,6 +131,7 @@ internal fun SmartAnalyzeStudioDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -444,6 +445,7 @@ internal fun SmartAnalyzeResultDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
                                         .padding(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -473,6 +475,7 @@ internal fun SmartAnalyzeResultDialog(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -482,7 +485,11 @@ internal fun SmartAnalyzeResultDialog(
                                     EchoGlassCard(
                                         onClick = { selectedNarrativeMode = mode },
                                         modifier = Modifier.fillMaxWidth(),
-                                        containerColor = if (isModeSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Unspecified
+                                        containerColor = if (isModeSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                                        }
                                     ) {
                                         Row(
                                             modifier = Modifier

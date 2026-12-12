@@ -110,12 +110,22 @@ fun MarkdownText(
                     StreamingTailCursor(color = inlineCursor, fading = cursorFading)
                 }
             } else if (split.tailInFence) {
-                // 方案 P0-2④：未闭合 ``` 围栏——围栏开启行之前的文本照常渲染，
-                // 围栏内内容以等宽 plain 文本预显示，闭合后自然升级为高亮代码块
-                val fenceStart = split.tail.lastIndexOf("```")
-                val preFence = if (fenceStart > 0) split.tail.substring(0, fenceStart) else ""
-                val fenceBody = if (fenceStart >= 0) {
-                    split.tail.substring(fenceStart).lineSequence().drop(1).joinToString("\n")
+                // 方案 P0-2④：未闭合 ``` 围栏——找到未闭合的开启围栏行，
+                // 围栏开启行之前的文本照常渲染，围栏内内容以等宽 plain 文本预显示，闭合后自然升级为高亮代码块
+                val tailLines = split.tail.split("\n")
+                var openFenceLineIdx = -1
+                var fenceOpen = false
+                for (li in tailLines.indices) {
+                    if (tailLines[li].trimStart().startsWith("```")) {
+                        fenceOpen = !fenceOpen
+                        if (fenceOpen) openFenceLineIdx = li
+                    }
+                }
+                val preFence = if (openFenceLineIdx > 0) {
+                    tailLines.subList(0, openFenceLineIdx).joinToString("\n")
+                } else ""
+                val fenceBody = if (openFenceLineIdx >= 0) {
+                    tailLines.drop(openFenceLineIdx + 1).joinToString("\n")
                 } else {
                     split.tail
                 }
@@ -582,10 +592,12 @@ private fun MarkdownContent(
                     index++
                 }
 
-                    // 有序列表
+                    // 有序列表（兼容空格或制表符分隔，如 "1.\t内容"）
                     line.trimStart().matches(MARKDOWN_ORDERED_LIST_REGEX) -> {
-                        val number = line.trimStart().substringBefore(".")
-                        val itemContent = line.trimStart().substringAfter(". ")
+                        val trimmedListLine = line.trimStart()
+                        val dotIdx = trimmedListLine.indexOf('.')
+                        val number = if (dotIdx > 0) trimmedListLine.substring(0, dotIdx) else ""
+                        val itemContent = if (dotIdx >= 0) trimmedListLine.substring(dotIdx + 1).trimStart() else trimmedListLine
                         Row(modifier = Modifier.padding(start = 8.dp, top = 2.dp)) {
                             Text(
                                 text = "$number.",
@@ -808,12 +820,20 @@ private fun MarkdownContent(
                             )
                             index++
                         } else {
-                            // 跨行格式保护：若当前行包含未闭合的加粗/斜体/删除线等标记，合并后续连续文本行
+                            // 跨行格式保护：若当前行包含未闭合的加粗/斜体/删除线等标记，合并后续连续文本行（有界限防 O(L²) 卡顿）
                             val mergedLines = StringBuilder(line)
                             index++
-                            while (index < lines.size && hasUnclosedInlineFormatting(mergedLines.toString()) && !isBlockBoundaryLine(lines[index])) {
+                            var mergedExtraLines = 0
+                            while (
+                                index < lines.size &&
+                                mergedExtraLines < 24 &&
+                                mergedLines.length < 4_000 &&
+                                hasUnclosedInlineFormatting(mergedLines.toString()) &&
+                                !isBlockBoundaryLine(lines[index])
+                            ) {
                                 mergedLines.append("\n").append(lines[index])
                                 index++
+                                mergedExtraLines++
                             }
                             val storyStyle = com.aiassistant.ui.screens.chat.LocalEchoStoryReadingStyle.current
                             val paperMaterial = LocalEchoThemeStyle.current.paperMaterial
@@ -1380,7 +1400,9 @@ internal fun InlineMarkdownText(
                     text.getStringAnnotations(tag = "URL", start = offset, end = offset)
                         .firstOrNull()
                         ?.let { annotation ->
-                            runCatching { uriHandler.openUri(annotation.item) }
+                            if (MarkdownInlineParser.isSafeExternalUrl(annotation.item)) {
+                                runCatching { uriHandler.openUri(annotation.item.trim()) }
+                            }
                         }
                 }
             )

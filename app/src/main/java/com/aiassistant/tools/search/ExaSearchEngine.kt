@@ -1,22 +1,25 @@
 package com.aiassistant.tools.search
 
+import com.aiassistant.data.remote.RetrofitClient
 import com.aiassistant.utils.WebSearchBundle
 import com.aiassistant.utils.WebSearchDocument
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 class ExaSearchEngine(
-    private var customApiKey: String = ""
+    initialApiKey: String = ""
 ) : WebSearchProvider {
+
+    @Volatile
+    private var customApiKey: String = initialApiKey.trim()
 
     override val engineType: SearchEngineType = SearchEngineType.EXA
 
-    private val httpClient = com.aiassistant.data.remote.HttpAccessPolicy.guard(OkHttpClient.Builder())
+    private val httpClient = RetrofitClient.restHttpClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
@@ -45,12 +48,13 @@ class ExaSearchEngine(
             .addHeader("Accept", "application/json, text/event-stream")
             .post(requestPayload.toString().toRequestBody("application/json".toMediaType()))
 
-        if (customApiKey.isNotBlank()) requestBuilder.addHeader("x-api-key", customApiKey)
+        val key = customApiKey
+        if (key.isNotBlank()) requestBuilder.addHeader("x-api-key", key)
 
         return try {
             httpClient.newCall(requestBuilder.build()).execute().use { response ->
                 val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) return Result.failure(Exception("Exa HTTP ${response.code}: $body"))
+                if (!response.isSuccessful) return Result.failure(Exception("Exa HTTP ${response.code}: ${body.trim().take(300)}"))
                 val documents = parseExaResponse(body).take(limit)
                 if (documents.isEmpty()) return Result.failure(Exception("Exa 未检索到相关结果"))
                 Result.success(WebSearchBundle(cleanQuery, null, documents))
@@ -89,13 +93,15 @@ class ExaSearchEngine(
             }
 
             return try {
-                val root = Gson().fromJson(jsonText, JsonObject::class.java)
-                val contentArray = root.getAsJsonObject("result")?.getAsJsonArray("content")
+                val root = Gson().fromJson(jsonText, JsonObject::class.java) ?: return parseExaResultText(rawBody)
+                val resultObj = root.get("result")?.takeIf { it.isJsonObject }?.asJsonObject
+                val contentArray = resultObj?.get("content")?.takeIf { it.isJsonArray }?.asJsonArray
                 val textBuilder = StringBuilder()
                 contentArray?.forEach { elem ->
-                    val obj = elem.asJsonObject
-                    if (obj.get("type")?.asString == "text") {
-                        textBuilder.append(obj.get("text")?.asString.orEmpty()).append("\n")
+                    val obj = elem.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                    val type = obj.get("type")?.takeIf { it.isJsonPrimitive }?.asString
+                    if (type == "text") {
+                        textBuilder.append(obj.get("text")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()).append("\n")
                     }
                 }
                 parseExaResultText(textBuilder.toString())

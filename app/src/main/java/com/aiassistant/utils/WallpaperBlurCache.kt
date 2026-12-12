@@ -29,7 +29,7 @@ object WallpaperBlurCache {
         val blurred = generateBlurredBitmap(original, downscaleFactor = 4, radius = 16)
 
         synchronized(lock) {
-            cachedBlurredBitmap?.recycle()
+            // 不主动调用旧 Bitmap.recycle()，交由 GC 回收，避免正在绘制的 Compose Canvas 崩溃
             cachedBlurredBitmap = blurred
             sourceBitmapRef = WeakReference(original)
         }
@@ -39,7 +39,6 @@ object WallpaperBlurCache {
 
     fun invalidate() {
         synchronized(lock) {
-            cachedBlurredBitmap?.recycle()
             cachedBlurredBitmap = null
             sourceBitmapRef = null
         }
@@ -53,7 +52,11 @@ object WallpaperBlurCache {
             val width = (source.width / downscaleFactor).coerceAtLeast(1)
             val height = (source.height / downscaleFactor).coerceAtLeast(1)
             val scaled = Bitmap.createScaledBitmap(source, width, height, true)
-            fastBlur(scaled, radius.coerceAtLeast(1))
+            try {
+                fastBlur(scaled, radius.coerceAtLeast(1))
+            } finally {
+                if (scaled !== source && !scaled.isRecycled) scaled.recycle()
+            }
         } catch (_: Throwable) {
             null
         }

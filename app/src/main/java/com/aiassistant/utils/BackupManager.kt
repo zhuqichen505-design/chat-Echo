@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Environment
 import android.util.Log
+import android.util.Xml
 import androidx.annotation.Keep
 import androidx.core.content.FileProvider
 import com.aiassistant.BuildConfig
@@ -16,7 +17,10 @@ import com.google.gson.JsonParser
 import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.xmlpull.v1.XmlPullParser
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.zip.ZipEntry
@@ -30,8 +34,21 @@ object BackupManager {
     /** A snapshot beyond this size cannot be imported on a phone even row by row. */
     private const val MAX_SNAPSHOT_BYTES = 512L * 1024 * 1024
 
+    /** ZIP 解压安全上限（防 ZIP 炸弹耗尽存储或内存）。 */
+    private const val MAX_ZIP_ENTRIES = 8192
+    private const val MAX_ZIP_TOTAL_BYTES = 768L * 1024 * 1024
+    private const val MAX_IMPORT_URI_BYTES = 768L * 1024 * 1024
+    private const val CLIENT_IDENTITY_SALT_KEY = "client_identity_salt"
+
     /** Restoring below this much free heap fails with a reason instead of dying with an OutOfMemoryError. */
     private const val MIN_RESTORE_HEAP_BYTES = 48L * 1024 * 1024
+
+    /** 手动/自动备份的可选范围控制（默认排除敏感密钥、隐藏对话与大体积附件原文件）。 */
+    data class BackupOptions(
+        val includeApiKeys: Boolean = false,
+        val includeHiddenConversations: Boolean = false,
+        val includeAttachments: Boolean = false
+    )
 
     /** Restore outcome carried to the UI; the message is shown instead of a generic failure. */
     sealed interface RestoreResult {
@@ -58,23 +75,39 @@ object BackupManager {
         else -> null
     }
 
-    fun createBackup(context: Context): String? = try {
+    fun createBackup(context: Context, options: BackupOptions = BackupOptions()): String? = try {
         runBlocking(Dispatchers.IO) {
             val file = File(getBackupDir(context), "Echo_Backup_${timestamp()}.zip")
             val pending = File(file.path + ".pending")
             try {
                 ZipOutputStream(pending.outputStream()).use { zip ->
                     zip.putNextEntry(ZipEntry("snapshot.json"))
-                    BackupGraphStore.writeFullSnapshot(AppDatabase.getDatabase(context), zip.writer(Charsets.UTF_8).buffered())
+                    BackupGraphStore.writeFullSnapshot(
+                        database = AppDatabase.getDatabase(context),
+                        output = zip.writer(Charsets.UTF_8).buffered(),
+                        includeApiKeys = options.includeApiKeys,
+                        includeHiddenConversations = options.includeHiddenConversations
+                    )
                     zip.closeEntry()
                     context.filesDir.listFiles()?.filter {
                         it.isFile && MediaHistoryBackup.isMediaFile(it.name)
                     }?.forEach { addFileToZip(zip, it, "files/${it.name}") }
+                    if (options.includeAttachments) {
+                        val attachDir = File(context.filesDir, "attachments")
+                        attachDir.listFiles()?.filter {
+                            it.isFile && !it.name.endsWith(".tmp")
+                        }?.forEach { addFileToZip(zip, it, "files/attachments/${it.name}") }
+                    }
                     zip.putNextEntry(ZipEntry("media_history.json"))
                     zip.write(MediaHistoryBackup.exportDeleted(context).toString().toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
                     val prefs = File(context.applicationInfo.dataDir, "shared_prefs/personalization_settings.xml")
-                    if (prefs.exists()) addFileToZip(zip, prefs, "shared_prefs/personalization_settings.xml")
+                    if (prefs.exists()) {
+                        val sanitizedXml = stripLocalOnlyPrefs(prefs.readText(Charsets.UTF_8))
+                        zip.putNextEntry(ZipEntry("shared_prefs/personalization_settings.xml"))
+                        zip.write(sanitizedXml.toByteArray(Charsets.UTF_8))
+                        zip.closeEntry()
+                    }
                     zip.putNextEntry(ZipEntry("backup_info.json"))
                     zip.write(Gson().toJson(BackupInfo(2, System.currentTimeMillis(), BuildConfig.VERSION_NAME,
                         "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")).toByteArray())
@@ -89,8 +122,15 @@ object BackupManager {
         null
     }
 
-    fun exportBackupToUri(context: Context, uri: Uri): Boolean = try {
-        val file = createBackup(context)
+    /** 剥离仅限本机使用的匿名盐值等设备私密字段，避免随备份导出。 */
+    internal fun stripLocalOnlyPrefs(xml: String): String =
+        xml.replace(
+            Regex("""<string\s+name="$CLIENT_IDENTITY_SALT_KEY"[^>]*>[\s\S]*?</string>\s*"""),
+            ""
+        )
+
+    fun exportBackupToUri(context: Context, uri: Uri, options: BackupOptions = BackupOptions()): Boolean = try {
+        val file = createBackup(context, options)
         file != null && context.contentResolver.openOutputStream(uri)?.use { out ->
             File(file).inputStream().use { it.copyTo(out) }; true
         } == true
@@ -104,13 +144,27 @@ object BackupManager {
         })
     } catch (_: Exception) { false }
 
-    fun createSingleConversationBackup(context: Context, conversationId: Long): String? = try {
+    fun createSingleConversationBackup(
+        context: Context,
+        conversationId: Long,
+        includeApiKeys: Boolean = false
+    ): String? = try {
         runBlocking(Dispatchers.IO) {
             val database = AppDatabase.getDatabase(context)
             val conversation = database.conversationDao().getConversationById(conversationId)
                 ?: return@runBlocking null
-            val snapshot = BackupGraphStore.export(database, conversationId)
-            val title = conversation.title.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(30).ifBlank { "对话" }
+            val snapshot = BackupGraphStore.export(
+                database = database,
+                conversationId = conversationId,
+                includeApiKeys = includeApiKeys
+            )
+            val isHidden = HiddenConversationLock.isHiddenConversationTags(conversation.tags) ||
+                HiddenConversationLock.isPrivateConversationTags(conversation.tags)
+            val title = if (isHidden) {
+                "hidden"
+            } else {
+                conversation.title.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(30).ifBlank { "对话" }
+            }
             val file = File(getBackupDir(context), "Echo_Backup_Conv_${title}_${timestamp()}.json")
             val pending = File(file.path + ".pending")
             try {
@@ -138,33 +192,199 @@ object BackupManager {
         RestoreResult.Failure(e.message?.takeIf { it.isNotBlank() } ?: "导入失败，请确认文件格式有效")
     }
 
+    private fun copyBounded(input: InputStream, output: OutputStream, remainingLimit: Long): Long {
+        val buf = ByteArray(16 * 1024)
+        var written = 0L
+        while (true) {
+            val read = input.read(buf)
+            if (read < 0) break
+            written += read
+            require(written <= remainingLimit) { "备份解压体积超出安全上限" }
+            output.write(buf, 0, read)
+        }
+        return written
+    }
+
     private fun restoreZip(context: Context, file: File): RestoreResult {
         declaredSnapshotSize(file)?.let { size ->
             guardSnapshot(size, availableHeap())?.let { return RestoreResult.Failure(it) }
         }
         val temp = File(context.cacheDir, "restore_${UUID.randomUUID()}").apply { check(mkdirs()) }
         try {
+            val tempCanonical = temp.canonicalPath
+            var entryCount = 0
+            var totalExtracted = 0L
             ZipInputStream(file.inputStream()).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
+                    entryCount++
+                    require(entryCount <= MAX_ZIP_ENTRIES) { "备份条目数量过多，已拒绝解压" }
                     val target = File(temp, entry.name)
-                    require(target.canonicalPath.startsWith(temp.canonicalPath + File.separator)) { "无效备份路径" }
+                    require(target.canonicalPath.startsWith(tempCanonical + File.separator)) { "无效备份路径" }
                     if (!entry.isDirectory) {
                         target.parentFile?.mkdirs()
-                        target.outputStream().use { zip.copyTo(it) }
+                        target.outputStream().use { out ->
+                            totalExtracted += copyBounded(zip, out, MAX_ZIP_TOTAL_BYTES - totalExtracted)
+                        }
                     }
                     entry = zip.nextEntry
                 }
             }
             val snapshot = File(temp, "snapshot.json")
             val legacy = File(temp, "database/$DB_NAME")
-            return when {
-                snapshot.isFile -> restoreSnapshotFile(context, snapshot)
+            val dbResult = when {
+                snapshot.isFile -> {
+                    guardSnapshot(snapshot.length(), availableHeap())?.let { return RestoreResult.Failure(it) }
+                    restoreSnapshotFile(context, snapshot)
+                }
                 legacy.isFile -> restoreLegacyDatabase(context, legacy)
-                else -> temp.walkTopDown().firstOrNull { it.extension == "json" && it.name != "backup_info.json" }
-                    ?.let { restoreSnapshotFile(context, it) } ?: RestoreResult.Failure("备份中未找到可导入数据")
+                else -> temp.walkTopDown().firstOrNull {
+                    it.isFile && it.extension == "json" && it.name != "backup_info.json" && it.name != "media_history.json"
+                }?.let {
+                    guardSnapshot(it.length(), availableHeap())?.let { msg -> return RestoreResult.Failure(msg) }
+                    restoreSnapshotFile(context, it)
+                } ?: RestoreResult.Failure("备份中未找到可导入数据")
             }
+            if (dbResult is RestoreResult.Success) {
+                restoreCompanionFiles(context, temp)
+            }
+            return dbResult
         } finally { temp.deleteRecursively() }
+    }
+
+    /** 恢复随全量 ZIP 打包的媒体资源、可选附件原文件、媒体删除记录与个性化设置（保留本机匿名盐值）。 */
+    private fun restoreCompanionFiles(context: Context, extractedRoot: File) {
+        val filesSrc = File(extractedRoot, "files")
+        if (filesSrc.isDirectory) {
+            val filesDirCanonical = runCatching { context.filesDir.canonicalPath }.getOrNull()
+            if (filesDirCanonical != null) {
+                filesSrc.listFiles()?.forEach { item ->
+                    if (item.isFile && MediaHistoryBackup.isMediaFile(item.name)) {
+                        val dest = File(context.filesDir, item.name)
+                        val destCanonical = runCatching { dest.canonicalPath }.getOrNull()
+                        if (destCanonical != null && destCanonical.startsWith(filesDirCanonical + File.separator)) {
+                            runCatching { copyFileAtomically(item, dest) }
+                        }
+                    }
+                }
+                val attachSrc = File(filesSrc, "attachments")
+                if (attachSrc.isDirectory) {
+                    val attachDestDir = File(context.filesDir, "attachments").apply { if (!exists()) mkdirs() }
+                    val attachCanonical = runCatching { attachDestDir.canonicalPath }.getOrNull()
+                    if (attachCanonical != null) {
+                        attachSrc.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }?.forEach { item ->
+                            val dest = File(attachDestDir, item.name)
+                            val destCanonical = runCatching { dest.canonicalPath }.getOrNull()
+                            if (destCanonical != null && destCanonical.startsWith(attachCanonical + File.separator)) {
+                                runCatching { copyFileAtomically(item, dest) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val mediaHistoryFile = File(extractedRoot, "media_history.json")
+        if (mediaHistoryFile.isFile) {
+            runCatching {
+                val parsed = JsonParser.parseString(mediaHistoryFile.readText(Charsets.UTF_8))
+                if (parsed.isJsonObject) {
+                    MediaHistoryBackup.importDeleted(context, parsed.asJsonObject)
+                }
+            }.onFailure { Log.w("BackupManager", "Failed to restore media_history.json", it) }
+        }
+
+        val prefsFile = File(extractedRoot, "shared_prefs/personalization_settings.xml")
+        if (prefsFile.isFile) {
+            runCatching {
+                restorePersonalizationPrefsFromXml(context, prefsFile)
+            }.onFailure { Log.w("BackupManager", "Failed to restore personalization_settings.xml", it) }
+        }
+    }
+
+    private fun copyFileAtomically(source: File, dest: File) {
+        val tmp = File(dest.parentFile, "${dest.name}.restore_tmp")
+        try {
+            source.inputStream().use { input ->
+                tmp.outputStream().use { out -> input.copyTo(out) }
+            }
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    /**
+     * 安全解析 Android SharedPreferences XML 并通过 SharedPreferences.Editor 写入：
+     * - 彻底规避覆盖磁盘 XML 后内存缓存不刷新的竞态；
+     * - 强制忽略 `client_identity_salt`，始终保留本机匿名盐值；
+     * - 仅允许读取安全基本类型，拒绝外部实体注入。
+     */
+    internal fun restorePersonalizationPrefsFromXml(context: Context, xmlFile: File) {
+        val prefs = context.applicationContext.getSharedPreferences("personalization_settings", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        val parser = Xml.newPullParser().apply {
+            setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        }
+        xmlFile.inputStream().use { input ->
+            parser.setInput(input, "UTF-8")
+            var event = parser.eventType
+            var currentSetName: String? = null
+            var currentSetValues: MutableSet<String>? = null
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when (event) {
+                    XmlPullParser.START_TAG -> {
+                        val tag = parser.name
+                        val name = parser.getAttributeValue(null, "name")
+                        if (name == CLIENT_IDENTITY_SALT_KEY) {
+                            // 跳过仅限本机的盐值
+                        } else when (tag) {
+                            "string" -> if (currentSetValues != null) {
+                                currentSetValues.add(parser.nextText())
+                            } else if (!name.isNullOrBlank()) {
+                                editor.putString(name, parser.nextText())
+                            }
+                            "boolean" -> if (!name.isNullOrBlank()) {
+                                parser.getAttributeValue(null, "value")?.toBooleanStrictOrNull()?.let {
+                                    editor.putBoolean(name, it)
+                                }
+                            }
+                            "int" -> if (!name.isNullOrBlank()) {
+                                parser.getAttributeValue(null, "value")?.toIntOrNull()?.let {
+                                    editor.putInt(name, it)
+                                }
+                            }
+                            "long" -> if (!name.isNullOrBlank()) {
+                                parser.getAttributeValue(null, "value")?.toLongOrNull()?.let {
+                                    editor.putLong(name, it)
+                                }
+                            }
+                            "float" -> if (!name.isNullOrBlank()) {
+                                parser.getAttributeValue(null, "value")?.toFloatOrNull()?.let {
+                                    editor.putFloat(name, it)
+                                }
+                            }
+                            "set" -> if (!name.isNullOrBlank()) {
+                                currentSetName = name
+                                currentSetValues = LinkedHashSet()
+                            }
+                        }
+                    }
+                    XmlPullParser.END_TAG -> {
+                        if (parser.name == "set" && currentSetName != null && currentSetValues != null) {
+                            editor.putStringSet(currentSetName, currentSetValues)
+                            currentSetName = null
+                            currentSetValues = null
+                        }
+                    }
+                }
+                event = parser.next()
+            }
+        }
+        editor.commit()
     }
 
     /** Uncompressed size recorded in the ZIP directory, read before anything is extracted. */
@@ -223,7 +443,7 @@ object BackupManager {
         val file = File(context.cacheDir, "import_${UUID.randomUUID()}")
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                file.outputStream().use { input.copyTo(it) }
+                file.outputStream().use { out -> copyBounded(input, out, MAX_IMPORT_URI_BYTES) }
             } ?: error("无法读取备份文件")
             restoreBackup(context, file.path)
         } finally { file.delete() }
@@ -260,7 +480,14 @@ object BackupManager {
         try {
             val backups = getBackupList(context).filter { it.fileName.endsWith(".zip") }
             val day = SimpleDateFormat("yyyyMMdd", Locale.ROOT)
-            if (backups.firstOrNull()?.let { day.format(Date(it.lastModified)) } != day.format(Date()) && createBackup(context) != null) {
+            val safeAutoOptions = BackupOptions(
+                includeApiKeys = false,
+                includeHiddenConversations = false,
+                includeAttachments = false
+            )
+            if (backups.firstOrNull()?.let { day.format(Date(it.lastModified)) } != day.format(Date()) &&
+                createBackup(context, safeAutoOptions) != null
+            ) {
                 backups.drop(4).forEach { deleteBackup(it.filePath) }
             }
         } catch (e: Exception) { Log.e("BackupManager", "autoBackup failed", e) }

@@ -20,6 +20,17 @@ object BackgroundImageManager {
     var revision by mutableIntStateOf(0)
         private set
 
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    private fun bumpRevision() {
+        val looper = android.os.Looper.getMainLooper()
+        if (looper == null || android.os.Looper.myLooper() == looper) {
+            revision++
+        } else {
+            mainHandler.post { revision++ }
+        }
+    }
+
     data class BackgroundHistoryEntry(
         val id: String,
         val updatedAt: Long
@@ -65,7 +76,7 @@ object BackgroundImageManager {
                 }
             }
             synchronized(backgroundBitmapCache) { backgroundBitmapCache.clear() }
-            revision++
+            bumpRevision()
             true
         }.getOrDefault(false)
     }
@@ -93,7 +104,7 @@ object BackgroundImageManager {
             atomicWrite(target) { output -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) }
             check(recordBackgroundHistory(context, target, explicitlySelected = true))
             synchronized(backgroundBitmapCache) { backgroundBitmapCache.remove(fileName) }
-            revision++
+            bumpRevision()
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -129,14 +140,14 @@ object BackgroundImageManager {
         val file = backgroundFile(context, HOME_BACKGROUND_FILE)
         if (recordBackgroundHistory(context, file)) file.delete()
         synchronized(backgroundBitmapCache) { backgroundBitmapCache.remove(HOME_BACKGROUND_FILE) }
-        revision++
+        bumpRevision()
     }
 
     fun deleteChatBackground(context: Context) {
         val file = backgroundFile(context, CHAT_BACKGROUND_FILE)
         if (recordBackgroundHistory(context, file)) file.delete()
         synchronized(backgroundBitmapCache) { backgroundBitmapCache.remove(CHAT_BACKGROUND_FILE) }
-        revision++
+        bumpRevision()
     }
 
     private fun saveSolidColor(
@@ -155,7 +166,7 @@ object BackgroundImageManager {
             if (recordHistory) check(recordBackgroundHistory(context, target, explicitlySelected = true))
             bitmap.recycle()
             synchronized(backgroundBitmapCache) { backgroundBitmapCache.remove(fileName) }
-            revision++
+            bumpRevision()
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -172,7 +183,7 @@ object BackgroundImageManager {
             check(recordBackgroundHistory(context, target, explicitlySelected = true))
             bitmap.recycle()
             synchronized(backgroundBitmapCache) { backgroundBitmapCache.remove(fileName) }
-            revision++
+            bumpRevision()
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -209,7 +220,7 @@ object BackgroundImageManager {
             check(recordBackgroundHistory(context, backgroundFile(context, targetName)))
             atomicWrite(backgroundFile(context, targetName)) { output -> source.inputStream().use { it.copyTo(output) } }
             synchronized(backgroundBitmapCache) { backgroundBitmapCache.remove(targetName) }
-            revision++
+            bumpRevision()
             true
         }.getOrDefault(false)
     }
@@ -313,10 +324,11 @@ object BackgroundImageManager {
     }
 
     private fun calculateSampleSize(width: Int, height: Int): Int {
+        if (width <= 0 || height <= 0) return 1
         var sampleSize = 1
         var scaledWidth = width
         var scaledHeight = height
-        while (scaledWidth / 2 >= MAX_BACKGROUND_SIDE || scaledHeight / 2 >= MAX_BACKGROUND_SIDE) {
+        while (scaledWidth > MAX_BACKGROUND_SIDE || scaledHeight > MAX_BACKGROUND_SIDE) {
             sampleSize *= 2
             scaledWidth /= 2
             scaledHeight /= 2

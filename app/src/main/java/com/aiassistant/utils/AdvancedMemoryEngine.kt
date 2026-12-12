@@ -103,9 +103,11 @@ object AdvancedMemoryEngine {
         val o = existingItem.content.trim()
         if (n == o) return false // 完全相同走常规强化流程，不是冲突覆盖
 
-        // 居住地冲突
+        // 居住地冲突（若双方明确指向不同的非本人第三方主语则不判定冲突，例如“公司位于上海”与“我住在杭州”）
         val locationVerbs = listOf("住在", "搬到", "位于", "常住", "搬家到")
-        if (locationVerbs.any { n.contains(it) } && locationVerbs.any { o.contains(it) }) {
+        val locVerbNew = locationVerbs.firstOrNull { n.contains(it) }
+        val locVerbOld = locationVerbs.firstOrNull { o.contains(it) }
+        if (locVerbNew != null && locVerbOld != null && entitiesCompatibleForConflict(n, locVerbNew, o, locVerbOld)) {
             return true
         }
 
@@ -114,18 +116,26 @@ object AdvancedMemoryEngine {
             "叫我", "我叫", "名字是", "称呼我", "称呼为", "称呼对方", "称呼其",
             "称谓为", "称谓是", "称谓：", "称谓:", "改叫", "改称", "改为称呼", "唤作", "叫作", "尊称"
         )
-        if (namePatterns.any { n.contains(it) } && namePatterns.any { o.contains(it) }) {
+        val namePatNew = namePatterns.firstOrNull { n.contains(it) }
+        val namePatOld = namePatterns.firstOrNull { o.contains(it) }
+        if (namePatNew != null && namePatOld != null && addressTargetsCompatible(n, namePatNew, o, namePatOld)) {
             return true
         }
-        if ((n.contains("称呼") || n.contains("称谓") || n.contains("改叫") || n.contains("叫我")) &&
-            (o.contains("称呼") || o.contains("称谓") || o.contains("改叫") || o.contains("叫我"))
-        ) {
+        val looseAddressKeys = listOf("称呼", "称谓", "改叫", "叫我")
+        val looseNew = looseAddressKeys.firstOrNull { n.contains(it) }
+        val looseOld = looseAddressKeys.firstOrNull { o.contains(it) }
+        if (looseNew != null && looseOld != null && addressTargetsCompatible(n, looseNew, o, looseOld)) {
             return true
         }
 
-        // 偏好技术栈/工具更替
+        // 偏好技术栈/工具更替（避免把 UI 主题/饮食等不同领域偏好与编程语言误判为冲突）
         val prefPatterns = listOf("偏好使用", "改为使用", "换用", "主力语言是")
-        if (prefPatterns.any { n.contains(it) } && prefPatterns.any { o.contains(it) }) {
+        val prefNew = prefPatterns.firstOrNull { n.contains(it) }
+        val prefOld = prefPatterns.firstOrNull { o.contains(it) }
+        if (prefNew != null && prefOld != null &&
+            entitiesCompatibleForConflict(n, prefNew, o, prefOld) &&
+            preferenceDomainsCompatible(n, o)
+        ) {
             return true
         }
 
@@ -140,6 +150,70 @@ object AdvancedMemoryEngine {
         }
 
         return false
+    }
+
+    private val THIRD_PARTY_ENTITIES = listOf(
+        "公司", "总部", "分公司", "工厂", "门店", "分店", "办公室", "机房", "服务器", "数据库", "接口", "基地",
+        "学校", "母校", "医院", "项目", "团队", "部门",
+        "父母", "父亲", "母亲", "爸爸", "妈妈", "家人", "哥哥", "姐姐", "弟弟", "妹妹",
+        "妻子", "丈夫", "配偶", "女友", "男友", "儿子", "女儿", "孩子",
+        "朋友", "同事", "同学", "老板", "领导", "客户", "宠物", "猫", "狗"
+    )
+
+    private val UI_THEME_KEYWORDS = listOf("深色", "浅色", "暗色", "亮色", "夜间模式", "主题", "皮肤", "字体", "字号", "壁纸", "排版")
+    private val TECH_STACK_KEYWORDS = listOf(
+        "kotlin", "java", "python", "rust", "go", "golang", "typescript", "javascript", "c++", "c#", "swift",
+        "android", "ios", "react", "vue", "flutter", "compose", "sql", "linux", "docker", "语言", "框架", "编程", "开发"
+    )
+
+    private fun stripCategoryHeaders(sentence: String): String {
+        var cur = sentence.trim()
+        var prev = ""
+        while (cur != prev) {
+            prev = cur
+            cur = cur
+                .replace(Regex("""^[【\[][^】\]]+[】\]]\s*"""), "")
+                .replace(Regex("""^(?:用户偏好|行为约束|角色设定|会话事实|重要事实|身份画像)[：:]\s*"""), "")
+                .trim()
+        }
+        return cur
+    }
+
+    private fun extractThirdPartyEntity(sentence: String, verb: String): String? {
+        val clause = stripCategoryHeaders(sentence)
+            .substringBefore(verb)
+            .substringAfterLast('，')
+            .substringAfterLast(',')
+            .substringAfterLast('。')
+            .trim()
+        if (clause.isEmpty()) return null
+        return THIRD_PARTY_ENTITIES.firstOrNull { clause.contains(it) }
+    }
+
+    private fun entitiesCompatibleForConflict(n: String, verbN: String, o: String, verbO: String): Boolean {
+        val entityN = extractThirdPartyEntity(n, verbN)
+        val entityO = extractThirdPartyEntity(o, verbO)
+        if (entityN == null && entityO == null) return true
+        return entityN == entityO
+    }
+
+    private fun addressTargetsCompatible(n: String, patN: String, o: String, patO: String): Boolean {
+        // 若双方都在描述对用户本人的称呼（含称呼我/叫我/称呼用户/称呼对方），无论发言者前缀是谁均指向同一目标
+        val targetsUserN = listOf("叫我", "我叫", "称呼我", "称呼用户", "称呼对方", "改叫", "改称", "称谓").any { n.contains(it) }
+        val targetsUserO = listOf("叫我", "我叫", "称呼我", "称呼用户", "称呼对方", "改叫", "改称", "称谓").any { o.contains(it) }
+        if (targetsUserN && targetsUserO) return true
+        return entitiesCompatibleForConflict(n, patN, o, patO)
+    }
+
+    private fun preferenceDomainsCompatible(n: String, o: String): Boolean {
+        val ln = n.lowercase(Locale.ROOT)
+        val lo = o.lowercase(Locale.ROOT)
+        val uiN = UI_THEME_KEYWORDS.any { ln.contains(it) }
+        val uiO = UI_THEME_KEYWORDS.any { lo.contains(it) }
+        val techN = TECH_STACK_KEYWORDS.any { ln.contains(it) }
+        val techO = TECH_STACK_KEYWORDS.any { lo.contains(it) }
+        if ((uiN && techO) || (techN && uiO)) return false
+        return true
     }
 
     // ==========================================
@@ -176,7 +250,7 @@ object AdvancedMemoryEngine {
             1.0f
         } else {
             val ageDays = ((currentTimeMs - memory.updatedAt) / (1000.0 * 60 * 60 * 24)).coerceAtLeast(0.0)
-            val halfLifeDays = category.halfLifeDays.coerceAtMost(30.0)
+            val halfLifeDays = category.halfLifeDays.coerceAtLeast(1.0)
             exp(-0.693 * (ageDays / halfLifeDays)).toFloat().coerceIn(0.1f, 1f)
         }
 

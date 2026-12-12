@@ -2,6 +2,7 @@ package com.aiassistant.utils
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aiassistant.domain.model.MemoryItem
+import java.util.WeakHashMap
 
 /**
  * SQLite FTS 全文检索增强器（P1-5）：
@@ -13,20 +14,18 @@ object MemoryFtsIndexHelper {
 
     private const val FTS_TABLE = "memory_search_fts"
 
-    @Volatile
-    private var initializedEngine: String? = null // "fts5" | "fts4" | "unavailable"
+    private val engineByDb = WeakHashMap<SupportSQLiteDatabase, String>() // "fts5" | "fts4"
 
     fun ensureTable(db: SupportSQLiteDatabase): String {
-        initializedEngine?.let { return it }
         synchronized(this) {
-            initializedEngine?.let { return it }
+            engineByDb[db]?.let { return it }
             val createdFts5 = runCatching {
                 db.execSQL(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS `$FTS_TABLE` USING fts5(memoryId UNINDEXED, scope UNINDEXED, tokens)"
                 )
             }.isSuccess
             if (createdFts5) {
-                initializedEngine = "fts5"
+                engineByDb[db] = "fts5"
                 return "fts5"
             }
             val createdFts4 = runCatching {
@@ -34,25 +33,38 @@ object MemoryFtsIndexHelper {
                     "CREATE VIRTUAL TABLE IF NOT EXISTS `$FTS_TABLE` USING fts4(memoryId, scope, tokens, notindexed=memoryId, notindexed=scope)"
                 )
             }.isSuccess
-            initializedEngine = if (createdFts4) "fts4" else "unavailable"
-            return initializedEngine!!
+            if (createdFts4) {
+                engineByDb[db] = "fts4"
+                return "fts4"
+            }
+            // 不永久缓存 unavailable，避免瞬时锁表导致整次进程生命周期丧失 FTS
+            return "unavailable"
         }
     }
 
     fun resetCachedStateForTest() {
-        initializedEngine = null
+        synchronized(this) {
+            engineByDb.clear()
+        }
     }
 
     fun upsertMemory(db: SupportSQLiteDatabase, memory: MemoryItem) {
         if (ensureTable(db) == "unavailable") return
         val tokens = buildIndexTokens(memory)
         runCatching {
-            db.execSQL("DELETE FROM `$FTS_TABLE` WHERE memoryId = ?", arrayOf(memory.id))
-            if (memory.isEnabled && memory.archivedAt == null && tokens.isNotBlank()) {
-                db.execSQL(
-                    "INSERT INTO `$FTS_TABLE`(memoryId, scope, tokens) VALUES(?, ?, ?)",
-                    arrayOf(memory.id, memory.scope, tokens)
-                )
+            val startedTx = !db.inTransaction()
+            if (startedTx) db.beginTransactionNonExclusive()
+            try {
+                db.execSQL("DELETE FROM `$FTS_TABLE` WHERE memoryId = ?", arrayOf(memory.id))
+                if (memory.isEnabled && memory.archivedAt == null && tokens.isNotBlank()) {
+                    db.execSQL(
+                        "INSERT INTO `$FTS_TABLE`(memoryId, scope, tokens) VALUES(?, ?, ?)",
+                        arrayOf(memory.id, memory.scope, tokens)
+                    )
+                }
+                if (startedTx) db.setTransactionSuccessful()
+            } finally {
+                if (startedTx) db.endTransaction()
             }
         }
     }
@@ -67,19 +79,26 @@ object MemoryFtsIndexHelper {
     fun rebuildAll(db: SupportSQLiteDatabase, memories: List<MemoryItem>): Int {
         if (ensureTable(db) == "unavailable") return 0
         return runCatching {
-            db.execSQL("DELETE FROM `$FTS_TABLE`")
-            var count = 0
-            for (mem in memories) {
-                if (!mem.isEnabled || mem.archivedAt != null) continue
-                val tokens = buildIndexTokens(mem)
-                if (tokens.isBlank()) continue
-                db.execSQL(
-                    "INSERT INTO `$FTS_TABLE`(memoryId, scope, tokens) VALUES(?, ?, ?)",
-                    arrayOf(mem.id, mem.scope, tokens)
-                )
-                count++
+            val startedTx = !db.inTransaction()
+            if (startedTx) db.beginTransactionNonExclusive()
+            try {
+                db.execSQL("DELETE FROM `$FTS_TABLE`")
+                var count = 0
+                for (mem in memories) {
+                    if (!mem.isEnabled || mem.archivedAt != null) continue
+                    val tokens = buildIndexTokens(mem)
+                    if (tokens.isBlank()) continue
+                    db.execSQL(
+                        "INSERT INTO `$FTS_TABLE`(memoryId, scope, tokens) VALUES(?, ?, ?)",
+                        arrayOf(mem.id, mem.scope, tokens)
+                    )
+                    count++
+                }
+                if (startedTx) db.setTransactionSuccessful()
+                count
+            } finally {
+                if (startedTx) db.endTransaction()
             }
-            count
         }.getOrDefault(0)
     }
 

@@ -157,7 +157,8 @@ data class RoleplaySession(
                 List::class.java,
                 CharacterProfile::class.java
             ).type
-            val decoded: List<CharacterProfile> = com.google.gson.Gson().fromJson(customCharacterData, type) ?: return baseCharacters
+            val decodedRaw: List<CharacterProfile?> = com.google.gson.Gson().fromJson(customCharacterData, type) ?: return baseCharacters
+            val decoded = decodedRaw.filterNotNull().map { sanitizeCharacterProfile(it) }
             val customList = StorySessionBindings.normalizeLocalIds(decoded)
             val customMap = customList.associateBy { it.id }
             val merged = baseCharacters.map { base ->
@@ -179,9 +180,10 @@ data class RoleplaySession(
         val all = getCustomizedCharacters(baseCharacters)
         if (characterIds == null) return all
         val activeIds = getEffectiveCharacterIds().toSet()
-        val legacyLocalIds = runCatching {
+        val legacyLocalIds = if (customCharacterData.isNullOrBlank()) emptySet() else runCatching {
             val type = com.google.gson.reflect.TypeToken.getParameterized(List::class.java, CharacterProfile::class.java).type
-            val raw: List<CharacterProfile> = com.google.gson.Gson().fromJson(customCharacterData, type) ?: emptyList()
+            val raw: List<CharacterProfile> = com.google.gson.Gson().fromJson<List<CharacterProfile?>>(customCharacterData, type)
+                ?.filterNotNull()?.map(::sanitizeCharacterProfile).orEmpty()
             val normalized = StorySessionBindings.normalizeLocalIds(raw)
             raw.indices.filter { raw[it].id == 0L }.map { normalized[it].id }.toSet()
         }.getOrDefault(emptySet())
@@ -191,11 +193,47 @@ data class RoleplaySession(
     fun getCustomizedScenario(baseScenario: RoleplayScenario?): RoleplayScenario? {
         if (customScenarioData.isNullOrBlank()) return baseScenario
         return try {
-            com.google.gson.Gson().fromJson(customScenarioData, RoleplayScenario::class.java)?.let { if (it.id == 0L) it.copy(id = -1L) else it } ?: baseScenario
+            com.google.gson.Gson().fromJson(customScenarioData, RoleplayScenario::class.java)
+                ?.let(::sanitizeRoleplayScenario)
+                ?.let { if (it.id == 0L) it.copy(id = -1L) else it }
+                ?: baseScenario
         } catch (e: Exception) {
             baseScenario
         }
     }
+
+    private fun sanitizeCharacterProfile(c: CharacterProfile): CharacterProfile = c.copy(
+        name = (c.name as String?).orEmpty(),
+        identity = (c.identity as String?).orEmpty(),
+        personality = (c.personality as String?).orEmpty(),
+        background = (c.background as String?).orEmpty(),
+        speakingStyle = (c.speakingStyle as String?).orEmpty(),
+        goals = (c.goals as String?).orEmpty(),
+        relationships = (c.relationships as String?).orEmpty(),
+        knowledge = (c.knowledge as String?).orEmpty(),
+        constraints = (c.constraints as String?).orEmpty(),
+        behaviorRules = (c.behaviorRules as String?).orEmpty(),
+        greeting = (c.greeting as String?).orEmpty(),
+        exampleDialogue = (c.exampleDialogue as String?).orEmpty()
+    )
+
+    private fun sanitizeRoleplayScenario(s: RoleplayScenario): RoleplayScenario = s.copy(
+        name = (s.name as String?).orEmpty(),
+        worldview = (s.worldview as String?).orEmpty(),
+        time = (s.time as String?).orEmpty(),
+        location = (s.location as String?).orEmpty(),
+        environment = (s.environment as String?).orEmpty(),
+        premise = (s.premise as String?).orEmpty(),
+        rules = (s.rules as String?).orEmpty(),
+        relationshipState = (s.relationshipState as String?).orEmpty(),
+        conflict = (s.conflict as String?).orEmpty(),
+        plotGoal = (s.plotGoal as String?).orEmpty(),
+        atmosphere = (s.atmosphere as String?).orEmpty(),
+        narrativePerspective = (s.narrativePerspective as String?).orEmpty(),
+        outputFormat = (s.outputFormat as String?).orEmpty(),
+        contentRestrictions = (s.contentRestrictions as String?).orEmpty(),
+        openingPrompt = (s.openingPrompt as String?).orEmpty()
+    )
 }
 
 /**

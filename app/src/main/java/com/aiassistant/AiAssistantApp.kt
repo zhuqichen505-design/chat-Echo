@@ -9,13 +9,17 @@ import com.aiassistant.utils.CryptoManager
 import com.aiassistant.utils.PersonalizationManager
 import com.aiassistant.utils.TavilySearchManager
 import com.aiassistant.utils.ThemePreferenceManager
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class AiAssistantApp : Application() {
-    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val appExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("AiAssistantApp", "Uncaught coroutine exception in applicationScope", throwable)
+    }
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + appExceptionHandler)
     private val startupBackup = com.aiassistant.utils.StartupBackupScheduler(applicationScope) {
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             try {
@@ -30,6 +34,12 @@ class AiAssistantApp : Application() {
 
     fun onHomeDataLoaded() {
         if (isDatabaseInitialized) startupBackup.onHomeLoaded()
+    }
+
+    fun cancelActiveRequestIfInitialized(conversationId: Long) {
+        if (::repository.isInitialized) {
+            runCatching { repository.cancelActiveRequest(conversationId) }
+        }
     }
 
     lateinit var repository: AiRepository
@@ -59,6 +69,48 @@ class AiAssistantApp : Application() {
     var isDatabaseInitialized = false
         private set
 
+    private fun initRepositories(db: AppDatabase) {
+        database = db
+        repository = AiRepository(
+            folderDao = db.folderDao(),
+            apiConfigDao = db.apiConfigDao(),
+            conversationDao = db.conversationDao(),
+            messageDao = db.messageDao(),
+            usageStatDao = db.usageStatDao(),
+            environmentVariableDao = db.environmentVariableDao(),
+            promptTemplateDao = db.promptTemplateDao(),
+            memoryDao = db.memoryDao(),
+            conversationBranchDao = db.conversationBranchDao(),
+            selectedModelDao = db.selectedModelDao(),
+            cryptoManager = cryptoManager,
+            personalizationManager = personalizationManager,
+            tavilySearchManager = tavilySearchManager,
+            echoToolHub = echoToolHub,
+            worldBookDao = db.worldBookDao(),
+            timelineNodeDao = db.timelineNodeDao(),
+            summaryChunkDao = db.summaryChunkDao(),
+            vectorEmbeddingDao = db.vectorEmbeddingDao(),
+            storyChapterDao = db.storyChapterDao(),
+            foreshadowingDao = db.foreshadowingDao(),
+            regexRuleDao = db.regexRuleDao()
+        )
+        roleplayRepository = com.aiassistant.data.repository.RoleplayRepository(
+            characterProfileDao = db.characterProfileDao(),
+            roleplayScenarioDao = db.roleplayScenarioDao(),
+            roleplaySessionDao = db.roleplaySessionDao(),
+            roleplayMemoryDao = db.roleplayMemoryDao(),
+            characterTagDao = db.characterTagDao(),
+            conversationDao = db.conversationDao(),
+            messageDao = db.messageDao(),
+            worldBookDao = db.worldBookDao(),
+            memoryDao = db.memoryDao(),
+            storyChapterDao = db.storyChapterDao(),
+            foreshadowingDao = db.foreshadowingDao(),
+            timelineNodeDao = db.timelineNodeDao()
+        )
+        isDatabaseInitialized = true
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -80,48 +132,23 @@ class AiAssistantApp : Application() {
 
         // 初始化数据库
         try {
-            database = AppDatabase.getDatabase(this)
-            repository = AiRepository(
-                folderDao = database.folderDao(),
-                apiConfigDao = database.apiConfigDao(),
-                conversationDao = database.conversationDao(),
-                messageDao = database.messageDao(),
-                usageStatDao = database.usageStatDao(),
-                environmentVariableDao = database.environmentVariableDao(),
-                promptTemplateDao = database.promptTemplateDao(),
-                memoryDao = database.memoryDao(),
-                conversationBranchDao = database.conversationBranchDao(),
-                selectedModelDao = database.selectedModelDao(),
-                cryptoManager = cryptoManager,
-                personalizationManager = personalizationManager,
-                tavilySearchManager = tavilySearchManager,
-                echoToolHub = echoToolHub,
-                worldBookDao = database.worldBookDao(),
-                timelineNodeDao = database.timelineNodeDao(),
-                summaryChunkDao = database.summaryChunkDao(),
-                vectorEmbeddingDao = database.vectorEmbeddingDao(),
-                storyChapterDao = database.storyChapterDao(),
-                foreshadowingDao = database.foreshadowingDao(),
-                regexRuleDao = database.regexRuleDao()
-            )
-            roleplayRepository = com.aiassistant.data.repository.RoleplayRepository(
-                characterProfileDao = database.characterProfileDao(),
-                roleplayScenarioDao = database.roleplayScenarioDao(),
-                roleplaySessionDao = database.roleplaySessionDao(),
-                roleplayMemoryDao = database.roleplayMemoryDao(),
-                characterTagDao = database.characterTagDao(),
-                conversationDao = database.conversationDao(),
-                messageDao = database.messageDao(),
-                worldBookDao = database.worldBookDao(),
-                memoryDao = database.memoryDao(),
-                storyChapterDao = database.storyChapterDao(),
-                foreshadowingDao = database.foreshadowingDao(),
-                timelineNodeDao = database.timelineNodeDao()
-            )
-            isDatabaseInitialized = true
+            initRepositories(AppDatabase.getDatabase(this))
         } catch (e: Exception) {
             Log.e("AiAssistantApp", "Database initialization failed", e)
             tryRestoreBackup()
+        }
+
+        if (isDatabaseInitialized) {
+            applicationScope.launch(Dispatchers.IO) {
+                runCatching { repository.cleanupOrphanPrivateConversations() }
+            }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            com.aiassistant.ui.theme.clearEchoPaperTextureCache()
         }
     }
 
@@ -131,37 +158,7 @@ class AiAssistantApp : Application() {
             if (backups.isNotEmpty()) {
                 val latestBackup = backups.first()
                 if (BackupManager.restoreBackup(this, latestBackup.filePath) is BackupManager.RestoreResult.Success) {
-                    database = AppDatabase.getDatabase(this)
-                    repository = AiRepository(
-                        folderDao = database.folderDao(),
-                        apiConfigDao = database.apiConfigDao(),
-                        conversationDao = database.conversationDao(),
-                        messageDao = database.messageDao(),
-                        usageStatDao = database.usageStatDao(),
-                        environmentVariableDao = database.environmentVariableDao(),
-                        promptTemplateDao = database.promptTemplateDao(),
-                        memoryDao = database.memoryDao(),
-                        conversationBranchDao = database.conversationBranchDao(),
-                        selectedModelDao = database.selectedModelDao(),
-                        cryptoManager = cryptoManager,
-                        personalizationManager = personalizationManager,
-                        tavilySearchManager = tavilySearchManager,
-                        echoToolHub = echoToolHub,
-                        worldBookDao = database.worldBookDao(),
-                        timelineNodeDao = database.timelineNodeDao()
-                    )
-                    roleplayRepository = com.aiassistant.data.repository.RoleplayRepository(
-                        characterProfileDao = database.characterProfileDao(),
-                        roleplayScenarioDao = database.roleplayScenarioDao(),
-                        roleplaySessionDao = database.roleplaySessionDao(),
-                        roleplayMemoryDao = database.roleplayMemoryDao(),
-                        characterTagDao = database.characterTagDao(),
-                        conversationDao = database.conversationDao(),
-                        messageDao = database.messageDao(),
-                        worldBookDao = database.worldBookDao(),
-                        memoryDao = database.memoryDao()
-                    )
-                    isDatabaseInitialized = true
+                    initRepositories(AppDatabase.getDatabase(this))
                 }
             }
         } catch (e: Exception) {
@@ -171,37 +168,7 @@ class AiAssistantApp : Application() {
         // 最终兜底：如果依然未初始化成功，确保 repository 被安全创建，杜绝闪退
         if (!isDatabaseInitialized) {
             try {
-                database = AppDatabase.getDatabase(this)
-                repository = AiRepository(
-                    folderDao = database.folderDao(),
-                    apiConfigDao = database.apiConfigDao(),
-                    conversationDao = database.conversationDao(),
-                    messageDao = database.messageDao(),
-                    usageStatDao = database.usageStatDao(),
-                    environmentVariableDao = database.environmentVariableDao(),
-                    promptTemplateDao = database.promptTemplateDao(),
-                    memoryDao = database.memoryDao(),
-                    conversationBranchDao = database.conversationBranchDao(),
-                    selectedModelDao = database.selectedModelDao(),
-                    cryptoManager = cryptoManager,
-                    personalizationManager = personalizationManager,
-                    tavilySearchManager = tavilySearchManager,
-                    echoToolHub = echoToolHub,
-                    worldBookDao = database.worldBookDao(),
-                    timelineNodeDao = database.timelineNodeDao()
-                )
-                roleplayRepository = com.aiassistant.data.repository.RoleplayRepository(
-                    characterProfileDao = database.characterProfileDao(),
-                    roleplayScenarioDao = database.roleplayScenarioDao(),
-                    roleplaySessionDao = database.roleplaySessionDao(),
-                    roleplayMemoryDao = database.roleplayMemoryDao(),
-                    characterTagDao = database.characterTagDao(),
-                    conversationDao = database.conversationDao(),
-                    messageDao = database.messageDao(),
-                    worldBookDao = database.worldBookDao(),
-                    memoryDao = database.memoryDao()
-                )
-                isDatabaseInitialized = true
+                initRepositories(AppDatabase.getDatabase(this))
             } catch (fatalEx: Exception) {
                 Log.e("AiAssistantApp", "Fatal fallback init failed", fatalEx)
             }

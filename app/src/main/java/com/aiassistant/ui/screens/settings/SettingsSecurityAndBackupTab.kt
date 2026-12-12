@@ -122,11 +122,12 @@ fun HiddenConversationsTab(
     val scope = rememberCoroutineScope()
     val lock = remember(context) { HiddenConversationLock(context) }
     var hasPassword by remember { mutableStateOf(lock.hasPassword()) }
-    var unlocked by remember { mutableStateOf(lock.isSessionUnlocked) }
+    val unlocked by HiddenConversationLock.isUnlockedFlow.collectAsState()
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
-    val hiddenConversations by repository.getHiddenConversations().collectAsState(initial = emptyList())
+    val hiddenConversationsFlow = remember { repository.getHiddenConversations() }
+    val hiddenConversations by hiddenConversationsFlow.collectAsState(initial = emptyList())
     var searchQuery by remember { mutableStateOf("") }
     var renamingConversation by remember { mutableStateOf<Conversation?>(null) }
     var renameTitle by remember { mutableStateOf("") }
@@ -179,7 +180,6 @@ fun HiddenConversationsTab(
                             pin != confirmPin -> message = "两次输入的密码不一致"
                             lock.setPassword(pin) -> {
                                 hasPassword = true
-                                unlocked = true
                                 pin = ""
                                 confirmPin = ""
                                 message = "密码已设置"
@@ -197,12 +197,17 @@ fun HiddenConversationsTab(
                     message = message,
                     onPinChange = { pin = it.onlySixDigits() },
                     onVerify = {
-                        if (lock.verify(pin)) {
-                            unlocked = true
-                            pin = ""
-                            message = null
-                        } else {
-                            message = "密码不正确"
+                        when (val res = lock.verifyDetailed(pin)) {
+                            HiddenConversationLock.VerifyResult.Success -> {
+                                pin = ""
+                                message = null
+                            }
+                            is HiddenConversationLock.VerifyResult.InvalidPin -> {
+                                message = "密码不正确（再错 ${res.remainingAttemptsBeforeLockout} 次将暂时锁定）"
+                            }
+                            is HiddenConversationLock.VerifyResult.LockedOut -> {
+                                message = "尝试次数过多，请 ${res.remainingSeconds} 秒后重试"
+                            }
                         }
                     }
                 )
@@ -222,7 +227,6 @@ fun HiddenConversationsTab(
                     TextButton(
                         onClick = {
                             lock.lockSession()
-                            unlocked = false
                         }
                     ) {
                         Icon(
@@ -582,28 +586,45 @@ fun BackupTab(
     contentPadding: PaddingValues = PaddingValues(16.dp)
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
-    var backups by remember { mutableStateOf(BackupManager.getBackupList(context)) }
+    val appScope = AiAssistantApp.instance.applicationScope
+    var backups by remember { mutableStateOf<List<BackupManager.BackupItem>>(emptyList()) }
     var isBackingUp by remember { mutableStateOf(false) }
+    var includeApiKeys by rememberSaveable { mutableStateOf(false) }
+    var includeHiddenConversations by rememberSaveable { mutableStateOf(false) }
+    var includeAttachments by rememberSaveable { mutableStateOf(false) }
     var showMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        backups = withContext(Dispatchers.IO) { BackupManager.getBackupList(context) }
+    }
     LaunchedEffect(showMessage) {
         showMessage?.let {
             snackbarHostState.showSnackbar(it)
             showMessage = null
         }
     }
+    fun currentOptions() = BackupManager.BackupOptions(
+        includeApiKeys = includeApiKeys,
+        includeHiddenConversations = includeHiddenConversations,
+        includeAttachments = includeAttachments
+    )
+
     val exportBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         uri?.let {
-            scope.launch {
-                // v2.7.3 流畅度：zip 打包+整文件拷贝迁 IO，UI 状态回写在 Main
-                isBackingUp = true
-                val result = withContext(Dispatchers.IO) { BackupManager.exportBackupToUri(context, it) }
-                isBackingUp = false
-                showMessage = if (result) "备份已导出到所选位置" else "备份导出失败"
-                backups = BackupManager.getBackupList(context)
+            if (isBackingUp) return@let
+            val opts = currentOptions()
+            appScope.launch {
+                withContext(Dispatchers.Main) { isBackingUp = true }
+                val result = withContext(Dispatchers.IO) { BackupManager.exportBackupToUri(context, it, opts) }
+                val updatedList = withContext(Dispatchers.IO) { BackupManager.getBackupList(context) }
+                withContext(Dispatchers.Main) {
+                    isBackingUp = false
+                    showMessage = if (result) "备份已导出到所选位置" else "备份导出失败"
+                    backups = updatedList
+                }
             }
         }
     }
@@ -611,18 +632,21 @@ fun BackupTab(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri?.let {
-            scope.launch {
-                // v2.7.3 流畅度：解压+逐表合并迁 IO，UI 状态回写在 Main
-                isBackingUp = true
+            if (isBackingUp) return@let
+            appScope.launch {
+                withContext(Dispatchers.Main) { isBackingUp = true }
                 val result = withContext(Dispatchers.IO) { BackupManager.restoreBackupFromUri(context, it) }
-                isBackingUp = false
-                showMessage = when (result) {
-                    is BackupManager.RestoreResult.Success ->
-                        result.warning?.let { "导入成功（$it）；请重启应用以加载恢复的设置" }
-                            ?: "导入成功，已合并备份数据；请重启应用以加载恢复的设置"
-                    is BackupManager.RestoreResult.Failure -> result.message
+                val updatedList = withContext(Dispatchers.IO) { BackupManager.getBackupList(context) }
+                withContext(Dispatchers.Main) {
+                    isBackingUp = false
+                    showMessage = when (result) {
+                        is BackupManager.RestoreResult.Success ->
+                            result.warning?.let { "导入成功（$it）" }
+                                ?: "导入成功，已合并备份数据与媒体设置"
+                        is BackupManager.RestoreResult.Failure -> result.message
+                    }
+                    backups = updatedList
                 }
-                backups = BackupManager.getBackupList(context)
             }
         }
     }
@@ -640,7 +664,7 @@ fun BackupTab(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = "定期备份可以防止数据丢失。建议在更新应用前备份数据。",
+                    text = "定期备份可以防止数据丢失。每日自动备份默认不包含明文 API 密钥、隐藏对话与附件原文件；下方可按需调整本次手动备份范围。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -648,18 +672,91 @@ fun BackupTab(
         }
 
         item {
+            SettingsGlassCard(hazeState = hazeState) {
+                Text(
+                    text = "本次备份包含范围",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("包含 API 密钥与私密环境变量", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "关闭时仅备份模型配置结构，避免明文密钥随备份外泄",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = includeApiKeys,
+                        onCheckedChange = { includeApiKeys = it },
+                        enabled = !isBackingUp
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("包含隐藏对话", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "关闭时跳过所有隐藏对话（隐私对话始终不参与备份）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = includeHiddenConversations,
+                        onCheckedChange = { includeHiddenConversations = it },
+                        enabled = !isBackingUp
+                    )
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("包含附件原文件", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "开启后一并打包本地持久化附件，换机后可离线预览（体积可能较大）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = includeAttachments,
+                        onCheckedChange = { includeAttachments = it },
+                        enabled = !isBackingUp
+                    )
+                }
+            }
+        }
+
+        item {
             Button(
                 onClick = {
-                    scope.launch {
-                        isBackingUp = true
-                        // v2.7.3 流畅度：zip 打包数据库迁 IO
-                        val result = withContext(Dispatchers.IO) { BackupManager.createBackup(context) }
-                        isBackingUp = false
-                        if (result != null) {
-                            showMessage = "备份成功！"
-                            backups = BackupManager.getBackupList(context)
-                        } else {
-                            showMessage = "备份失败"
+                    if (isBackingUp) return@Button
+                    val opts = currentOptions()
+                    appScope.launch {
+                        withContext(Dispatchers.Main) { isBackingUp = true }
+                        val result = withContext(Dispatchers.IO) { BackupManager.createBackup(context, opts) }
+                        val updatedList = withContext(Dispatchers.IO) { BackupManager.getBackupList(context) }
+                        withContext(Dispatchers.Main) {
+                            isBackingUp = false
+                            if (result != null) {
+                                showMessage = "备份成功！"
+                                backups = updatedList
+                            } else {
+                                showMessage = "备份失败"
+                            }
                         }
                     }
                 },
@@ -720,29 +817,41 @@ fun BackupTab(
                 )
             }
 
-            items(backups) { backup ->
+            items(items = backups, key = { it.filePath }) { backup ->
                 BackupItemCard(
                     hazeState = hazeState,
                     backup = backup,
+                    enabled = !isBackingUp,
                     onRestore = {
-                        scope.launch {
-                            // v2.7.3 流畅度：整库合并事务迁 IO，回 Main 更新提示
+                        if (isBackingUp) return@BackupItemCard
+                        appScope.launch {
+                            withContext(Dispatchers.Main) { isBackingUp = true }
                             val result = withContext(Dispatchers.IO) {
                                 BackupManager.restoreBackup(context, backup.filePath)
                             }
-                            showMessage = when (result) {
-                                is BackupManager.RestoreResult.Success -> {
-                                    val done = if (backup.fileName.endsWith(".json", ignoreCase = true)) "恢复成功！已成功导入该对话" else "恢复成功！请重启应用"
-                                    result.warning?.let { "$done（$it）" } ?: done
+                            withContext(Dispatchers.Main) {
+                                isBackingUp = false
+                                showMessage = when (result) {
+                                    is BackupManager.RestoreResult.Success -> {
+                                        val done = if (backup.fileName.endsWith(".json", ignoreCase = true)) "恢复成功！已成功导入该对话" else "恢复成功！已合并备份数据与媒体设置"
+                                        result.warning?.let { "$done（$it）" } ?: done
+                                    }
+                                    is BackupManager.RestoreResult.Failure -> result.message
                                 }
-                                is BackupManager.RestoreResult.Failure -> result.message
                             }
                         }
                     },
                     onDelete = {
-                        scope.launch {
-                            BackupManager.deleteBackup(backup.filePath)
-                            backups = BackupManager.getBackupList(context)
+                        if (isBackingUp) return@BackupItemCard
+                        appScope.launch {
+                            withContext(Dispatchers.Main) { isBackingUp = true }
+                            try {
+                                withContext(Dispatchers.IO) { BackupManager.deleteBackup(backup.filePath) }
+                                val updatedList = withContext(Dispatchers.IO) { BackupManager.getBackupList(context) }
+                                withContext(Dispatchers.Main) { backups = updatedList }
+                            } finally {
+                                withContext(Dispatchers.Main) { isBackingUp = false }
+                            }
                         }
                     },
                     onShare = {
@@ -763,6 +872,7 @@ fun BackupTab(
 fun BackupItemCard(
     hazeState: dev.chrisbanes.haze.HazeState,
     backup: BackupManager.BackupItem,
+    enabled: Boolean = true,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit
@@ -807,13 +917,13 @@ fun BackupItemCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = onShare) {
+            IconButton(onClick = onShare, enabled = enabled) {
                 Icon(Icons.Default.Share, contentDescription = "分享")
             }
-            IconButton(onClick = { showRestoreDialog = true }) {
+            IconButton(onClick = { showRestoreDialog = true }, enabled = enabled) {
                 Icon(Icons.Default.Restore, contentDescription = "恢复")
             }
-            IconButton(onClick = { showDeleteDialog = true }) {
+            IconButton(onClick = { showDeleteDialog = true }, enabled = enabled) {
                 Icon(
                     Icons.Default.Delete,
                     contentDescription = "删除",
@@ -982,17 +1092,36 @@ fun AboutTab(
 
 @Composable
 fun FeatureItem(text: String) {
+    val colonIndex = text.indexOf('：')
+    val styledText = remember(text) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            if (colonIndex in 1..32) {
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold))
+                append(text.substring(0, colonIndex + 1))
+                pop()
+                append(text.substring(colonIndex + 1))
+            } else {
+                append(text)
+            }
+        }
+    }
     Row(
-        modifier = Modifier.padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.Top
     ) {
         Icon(
             Icons.Default.CheckCircle,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier
+                .padding(top = 3.dp)
+                .size(16.dp),
             tint = MaterialTheme.colorScheme.primary
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text)
+        Text(
+            text = styledText,
+            style = MaterialTheme.typography.bodyMedium,
+            lineHeight = 22.sp
+        )
     }
 }

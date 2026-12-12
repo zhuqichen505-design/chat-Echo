@@ -495,14 +495,14 @@ class ApiChatExperienceUpgradesTest {
     fun roomV40DatabaseSupportsNewWorkbenchTablesAndPersonalizationToggle() {
         val ctx: Context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_38_39, AppDatabaseMigrations.MIGRATION_39_40, AppDatabaseMigrations.MIGRATION_40_41)
             .allowMainThreadQueries()
             .build()
         try {
             assertNotNull(db.storyChapterDao())
             assertNotNull(db.foreshadowingDao())
             assertNotNull(db.regexRuleDao())
-            assertEquals(40, db.openHelper.readableDatabase.version)
+            assertEquals(41, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -746,25 +746,35 @@ class ApiChatExperienceUpgradesTest {
     }
 
     @Test
-    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2921() {
+    fun aboutScreenCurrentUpdatesAndHighlightsReflectV2922UserFacingCopy() {
         val updates = com.aiassistant.ui.screens.settings.CurrentVersionUserUpdates
         val highlights = com.aiassistant.ui.screens.settings.CurrentFeatureHighlights
         assertTrue(updates.size >= 5)
-        assertTrue(updates.any { it.contains("客户端请求标识") && it.contains("Echo") && it.contains("极简隐身") && it.contains("Chatbox") })
-        assertTrue(updates.any { it.contains("极简隐身") && it.contains("Echo-Assistant") })
-        assertTrue(updates.any { it.contains("Chatbox") && it.contains("HTTP-Referer") && it.contains("X-Title") })
-        assertTrue(updates.any { it.contains("匿名 UUID") && it.contains("echo-conv-") })
-        assertTrue(updates.any { it.contains("OkHttp") && it.contains("v40") })
+        // 每项新功能/优化均面向用户说明改了什么以及如何使用，并明确列出修复问题
+        assertTrue(updates.any { it.contains("【新增】") && it.contains("备份") && it.contains("使用方法") })
+        assertTrue(updates.any { it.contains("【新增】") && it.contains("隐藏对话") && it.contains("1 分钟") && it.contains("使用方法") })
+        assertTrue(updates.any { it.contains("【优化】") && it.contains("联网搜索") && it.contains("使用方法") })
+        assertTrue(updates.any { it.contains("【优化】") && it.contains("PDF") && it.contains("使用方法") })
+        assertTrue(updates.any { it.contains("【优化】") && it.contains("转为普通对话") && it.contains("使用方法") })
+        assertTrue(updates.any { it.contains("【修复】") && it.contains("阅读排版") })
+        assertTrue(updates.any { it.contains("【修复】") && it.contains("记忆") && it.contains("世界书") })
 
-        assertTrue(highlights.size >= 13)
-        assertTrue(highlights.any { it.contains("全量可控开关体系") && it.contains("默认关闭") })
+        // 不出现晦涩开发术语
+        val forbiddenJargon = listOf("Room", "OkHttp", "PBKDF2", "ReDoS", "UUID", "CursorWindow", "HTTP-Referer", "FTS", "BM25", "RRF")
+        val allCopy = updates + highlights
+        forbiddenJargon.forEach { term ->
+            assertFalse("关于页面向用户文案不应出现晦涩术语 '$term'", allCopy.any { it.contains(term, ignoreCase = true) })
+        }
+
+        assertTrue(highlights.size >= 10)
+        assertTrue(highlights.any { it.contains("聚焦对话") && it.contains("侧栏工作台") && it.contains("会话、创作、统计和设置") })
         assertTrue(highlights.any { it.contains("多对话标签页") && it.contains("3 个对话") })
-        assertTrue(highlights.any { it.contains("全链路附件支持") && it.contains(".docx") && it.contains("点击预览") })
-        assertTrue(highlights.any { it.contains("OpenAI Responses") && it.contains("极简隐身") && it.contains("Chatbox") })
-        assertTrue(highlights.any { it.contains("原地 Diff 改写") })
-        assertTrue(highlights.any { it.contains("EPUB 3") })
-        assertTrue(highlights.any { it.contains("前缀缓存") })
-        assertTrue(highlights.any { it.contains("12 套独立工艺主题") && it.contains("实时缩微预览") })
+        assertTrue(highlights.any { it.contains("Word") && it.contains("PDF") && it.contains("预览") })
+        assertTrue(highlights.any { it.contains("极简隐身") && it.contains("Chatbox") })
+        assertTrue(highlights.any { it.contains("原地精修") })
+        assertTrue(highlights.any { it.contains("EPUB") })
+        assertTrue(highlights.any { it.contains("12 套") && it.contains("主题") })
+        assertTrue(highlights.any { it.contains("默认关闭") })
     }
 
     @Test

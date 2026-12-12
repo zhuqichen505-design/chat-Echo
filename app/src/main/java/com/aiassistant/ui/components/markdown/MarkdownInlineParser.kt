@@ -124,15 +124,64 @@ fun cleanLeadingStarArtifacts(raw: String): String {
     return s
 }
 
+    private const val MAX_RECURSION_DEPTH = 16
+
+    /** 仅允许安全的外部链接协议（http/https/mailto），阻断 javascript:/file:/content:/intent: 等潜在危险 URI。 */
+    fun isSafeExternalUrl(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.code < 0x20 }) return false
+        val lower = trimmed.lowercase(java.util.Locale.ROOT)
+        return lower.startsWith("https://") ||
+            lower.startsWith("http://") ||
+            lower.startsWith("mailto:")
+    }
+
+    private fun readHtmlEntityAt(text: String, start: Int): Pair<String, Int>? {
+        if (text.getOrNull(start) != '&') return null
+        val semi = text.indexOf(';', start + 1)
+        if (semi == -1 || semi - start > 10) return null
+        val entity = text.substring(start, semi + 1)
+        val decoded = when (entity.lowercase(java.util.Locale.ROOT)) {
+            "&nbsp;" -> " "
+            "&amp;" -> "&"
+            "&lt;" -> "<"
+            "&gt;" -> ">"
+            "&quot;" -> "\""
+            "&apos;", "&#39;" -> "'"
+            else -> return null
+        }
+        return decoded to (semi + 1)
+    }
+
+    private fun skipDanglingStarAfterClosingTag(text: String, start: Int): Int {
+        if (text.getOrNull(start) == '*' &&
+            text.getOrNull(start + 1) != '*' &&
+            text.indexOf('*', start + 1) == -1
+        ) {
+            return start + 1
+        }
+        return start
+    }
+
 /**
  * 行内 Markdown 与多格式富文本解析
  */
 fun parseInlineMarkdown(
     text: String,
     isReferenceItem: Boolean = false
+): AnnotatedString = parseInlineMarkdownInternal(text, isReferenceItem, depth = 0)
+
+private fun parseInlineMarkdownInternal(
+    text: String,
+    isReferenceItem: Boolean,
+    depth: Int
 ): AnnotatedString {
     val sanitized = cleanLeadingStarArtifacts(text)
-    val decoded = decodeHtmlEntities(sanitized)
+    if (depth >= MAX_RECURSION_DEPTH) {
+        return AnnotatedString(decodeHtmlEntities(sanitized))
+    }
+    val decoded = sanitized
+    val nextDepth = depth + 1
 
     return buildAnnotatedString {
         var i = 0
@@ -146,7 +195,7 @@ fun parseInlineMarkdown(
                     val parsedColor = parseInlineColor(colorValue)
                     if (separator != -1 && end != -1 && parsedColor != null) {
                         withStyle(SpanStyle(color = parsedColor)) {
-                            append(parseInlineMarkdown(decoded.substring(separator + 1, end)))
+                            append(parseInlineMarkdownInternal(decoded.substring(separator + 1, end), false, nextDepth))
                         }
                         i = end + 1
                     } else {
@@ -165,18 +214,14 @@ fun parseInlineMarkdown(
                         if (closeStart != -1) {
                             val innerContent = cleanLeadingStarArtifacts(decoded.substring(openEnd + 1, closeStart))
                             withStyle(SpanStyle(color = parsedColor)) {
-                                append(parseInlineMarkdown(innerContent))
+                                append(parseInlineMarkdownInternal(innerContent, false, nextDepth))
                             }
-                            var nextIdx = closeStart + "</font>".length
-                            while (nextIdx < decoded.length && (decoded[nextIdx] == '*' || decoded[nextIdx] == ' ')) {
-                                nextIdx++
-                            }
-                            i = nextIdx
+                            i = skipDanglingStarAfterClosingTag(decoded, closeStart + "</font>".length)
                         } else {
                             // 流式未闭合标签：对剩余文本应用颜色渲染
                             val innerContent = cleanLeadingStarArtifacts(decoded.substring(openEnd + 1))
                             withStyle(SpanStyle(color = parsedColor)) {
-                                append(parseInlineMarkdown(innerContent))
+                                append(parseInlineMarkdownInternal(innerContent, false, nextDepth))
                             }
                             i = decoded.length
                         }
@@ -186,14 +231,11 @@ fun parseInlineMarkdown(
                     }
                 }
 
-                // 孤立闭合标签 </font> 及后续残留的星号 (如 </font>*)
+                // 孤立闭合标签 </font> 及紧随的孤立残留星号 (如 </font>*)
                 decoded.startsWith("</font", i, ignoreCase = true) -> {
                     val closeEnd = decoded.indexOf('>', i)
-                    var nextIdx = if (closeEnd != -1) closeEnd + 1 else (i + 7).coerceAtMost(decoded.length)
-                    while (nextIdx < decoded.length && (decoded[nextIdx] == '*' || decoded[nextIdx] == ' ')) {
-                        nextIdx++
-                    }
-                    i = nextIdx
+                    val nextIdx = if (closeEnd != -1) closeEnd + 1 else (i + 7).coerceAtMost(decoded.length)
+                    i = skipDanglingStarAfterClosingTag(decoded, nextIdx)
                 }
 
                 // HTML <span style="...">text</span>
@@ -206,17 +248,13 @@ fun parseInlineMarkdown(
                         if (closeStart != -1) {
                             val innerContent = cleanLeadingStarArtifacts(decoded.substring(openEnd + 1, closeStart))
                             withStyle(SpanStyle(color = parsedColor)) {
-                                append(parseInlineMarkdown(innerContent))
+                                append(parseInlineMarkdownInternal(innerContent, false, nextDepth))
                             }
-                            var nextIdx = closeStart + "</span>".length
-                            while (nextIdx < decoded.length && (decoded[nextIdx] == '*' || decoded[nextIdx] == ' ')) {
-                                nextIdx++
-                            }
-                            i = nextIdx
+                            i = skipDanglingStarAfterClosingTag(decoded, closeStart + "</span>".length)
                         } else {
                             val innerContent = cleanLeadingStarArtifacts(decoded.substring(openEnd + 1))
                             withStyle(SpanStyle(color = parsedColor)) {
-                                append(parseInlineMarkdown(innerContent))
+                                append(parseInlineMarkdownInternal(innerContent, false, nextDepth))
                             }
                             i = decoded.length
                         }
@@ -226,14 +264,11 @@ fun parseInlineMarkdown(
                     }
                 }
 
-                // 孤立闭合标签 </span> 及后续残留的星号
+                // 孤立闭合标签 </span> 及紧随的孤立残留星号
                 decoded.startsWith("</span", i, ignoreCase = true) -> {
                     val closeEnd = decoded.indexOf('>', i)
-                    var nextIdx = if (closeEnd != -1) closeEnd + 1 else (i + 7).coerceAtMost(decoded.length)
-                    while (nextIdx < decoded.length && (decoded[nextIdx] == '*' || decoded[nextIdx] == ' ')) {
-                        nextIdx++
-                    }
-                    i = nextIdx
+                    val nextIdx = if (closeEnd != -1) closeEnd + 1 else (i + 7).coerceAtMost(decoded.length)
+                    i = skipDanglingStarAfterClosingTag(decoded, nextIdx)
                 }
 
                 // HTML <b> 或 <strong>
@@ -245,7 +280,7 @@ fun parseInlineMarkdown(
                     if (closeIndex != -1) {
                         val inner = decoded.substring(i + tagLen, closeIndex)
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                            append(parseInlineMarkdown(inner))
+                            append(parseInlineMarkdownInternal(inner, false, nextDepth))
                         }
                         i = closeIndex + closeTag.length
                     } else {
@@ -263,7 +298,7 @@ fun parseInlineMarkdown(
                     if (closeIndex != -1) {
                         val inner = decoded.substring(i + tagLen, closeIndex)
                         withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                            append(parseInlineMarkdown(inner))
+                            append(parseInlineMarkdownInternal(inner, false, nextDepth))
                         }
                         i = closeIndex + closeTag.length
                     } else {
@@ -278,7 +313,7 @@ fun parseInlineMarkdown(
                     if (closeIndex != -1) {
                         val inner = decoded.substring(i + 3, closeIndex)
                         withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
-                            append(parseInlineMarkdown(inner))
+                            append(parseInlineMarkdownInternal(inner, false, nextDepth))
                         }
                         i = closeIndex + "</u>".length
                     } else {
@@ -299,7 +334,7 @@ fun parseInlineMarkdown(
                     if (closeIndex != -1) {
                         val inner = decoded.substring(i + openLen, closeIndex)
                         withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                            append(parseInlineMarkdown(inner))
+                            append(parseInlineMarkdownInternal(inner, false, nextDepth))
                         }
                         i = closeIndex + closeTag.length
                     } else {
@@ -335,7 +370,7 @@ fun parseInlineMarkdown(
                     if (closeIndex != -1) {
                         val inner = decoded.substring(i + 6, closeIndex)
                         withStyle(SpanStyle(background = Color(0xFFFEF08A), color = Color(0xFF713F12))) {
-                            append(parseInlineMarkdown(inner))
+                            append(parseInlineMarkdownInternal(inner, false, nextDepth))
                         }
                         i = closeIndex + "</mark>".length
                     } else {
@@ -444,7 +479,7 @@ fun parseInlineMarkdown(
                     if (end != -1 && end > i + 4) {
                         val boldText = decoded.substring(i + 4, end)
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSynthesis = FontSynthesis.Weight)) {
-                            append(parseInlineMarkdown(boldText))
+                            append(parseInlineMarkdownInternal(boldText, false, nextDepth))
                         }
                         i = end + 4
                     } else {
@@ -488,7 +523,7 @@ fun parseInlineMarkdown(
                             SpanStyle(fontWeight = FontWeight.Bold, fontSynthesis = FontSynthesis.Weight)
                         }
                         withStyle(spanStyle) {
-                            append(parseInlineMarkdown(innerText))
+                            append(parseInlineMarkdownInternal(innerText, false, nextDepth))
                         }
                         i = effectiveEnd + closeLen
                     } else {
@@ -502,7 +537,7 @@ fun parseInlineMarkdown(
                     if (end != -1) {
                         val boldItalicText = decoded.substring(i + 3, end)
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontSynthesis = FontSynthesis.All)) {
-                            append(parseInlineMarkdown(boldItalicText))
+                            append(parseInlineMarkdownInternal(boldItalicText, false, nextDepth))
                         }
                         i = end + 3
                     } else {
@@ -516,7 +551,7 @@ fun parseInlineMarkdown(
                     if (end != -1) {
                         val boldItalicText = decoded.substring(i + 3, end)
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontSynthesis = FontSynthesis.All)) {
-                            append(parseInlineMarkdown(boldItalicText))
+                            append(parseInlineMarkdownInternal(boldItalicText, false, nextDepth))
                         }
                         i = end + 3
                     } else {
@@ -532,7 +567,7 @@ fun parseInlineMarkdown(
                     if (end != -1 && end > i + 2) {
                         val boldText = decoded.substring(i + 2, end)
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSynthesis = FontSynthesis.Weight)) {
-                            append(parseInlineMarkdown(boldText))
+                            append(parseInlineMarkdownInternal(boldText, false, nextDepth))
                         }
                         // 容错：若结尾多出一个星号（如 **text***），一同消费，避免留下孤立的星号
                         if (marker == "**" && end + 2 < decoded.length && decoded[end + 2] == '*') {
@@ -554,7 +589,7 @@ fun parseInlineMarkdown(
                     if (end != -1 && end > i + 1) {
                         val italicText = decoded.substring(i + 1, end)
                         withStyle(SpanStyle(fontStyle = FontStyle.Italic, fontSynthesis = FontSynthesis.Style)) {
-                            append(parseInlineMarkdown(italicText))
+                            append(parseInlineMarkdownInternal(italicText, false, nextDepth))
                         }
                         i = end + 1
                     } else {
@@ -570,7 +605,7 @@ fun parseInlineMarkdown(
                     if (end != -1) {
                         val strikethroughText = decoded.substring(i + 2, end)
                         withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                            append(parseInlineMarkdown(strikethroughText))
+                            append(parseInlineMarkdownInternal(strikethroughText, false, nextDepth))
                         }
                         i = end + 2
                     } else {
@@ -643,24 +678,44 @@ fun parseInlineMarkdown(
                     }
                 }
 
-                // Markdown 链接 [text](url)
+                // Markdown 链接 [text](url)（仅对安全协议挂载可点击 URL 注解，危险协议纯文本展示）
                 decoded.startsWith("[", i) -> {
                     val link = readMarkdownLink(decoded, i)
                     if (link != null) {
-                        pushStringAnnotation(tag = "URL", annotation = link.destination)
-                        withStyle(
-                            SpanStyle(
-                                color = Color(0xFF6BA4F8),
-                                fontWeight = FontWeight.Medium,
-                                textDecoration = TextDecoration.Underline
-                            )
-                        ) {
-                            append(if (link.label.matches(NUMERIC_CITATION_LABEL_REGEX)) "[${link.label.removePrefix("^")}]" else link.label)
+                        val safeDest = decodeHtmlEntities(link.destination.trim())
+                        val displayLabel = decodeHtmlEntities(
+                            if (link.label.matches(NUMERIC_CITATION_LABEL_REGEX)) "[${link.label.removePrefix("^")}]" else link.label
+                        )
+                        if (isSafeExternalUrl(safeDest)) {
+                            pushStringAnnotation(tag = "URL", annotation = safeDest)
+                            withStyle(
+                                SpanStyle(
+                                    color = Color(0xFF6BA4F8),
+                                    fontWeight = FontWeight.Medium,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            ) {
+                                append(displayLabel)
+                            }
+                            pop()
+                        } else {
+                            append(displayLabel)
                         }
-                        pop()
                         i = link.endExclusive
                     } else {
                         append(decoded[i])
+                        i++
+                    }
+                }
+
+                // HTML 实体解码（在标签解析后仅作用于普通文本，避免 &lt;font&gt; 被激活为标签或污染行内代码）
+                decoded[i] == '&' -> {
+                    val entity = readHtmlEntityAt(decoded, i)
+                    if (entity != null) {
+                        append(entity.first)
+                        i = entity.second
+                    } else {
+                        append('&')
                         i++
                     }
                 }

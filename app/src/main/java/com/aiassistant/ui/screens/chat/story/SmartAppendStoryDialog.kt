@@ -177,7 +177,8 @@ fun SmartAppendStoryDialog(
     var isSaving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
 
-    val apiConfigs by repository.getAllApiConfigs().collectAsState(initial = emptyList())
+    val apiConfigsFlow = remember(repository) { repository.getAllApiConfigs() }
+    val apiConfigs by apiConfigsFlow.collectAsState(initial = emptyList())
     val enabledConfigs = remember(apiConfigs) { apiConfigs.filter { it.isEnabled } }
     var selectedConfig by remember { mutableStateOf<com.aiassistant.domain.model.ApiConfig?>(null) }
     var configMenu by remember { mutableStateOf(false) }
@@ -306,7 +307,8 @@ fun SmartAppendStoryDialog(
             confirmButton = {
                 EchoPrimaryButton(
                     onClick = {
-                        analyzeJob = scope.launch {
+                        lateinit var currentJob: kotlinx.coroutines.Job
+                        currentJob = scope.launch {
                             val config = enabledConfigs.firstOrNull { it.id == selectedConfig?.id } ?: return@launch
                             isAnalyzing = true
                             progressStatus = "正在提取人设与世界观..."
@@ -327,9 +329,13 @@ fun SmartAppendStoryDialog(
                             } catch (e: Exception) {
                                 Toast.makeText(context, "分析失败: ${e.message}", Toast.LENGTH_LONG).show()
                             } finally {
-                                isAnalyzing = false
+                                if (analyzeJob === currentJob) {
+                                    isAnalyzing = false
+                                    analyzeJob = null
+                                }
                             }
                         }
+                        analyzeJob = currentJob
                     },
                     enabled = inputText.isNotBlank() && !isAnalyzing && canAnalyze
                 ) {

@@ -251,8 +251,13 @@ object WorldBookImport {
             else -> com.aiassistant.domain.model.WorldBookSelectiveLogic.AND_ANY.code
         }
 
-        val hasSlashRegex = keys.any { it.startsWith("/") && it.lastIndexOf('/') > 1 }
-        val useRegex = readBoolFromEither("useRegex", "use_regex", "regex") ?: hasSlashRegex
+        // 仅当全部关键词均为内联 /pattern/flags 时才自动启用词条级 useRegex；
+        // 混合普通文本关键词（如 "C++"）与内联正则时，由 WorldBookActivation 按键级别单独解析正则，不误伤普通关键词。
+        val allKeysAreInlineRegex = keys.isNotEmpty() && keys.all { key ->
+            val trimmed = key.trim()
+            trimmed.length >= 3 && trimmed.startsWith("/") && trimmed.lastIndexOf('/') > 0
+        }
+        val useRegex = readBoolFromEither("useRegex", "use_regex", "regex") ?: allKeysAreInlineRegex
         val caseSensitive = readBoolFromEither("caseSensitive", "case_sensitive") ?: false
         val matchWholeWords = readBoolFromEither("matchWholeWords", "match_whole_words") ?: false
         val useProbability = readBoolFromEither("useProbability", "use_probability") ?: true
@@ -418,6 +423,7 @@ object WorldBookImport {
 
     private fun readKeys(obj: JsonObject, key: String): List<String> {
         val value = obj.get(key) ?: return emptyList()
+        if (value.isJsonNull) return emptyList()
         require(value.isJsonArray) { "$key 必须是字符串数组" }
         require(value.asJsonArray.size() <= 256) { "单个词条最多支持 256 个关键词" }
         return value.asJsonArray.map {

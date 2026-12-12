@@ -14,12 +14,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Echo 动效令牌 (EchoMotion)
@@ -91,31 +92,53 @@ object EchoMotion {
 }
 
 /**
+ * 进程级单实例「移除动画」系统设置监听器：避免每个列表气泡/指示器各自注册一个 ContentObserver。
+ */
+private object EchoReducedMotionMonitor {
+    private val _reducedMotion = MutableStateFlow(false)
+    @Volatile
+    private var registeredResolver: android.content.ContentResolver? = null
+
+    fun observe(context: android.content.Context): StateFlow<Boolean> {
+        val appContext = context.applicationContext ?: context
+        val resolver = appContext.contentResolver
+        if (registeredResolver !== resolver) {
+            synchronized(this) {
+                if (registeredResolver !== resolver) {
+                    val read: () -> Boolean = {
+                        runCatching {
+                            Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+                        }.getOrDefault(false)
+                    }
+                    _reducedMotion.value = read()
+                    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) {
+                            _reducedMotion.value = read()
+                        }
+                    }
+                    runCatching {
+                        resolver.registerContentObserver(
+                            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                            false,
+                            observer
+                        )
+                    }
+                    registeredResolver = resolver
+                }
+            }
+        }
+        return _reducedMotion.asStateFlow()
+    }
+}
+
+/**
  * 全局降级开关：系统"移除动画"无障碍设置开启（动画时长缩放 = 0）时，
  * 一切装饰性动效归零（保留状态变化本身）。方案 §2.2 三档降级之"关闭"档。
  */
 @Composable
 fun rememberReducedMotion(): Boolean {
-    val resolver = LocalContext.current.contentResolver
-    fun readSetting(): Boolean = runCatching {
-        Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }.getOrDefault(false)
-    var reducedMotion by remember(resolver) { mutableStateOf(readSetting()) }
-    DisposableEffect(resolver) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                reducedMotion = readSetting()
-            }
-        }
-        val registered = runCatching {
-            resolver.registerContentObserver(
-                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer
-            )
-        }.isSuccess
-        reducedMotion = readSetting()
-        onDispose {
-            if (registered) resolver.unregisterContentObserver(observer)
-        }
-    }
+    val context = LocalContext.current
+    val flow = remember(context) { EchoReducedMotionMonitor.observe(context) }
+    val reducedMotion by flow.collectAsState()
     return reducedMotion
 }

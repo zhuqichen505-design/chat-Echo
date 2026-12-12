@@ -32,8 +32,8 @@ class DeviceHardwareManager(private val context: Context) {
             availableStorageGb = storage.first,
             totalStorageGb = storage.second,
             networkType = network,
-            deviceModel = " ",
-            androidVersion = "Android  (API )"
+            deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android 设备" },
+            androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
         )
     }
 

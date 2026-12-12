@@ -185,7 +185,8 @@ data class Attachment(
     val processingNote: String? = null,
     val payloadMimeType: String? = null,
     val localFilePath: String? = null,
-    val textFilePath: String? = null
+    val textFilePath: String? = null,
+    val renderedPageImagePaths: List<String>? = null
 )
 
 // 正在回复时的排队消息模型（需求 6）
@@ -197,7 +198,13 @@ data class QueuedMessage(
 )
 
 // API使用统计
-@Entity(tableName = "api_usage_stats")
+@Entity(
+    tableName = "api_usage_stats",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["provider"])
+    ]
+)
 data class ApiUsageStat(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -434,7 +441,11 @@ data class TimelineNode(
 // 会话分支
 @Entity(
     tableName = "conversation_branches",
-    indices = [Index(value = ["parentConversationId"])]
+    indices = [
+        Index(value = ["parentConversationId"]),
+        Index(value = ["childConversationId"]),
+        Index(value = ["branchMessageId"])
+    ]
 )
 data class ConversationBranch(
     @PrimaryKey(autoGenerate = true)

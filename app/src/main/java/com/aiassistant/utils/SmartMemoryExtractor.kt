@@ -352,7 +352,7 @@ object SmartMemoryExtractor {
         var prevText = ""
         while (prevText != text) {
             prevText = text
-            text = text.replace(Regex("""^[\s*\-•\d+.\s]+"""), "").trim()
+            text = text.replace(Regex("""^(?:\s*(?:\d{1,3}[.、)）]\s*|[-*•·]\s*))+"""), "").trim()
             text = text.trim('[', ']', '【', '】', '`', '"', '\'', '“', '”', '，', ',', '。', '.', '；', ';', ':', '：')
             text = text.replace(prefixRegex, "").trim()
             text = text.replace(fillerRegex, "").trim()

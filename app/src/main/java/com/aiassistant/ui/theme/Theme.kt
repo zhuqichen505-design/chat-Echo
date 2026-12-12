@@ -762,7 +762,8 @@ fun AiApiAssistantTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
+            val activity = view.context.findActivitySafely() ?: return@SideEffect
+            val window = activity.window
             window.statusBarColor = android.graphics.Color.TRANSPARENT
             window.navigationBarColor = android.graphics.Color.TRANSPARENT
             WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -781,4 +782,10 @@ fun AiApiAssistantTheme(
             content = content
         )
     }
+}
+
+private tailrec fun android.content.Context.findActivitySafely(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivitySafely()
+    else -> null
 }

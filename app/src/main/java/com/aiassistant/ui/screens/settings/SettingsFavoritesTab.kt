@@ -29,6 +29,7 @@ import com.aiassistant.ui.components.EchoGlassPagePanelShape
 import com.aiassistant.ui.components.EchoGlassSubPanelShape
 import com.aiassistant.utils.FavoriteMessage
 import com.aiassistant.utils.FavoriteStore
+import com.aiassistant.utils.HiddenConversationLock
 import dev.chrisbanes.haze.HazeState
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,6 +39,7 @@ import java.util.Locale
  * 设置 · 收藏：汇总所有对话的收藏消息，点击跳回对应对话与消息位置。
  *
  * 收藏快照只用于列表预览；跳转依赖 messageId，消息被删除时对话页会提示“该消息已不存在”。
+ * 隐藏对话的收藏仅在隐藏锁已解锁时展示，锁定时自动隐藏避免越权泄露与跳转。
  */
 @Composable
 fun FavoritesTab(
@@ -47,11 +49,36 @@ fun FavoritesTab(
     onNavigateToMessage: (conversationId: Long, messageId: Long) -> Unit
 ) {
     val favorites by FavoriteStore.favorites.collectAsState()
+    val isHiddenUnlocked by HiddenConversationLock.isUnlockedFlow.collectAsState()
     val context = LocalContext.current
     LaunchedEffect(Unit) { FavoriteStore.ensureLoaded(context) }
-    val conversations by AiAssistantApp.instance.repository.getAllConversations()
-        .collectAsState(initial = emptyList())
-    val titles = remember(conversations) { conversations.associate { it.id to it.title } }
+    val allConversationsFlow = remember { AiAssistantApp.instance.repository.getAllConversations() }
+    val hiddenConversationsFlow = remember { AiAssistantApp.instance.repository.getHiddenConversations() }
+    val conversations by allConversationsFlow.collectAsState(initial = emptyList())
+    val hiddenConversations by hiddenConversationsFlow.collectAsState(initial = emptyList())
+
+    val visibleConversationIds = remember(conversations, hiddenConversations, isHiddenUnlocked) {
+        buildSet {
+            conversations.forEach { add(it.id) }
+            if (isHiddenUnlocked) {
+                hiddenConversations.forEach { add(it.id) }
+            }
+        }
+    }
+    val hiddenConversationIds = remember(hiddenConversations) {
+        hiddenConversations.mapTo(HashSet()) { it.id }
+    }
+    val visibleFavorites = remember(favorites, visibleConversationIds) {
+        favorites.filter { it.conversationId in visibleConversationIds }
+    }
+    val titles = remember(conversations, hiddenConversations, isHiddenUnlocked) {
+        buildMap {
+            conversations.forEach { put(it.id, it.title) }
+            if (isHiddenUnlocked) {
+                hiddenConversations.forEach { put(it.id, it.title) }
+            }
+        }
+    }
     val timeFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
 
     LazyColumn(
@@ -59,7 +86,7 @@ fun FavoritesTab(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (favorites.isEmpty()) {
+        if (visibleFavorites.isEmpty()) {
             item(key = "favorites_empty") {
                 EchoGlassCard(modifier = Modifier.fillMaxWidth(), shape = EchoGlassPagePanelShape) {
                     Column(
@@ -68,7 +95,11 @@ fun FavoritesTab(
                     ) {
                         Text("还没有收藏", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "在对话中点击输入或回复下方的星标即可收藏；这里可以统一查看并跳回原位置。",
+                            if (!isHiddenUnlocked && favorites.any { it.conversationId in hiddenConversationIds }) {
+                                "当前无可显示的普通对话收藏；隐藏对话中的收藏在解锁后自动显示。"
+                            } else {
+                                "在对话中点击输入或回复下方的星标即可收藏；这里可以统一查看并跳回原位置。"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -78,13 +109,13 @@ fun FavoritesTab(
         } else {
             item(key = "favorites_count") {
                 Text(
-                    text = "共 ${favorites.size} 条收藏",
+                    text = "共 ${visibleFavorites.size} 条收藏",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp)
                 )
             }
-            items(items = favorites, key = { it.messageId }) { favorite ->
+            items(items = visibleFavorites, key = { it.messageId }) { favorite ->
                 FavoriteRow(
                     favorite = favorite,
                     conversationTitle = titles[favorite.conversationId].orEmpty(),

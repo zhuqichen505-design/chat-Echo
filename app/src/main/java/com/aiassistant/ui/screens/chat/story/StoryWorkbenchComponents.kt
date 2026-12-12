@@ -784,10 +784,19 @@ private fun StyleDnaExtractDialog(
     var sampleText by remember { mutableStateOf("") }
     var isExtracting by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var activeRequestId by remember { mutableIntStateOf(0) }
+    var isDisposed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { isDisposed = true }
+    }
 
     EchoGlassDialog(
         hazeState = hazeState,
-        onDismissRequest = { if (!isExtracting) onDismiss() },
+        onDismissRequest = {
+            activeRequestId++
+            isExtracting = false
+            onDismiss()
+        },
         title = { Text("粘贴样章提炼文风 DNA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -810,9 +819,11 @@ private fun StyleDnaExtractDialog(
             Button(
                 enabled = !isExtracting && sampleText.trim().length >= 80,
                 onClick = {
+                    val reqId = ++activeRequestId
                     isExtracting = true
                     errorMsg = null
                     onExtract(sampleText) { res ->
+                        if (isDisposed || reqId != activeRequestId) return@onExtract
                         isExtracting = false
                         res.onFailure { errorMsg = it.message ?: "提炼失败" }
                     }
@@ -822,7 +833,13 @@ private fun StyleDnaExtractDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !isExtracting, onClick = onDismiss) { Text("取消") }
+            TextButton(
+                onClick = {
+                    activeRequestId++
+                    isExtracting = false
+                    onDismiss()
+                }
+            ) { Text(if (isExtracting) "取消等待" else "取消") }
         }
     )
 }
@@ -836,7 +853,7 @@ fun StoryChaptersAndForeshadowingTab(
     bookTitle: String,
     studioState: StoryStudioState,
     studioActions: StoryStudioActions,
-    onJumpBackToStory: () -> Unit
+    onJumpBackToStory: (() -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -856,7 +873,10 @@ fun StoryChaptersAndForeshadowingTab(
             scope.launch(Dispatchers.IO) {
                 runCatching {
                     val md = studioActions.onBuildMarkdownExport()
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(md.toByteArray(Charsets.UTF_8)) }
+                    val outputStream = checkNotNull(context.contentResolver.openOutputStream(uri)) {
+                        "无法打开目标文件输出流"
+                    }
+                    outputStream.use { it.write(md.toByteArray(Charsets.UTF_8)) }
                 }.onSuccess {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, "已导出 Markdown 书稿", Toast.LENGTH_SHORT).show()
@@ -877,7 +897,10 @@ fun StoryChaptersAndForeshadowingTab(
             scope.launch(Dispatchers.IO) {
                 runCatching {
                     val bytes = studioActions.onBuildEpubExport()
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    val outputStream = checkNotNull(context.contentResolver.openOutputStream(uri)) {
+                        "无法打开目标文件输出流"
+                    }
+                    outputStream.use { it.write(bytes) }
                 }.onSuccess {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, "已导出 EPUB 电子书", Toast.LENGTH_SHORT).show()
@@ -1095,8 +1118,9 @@ fun StoryChaptersAndForeshadowingTab(
                         if (isActive) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 FilledTonalButton(onClick = {
-                                    onJumpBackToStory()
-                                    studioActions.onContinueByBeat()
+                                    onJumpBackToStory {
+                                        studioActions.onContinueByBeat()
+                                    }
                                 }) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))

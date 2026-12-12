@@ -243,16 +243,40 @@ object AvatarManager {
         }
     }
 
+    private fun openUriStream(context: Context, uri: Uri): java.io.InputStream? {
+        return if (uri.scheme == "file") {
+            uri.path?.let { File(it).takeIf { f -> f.isFile }?.inputStream() }
+                ?: context.contentResolver.openInputStream(uri)
+        } else {
+            context.contentResolver.openInputStream(uri)
+        }
+    }
+
+    /** Two-pass downsampled decode to prevent OOM when reading large photos from content/file URIs. */
+    fun decodeDownsampledBitmapFromUri(context: Context, uri: Uri, maxSidePx: Int = 512): Bitmap? {
+        val safeMax = maxSidePx.coerceAtLeast(64)
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            openUriStream(context, uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            } ?: return@runCatching null
+            val width = bounds.outWidth
+            val height = bounds.outHeight
+            if (width <= 0 || height <= 0) return@runCatching null
+            var sampleSize = 1
+            while ((width / sampleSize) > safeMax * 2 || (height / sampleSize) > safeMax * 2) {
+                sampleSize *= 2
+            }
+            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            openUriStream(context, uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOptions)
+            }
+        }.getOrNull()
+    }
+
     private fun saveAvatarFromUri(context: Context, uri: Uri, fileName: String): Boolean {
         return try {
-            val inputStream = if (uri.scheme == "file") {
-                uri.path?.let { File(it).inputStream() } ?: context.contentResolver.openInputStream(uri)
-            } else {
-                context.contentResolver.openInputStream(uri)
-            }
-            val bitmap = BitmapFactory.decodeStream(inputStream)
-            inputStream?.close()
-            if (bitmap == null) return false
+            val bitmap = decodeDownsampledBitmapFromUri(context, uri, maxSidePx = 512) ?: return false
 
             // 压缩并转换为Base64
             val resized = Bitmap.createScaledBitmap(bitmap, 256, 256, true)

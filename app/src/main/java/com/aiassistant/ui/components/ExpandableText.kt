@@ -26,8 +26,8 @@ fun ExpandableText(
     expandLabel: String = "展开",
     collapseLabel: String = "收起"
 ) {
-    var isExpanded by remember { mutableStateOf(false) }
-    var hasOverflow by remember { mutableStateOf(false) }
+    var isExpanded by remember(text) { mutableStateOf(false) }
+    var hasOverflow by remember(text, collapsedMaxLines) { mutableStateOf(false) }
 
     Column(modifier = modifier.animateContentSize(com.aiassistant.ui.theme.EchoMotion.Spring.gentle())) {
         Text(
@@ -37,8 +37,8 @@ fun ExpandableText(
             maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { textLayoutResult ->
-                if (!isExpanded && textLayoutResult.hasVisualOverflow) {
-                    hasOverflow = true
+                if (!isExpanded) {
+                    hasOverflow = textLayoutResult.hasVisualOverflow
                 }
             }
         )

@@ -1,10 +1,10 @@
 package com.aiassistant.tools.search
 
+import com.aiassistant.data.remote.RetrofitClient
 import com.aiassistant.utils.WebSearchBundle
 import com.aiassistant.utils.WebSearchDocument
 import com.google.gson.JsonParser
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 class SearxngSearchEngine(private val instanceUrl: () -> String) : WebSearchProvider {
     override val engineType = SearchEngineType.SEARXNG
     override fun isReady() = instanceUrl().isNotBlank()
-    private val client = com.aiassistant.data.remote.HttpAccessPolicy.guard(OkHttpClient.Builder())
+    private val client = RetrofitClient.restHttpClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
 
     override fun search(query: String, maxResults: Int): Result<WebSearchBundle> = runCatching {
@@ -38,12 +38,18 @@ class SearxngSearchEngine(private val instanceUrl: () -> String) : WebSearchProv
     }
 
     companion object {
-        fun parseResults(body: String): List<WebSearchDocument> =
-            JsonParser.parseString(body).asJsonObject.getAsJsonArray("results")?.mapNotNull { item ->
-                val obj = item.asJsonObject
-                val url = obj.get("url")?.asString.orEmpty()
+        fun parseResults(body: String): List<WebSearchDocument> {
+            val root = runCatching { JsonParser.parseString(body) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+                ?: return emptyList()
+            val arr = root.get("results")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+            return arr.mapNotNull { item ->
+                val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val url = obj.get("url")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
                 if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
-                WebSearchDocument(obj.get("title")?.asString.orEmpty().ifBlank { url }, url, obj.get("content")?.asString.orEmpty().take(1500))
-            }.orEmpty()
+                val title = obj.get("title")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().ifBlank { url }
+                val content = obj.get("content")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().take(1500)
+                WebSearchDocument(title, url, content)
+            }
+        }
     }
 }

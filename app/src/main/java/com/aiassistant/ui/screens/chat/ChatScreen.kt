@@ -250,16 +250,43 @@ fun ChatScreen(
         mutableStateOf(ChatTabBarState(primaryId = conversationId))
     }
     var isBarsHidden by rememberSaveable(conversationId) { mutableStateOf(false) }
-    val allConversations by AiAssistantApp.instance.repository.getAllConversations().collectAsState(initial = emptyList())
-    val hiddenConversations by AiAssistantApp.instance.repository.getHiddenConversations().collectAsState(initial = emptyList())
+    val repository = remember { AiAssistantApp.instance.repository }
+    val allConversationsFlow = remember(repository) { repository.getAllConversations() }
+    val hiddenConversationsFlow = remember(repository) { repository.getHiddenConversations() }
+    val allConversationsState by allConversationsFlow.collectAsState(initial = null)
+    val hiddenConversationsState by hiddenConversationsFlow.collectAsState(initial = null)
+    val allConversations = allConversationsState.orEmpty()
+    val hiddenConversations = hiddenConversationsState.orEmpty()
     val generatingIds by com.aiassistant.data.repository.ChatGenerationManager.generatingIds.collectAsState()
-    LaunchedEffect(allConversations, hiddenConversations) {
-        if (allConversations.isNotEmpty() || hiddenConversations.isNotEmpty()) {
-            val existingIds = buildSet {
-                allConversations.forEach { add(it.id) }
-                hiddenConversations.forEach { add(it.id) }
+    LaunchedEffect(allConversationsState, hiddenConversationsState) {
+        if (allConversationsState != null && hiddenConversationsState != null) {
+            val listedIds = buildSet {
+                allConversationsState!!.forEach { add(it.id) }
+                hiddenConversationsState!!.forEach { add(it.id) }
             }
-            tabState = ChatTabBarReducer.reconcileWithExistingIds(tabState, existingIds)
+            val missingTabIds = tabState.tabIds.filter { it !in listedIds }
+            val preservedPrivateOrLiveIds = if (missingTabIds.isNotEmpty()) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    missingTabIds.filter { id ->
+                        runCatching { repository.getConversationById(id) != null }.getOrDefault(false)
+                    }.toSet()
+                }
+            } else emptySet()
+            tabState = ChatTabBarReducer.reconcileWithExistingIds(tabState, listedIds, preservedPrivateOrLiveIds)
+        }
+    }
+
+    fun cleanupClosedTabIds(closedIds: Collection<Long>) {
+        if (closedIds.isEmpty()) return
+        AiAssistantApp.instance.applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            closedIds.forEach { closedId ->
+                runCatching {
+                    val conv = repository.getConversationById(closedId)
+                    if (conv != null && com.aiassistant.utils.HiddenConversationLock.isPrivateConversationTags(conv.tags)) {
+                        repository.destroyPrivateConversation(closedId)
+                    }
+                }
+            }
         }
     }
 
@@ -314,7 +341,9 @@ fun ChatScreen(
                     tabState = ChatTabBarReducer.selectTab(tabState, index)
                 },
                 onCloseTabBar = {
+                    val closedIds = tabState.tabIds.filter { it != tabState.activeConversationId }
                     tabState = ChatTabBarReducer.closeTabBar(tabState)
+                    cleanupClosedTabIds(closedIds)
                 },
                 onOpenInNewTab = { targetId ->
                     openConversationInNewTab(targetId)
@@ -351,10 +380,19 @@ fun ChatScreen(
                     tabState = ChatTabBarReducer.selectTab(tabState, index)
                 },
                 onCloseTab = { index ->
-                    tabState = ChatTabBarReducer.closeTab(tabState, index)
+                    val closedId = tabState.tabIds.getOrNull(index)
+                    val next = ChatTabBarReducer.closeTab(tabState, index)
+                    if (next != tabState) {
+                        tabState = next
+                        if (closedId != null && closedId !in next.tabIds) {
+                            cleanupClosedTabIds(listOf(closedId))
+                        }
+                    }
                 },
                 onCloseTabBar = {
+                    val closedIds = tabState.tabIds.filter { it != tabState.activeConversationId }
                     tabState = ChatTabBarReducer.closeTabBar(tabState)
+                    cleanupClosedTabIds(closedIds)
                 },
                 onDismiss = { showTabPickerDialog = false }
             )
@@ -475,8 +513,10 @@ private fun ChatScreenContent(
     val timelineCheckpoint by viewModel.timelineCheckpoint.collectAsState()
 
     val roleplayRepo = remember { com.aiassistant.AiAssistantApp.instance.roleplayRepository }
-    val allAvailableCharacters by roleplayRepo.getAllCharacters().collectAsState(initial = emptyList())
-    val allAvailableScenarios by roleplayRepo.getAllScenarios().collectAsState(initial = emptyList())
+    val allCharactersFlow = remember(roleplayRepo) { roleplayRepo.getAllCharacters() }
+    val allScenariosFlow = remember(roleplayRepo) { roleplayRepo.getAllScenarios() }
+    val allAvailableCharacters by allCharactersFlow.collectAsState(initial = emptyList())
+    val allAvailableScenarios by allScenariosFlow.collectAsState(initial = emptyList())
 
     var inputText by remember(conversationId) { mutableStateOf(ChatViewModel.getDraft(conversationId)) }
     var activeQuotedText by remember { mutableStateOf<String?>(null) }
@@ -610,7 +650,7 @@ private fun ChatScreenContent(
         }
     }
 
-    fun addAttachments(uris: List<Uri>, forceOcr: Boolean = false) {
+    fun addAttachments(uris: List<Uri>) {
         if (uris.isEmpty() || isProcessingAttachments) return
         scope.launch {
             isProcessingAttachments = true
@@ -627,7 +667,6 @@ private fun ChatScreenContent(
                         context = context,
                         uri = uri,
                         modelName = modelName,
-                        forceOcr = forceOcr,
                         supportsImageInputOverride = supportsImageOverride,
                         onProgress = { progress ->
                             scope.launch { attachmentStatus = progress }
@@ -640,7 +679,8 @@ private fun ChatScreenContent(
                 selectedAttachments = selectedAttachments + newAttachments
                 attachmentStatus = when {
                     newAttachments.isEmpty() -> "附件处理失败"
-                    newAttachments.any { it.processingNote?.contains("OCR") == true } -> "已添加 ${newAttachments.size} 个附件（含 OCR 识别）"
+                    newAttachments.any { it.processingNote?.contains("不支持视觉") == true } -> "当前模型不支持图片识别，请切换视觉模型"
+                    newAttachments.any { it.processingNote?.contains("请切换视觉模型") == true } -> "检测到扫描版 PDF，请切换视觉模型以识别页面内容"
                     else -> "已添加 ${newAttachments.size} 个附件"
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -665,12 +705,6 @@ private fun ChatScreenContent(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         addAttachments(uris)
-    }
-
-    val ocrImagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris: List<Uri> ->
-        addAttachments(uris, forceOcr = true)
     }
 
     val bottomFollowTolerancePx = with(LocalDensity.current) { 12.dp.roundToPx() }
@@ -1240,7 +1274,7 @@ private fun ChatScreenContent(
                                 inputText
                             }
                             val editSource = pendingEditSource
-                            if (editSource != null) {
+                            val sendAccepted = if (editSource != null) {
                                 preserveScrollForBranchGeneration = true
                                 val targetAssistantGroupId = editSource.variantGroupId
                                     ?.let { pairedVariantGroupId(it) }
@@ -1272,12 +1306,14 @@ private fun ChatScreenContent(
                                     displayMessages.lastOrNull { it.message.role == "assistant" && !it.message.isExcluded &&
                                         it.message.content.isNotBlank() && !AiRepository.isErrorPlaceholderMessage(it.message.content) }?.message?.id)
                             }
-                            inputText = ""
-                            activeQuotedText = null
-                            ChatViewModel.saveDraft(conversationId, "")
-                            pendingEditSource = null
-                            selectedAttachments = emptyList()
-                            attachmentStatus = null
+                            if (sendAccepted) {
+                                inputText = ""
+                                activeQuotedText = null
+                                ChatViewModel.saveDraft(conversationId, "")
+                                pendingEditSource = null
+                                selectedAttachments = emptyList()
+                                attachmentStatus = null
+                            }
                         }
                     },
                     isGenerating = isGenerating,
@@ -1293,10 +1329,6 @@ private fun ChatScreenContent(
                     attachmentStatus = attachmentStatus,
                     onPickFile = { filePickerLauncher.launch(arrayOf("*/*")) },
                     onPickImage = { imagePickerLauncher.launch(arrayOf("image/*")) },
-                    onOcrImages = {
-                        attachmentStatus = "请选择需要OCR的图片"
-                        ocrImagePickerLauncher.launch(arrayOf("image/*"))
-                    },
                     enableWebSearch = tempSettings.enableWebSearch,
                     onWebSearchChange = { enabled ->
                         viewModel.updateTempSettings(tempSettings.copy(enableWebSearch = enabled))
@@ -1559,10 +1591,17 @@ private fun ChatScreenContent(
                                         {
                                             preserveScrollForBranchGeneration = true
                                             autoFollowOutput = false
-                                            val targetGroupId = displayItem.groupId ?: message.variantGroupId ?: "reply_${message.id}"
+                                            val isErrorPlaceholder = AiRepository.isErrorPlaceholderMessage(message.content)
+                                            val targetGroupId = if (isErrorPlaceholder) {
+                                                message.variantGroupId
+                                            } else {
+                                                displayItem.groupId ?: message.variantGroupId ?: "reply_${message.id}"
+                                            }
                                             streamingBranchGroupId = targetGroupId
-                                            variantSelections.remove(targetGroupId)
-                                            pairedVariantGroupId(targetGroupId)?.let { variantSelections.remove(it) }
+                                            targetGroupId?.let { gid ->
+                                                variantSelections.remove(gid)
+                                                pairedVariantGroupId(gid)?.let { variantSelections.remove(it) }
+                                            }
                                             viewModel.regenerateLastMessage(message)
                                         }
                                     } else null,
@@ -2473,7 +2512,7 @@ private fun ChatScreenContent(
             onClearTimeline = { viewModel.clearTimeline() },
             isReconcilingTimeline = isReconcilingTimeline,
             reconcileTimelineProgress = timelineReconcileProgress,
-            hasSavedTimelineDraft = liveReconcileDraft != null || viewModel.hasTimelineDraft(),
+            hasSavedTimelineDraft = liveReconcileDraft != null,
             checkpoint = timelineCheckpoint,
             newMessagesCountSinceCheckpoint = viewModel.getNewMessagesCountSinceCheckpoint(),
             onStartTimelineReconciliation = { viewModel.startTimelineReconciliation(startFromDraft = false, fromCheckpoint = false) },
@@ -2502,6 +2541,9 @@ private fun ChatScreenContent(
             onModelSelected = { viewModel.switchModel(it) },
             onSavePromptTemplate = { name, content ->
                 viewModel.savePromptTemplate(name, content)
+            },
+            onSavePromptTemplateDetailed = { name, content, description, category ->
+                viewModel.savePromptTemplate(name, content, description, category)
             },
             onModelAvatarChanged = { modelAvatarRevision++ },
             onConvertToRoleplay = {
@@ -2842,7 +2884,6 @@ private fun ChatScreenContent(
                     val saveJob = viewModel.saveStorySettings(charIds, scenarioId, mode, plotSummary, settings, prompt)
                     saveJob.join()
                     val saved = !saveJob.isCancelled
-                    if (saved) showStoryManagerDialog = false
                     onComplete(saved)
                 }
             },
@@ -2949,7 +2990,7 @@ private fun ChatScreenContent(
             knowledge = com.aiassistant.ui.screens.chat.story.StoryKnowledgeState(
                 memories = sessionMemories, timeline = timelineNodes, currentTime = uiState.currentStoryTime,
                 isExtracting = isReconcilingTimeline, extractionProgress = timelineReconcileProgress,
-                hasDraft = liveReconcileDraft != null || viewModel.hasTimelineDraft(),
+                hasDraft = liveReconcileDraft != null,
                 checkpoint = timelineCheckpoint, newMessageCount = viewModel.getNewMessagesCountSinceCheckpoint()
             ),
             knowledgeActions = com.aiassistant.ui.screens.chat.story.StoryKnowledgeActions(
@@ -3210,11 +3251,7 @@ private fun ChatScreenContent(
             activeModeChips = tempSettings.activeModeChips,
             onDismiss = { showDirectorNoteQuickDialog = false },
             onSave = { note, chips ->
-                viewModel.updateDirectorNote(note)
-                val oldChips = tempSettings.activeModeChips.orEmpty().split(",").filter { it.isNotBlank() }.toSet()
-                val newChips = chips.orEmpty().split(",").filter { it.isNotBlank() }.toSet()
-                (oldChips - newChips).forEach { viewModel.toggleModeChip(it) }
-                (newChips - oldChips).forEach { viewModel.toggleModeChip(it) }
+                viewModel.updateDirectorNoteAndModeChips(note, chips)
             }
         )
     }

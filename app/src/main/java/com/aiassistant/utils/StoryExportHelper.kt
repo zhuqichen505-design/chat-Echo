@@ -3,6 +3,10 @@ package com.aiassistant.utils
 import com.aiassistant.domain.model.Message
 import com.aiassistant.domain.model.StoryChapter
 import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -28,10 +32,11 @@ object StoryExportHelper {
         messages: List<Message>,
         includeUserPrompts: Boolean = false
     ): List<RenderedChapter> {
-        val storyMessages = messages.filter {
-            !it.isExcluded && it.content.isNotBlank() &&
-                (it.role == "assistant" || (includeUserPrompts && it.role == "user"))
-        }.sortedWith(compareBy<Message> { it.createdAt }.thenBy { it.id })
+        val allOrderedMessages = messages.sortedWith(compareBy<Message> { it.createdAt }.thenBy { it.id })
+        fun isExportable(m: Message): Boolean =
+            !m.isExcluded && m.content.isNotBlank() &&
+                (m.role == "assistant" || (includeUserPrompts && m.role == "user"))
+        val storyMessages = allOrderedMessages.filter(::isExportable)
 
         if (chapters.isEmpty()) {
             val body = storyMessages.map { formatMessageForBook(it) }
@@ -50,20 +55,22 @@ object StoryExportHelper {
         val rendered = mutableListOf<RenderedChapter>()
 
         for ((idx, ch) in ordered.withIndex()) {
-            val slice = when {
+            // 先在全量有序消息上定位章节起止锚点，再过滤可导出正文，防止锚点落在用户指令/排除消息上导致整章丢失
+            val rawSlice = when {
                 ch.startMessageId != null && ch.endMessageId != null -> {
-                    val sIdx = storyMessages.indexOfFirst { it.id == ch.startMessageId }
-                    val eIdx = storyMessages.indexOfLast { it.id == ch.endMessageId }
-                    if (sIdx >= 0 && eIdx >= sIdx) storyMessages.subList(sIdx, eIdx + 1) else emptyList()
+                    val sIdx = allOrderedMessages.indexOfFirst { it.id == ch.startMessageId }
+                    val eIdx = allOrderedMessages.indexOfLast { it.id == ch.endMessageId }
+                    if (sIdx >= 0 && eIdx >= sIdx) allOrderedMessages.subList(sIdx, eIdx + 1) else emptyList()
                 }
                 ch.startMessageId != null -> {
-                    val sIdx = storyMessages.indexOfFirst { it.id == ch.startMessageId }
+                    val sIdx = allOrderedMessages.indexOfFirst { it.id == ch.startMessageId }
                     val nextStartId = ordered.getOrNull(idx + 1)?.startMessageId
-                    val nextIdx = nextStartId?.let { nid -> storyMessages.indexOfFirst { it.id == nid } }?.takeIf { it > sIdx }
-                    if (sIdx >= 0) storyMessages.subList(sIdx, nextIdx ?: storyMessages.size) else emptyList()
+                    val nextIdx = nextStartId?.let { nid -> allOrderedMessages.indexOfFirst { it.id == nid } }?.takeIf { it > sIdx }
+                    if (sIdx >= 0) allOrderedMessages.subList(sIdx, nextIdx ?: allOrderedMessages.size) else emptyList()
                 }
                 else -> emptyList()
             }
+            val slice = rawSlice.filter(::isExportable)
             slice.forEach { claimedIds += it.id }
             val paragraphs = slice.map { formatMessageForBook(it) }.ifEmpty {
                 listOfNotNull(ch.summary.takeIf { it.isNotBlank() } ?: ch.outline.takeIf { it.isNotBlank() })
@@ -103,7 +110,7 @@ object StoryExportHelper {
                 append("> 作者：").append(author).append("\n\n")
             }
             for (ch in rendered) {
-                append("## 第 ").append(ch.index).append(" 章 ").append(ch.title).append("\n\n")
+                append("## ").append(formatChapterHeading(ch)).append("\n\n")
                 if (includeOutlines && ch.outline.isNotBlank()) {
                     append("> 细纲：").append(ch.outline.trim().replace("\n", "\n> ")).append("\n\n")
                 }
@@ -169,7 +176,7 @@ object StoryExportHelper {
             // 4. 各章节 XHTML
             rendered.forEachIndexed { idx, ch ->
                 val fileName = "chapter_${idx + 1}.xhtml"
-                val heading = "第 ${ch.index} 章 ${ch.title}"
+                val heading = formatChapterHeading(ch)
                 val bodyHtml = ch.paragraphs.flatMap { block ->
                     block.split(Regex("\n+")).map { it.trim() }.filter { it.isNotEmpty() }
                 }.joinToString("\n") { line ->
@@ -197,7 +204,7 @@ object StoryExportHelper {
 
             // 5. 目录 nav.xhtml
             val navItems = rendered.mapIndexed { idx, ch ->
-                """    <li><a href="chapter_${idx + 1}.xhtml">${escapeXml("第 ${ch.index} 章 ${ch.title}")}</a></li>"""
+                """    <li><a href="chapter_${idx + 1}.xhtml">${escapeXml(formatChapterHeading(ch))}</a></li>"""
             }.joinToString("\n")
             writeUtf8Entry(
                 zos,
@@ -226,6 +233,9 @@ object StoryExportHelper {
             val spineItems = rendered.indices.joinToString("\n") { idx ->
                 """    <itemref idref="ch${idx + 1}"/>"""
             }
+            val modifiedIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date())
             writeUtf8Entry(
                 zos,
                 "OEBPS/content.opf",
@@ -237,6 +247,7 @@ object StoryExportHelper {
                     <dc:title>${escapeXml(safeTitle)}</dc:title>
                     <dc:creator>${escapeXml(author.ifBlank { "Echo" })}</dc:creator>
                     <dc:language>zh-CN</dc:language>
+                    <meta property="dcterms:modified">$modifiedIso</meta>
                   </metadata>
                   <manifest>
                     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
@@ -262,10 +273,30 @@ object StoryExportHelper {
     private fun formatMessageForBook(message: Message): String =
         if (message.role == "user") "【写作指令】${message.content.trim()}" else message.content.trim()
 
-    private fun escapeXml(text: String): String = text
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&apos;")
+    private fun formatChapterHeading(ch: RenderedChapter): String {
+        val trimmed = ch.title.trim()
+        val hasOwnNumber = Regex("""^(?:第\s*[0-9一二三四五六七八九十百千万]+\s*[章节回卷]|Chapter\s+\d+)""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(trimmed)
+        return if (hasOwnNumber) trimmed else "第 ${ch.index} 章 $trimmed"
+    }
+
+    private fun escapeXml(text: String): String = buildString(text.length) {
+        for (ch in text) {
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&apos;")
+                '\t', '\n', '\r' -> append(ch)
+                else -> {
+                    val code = ch.code
+                    // 仅保留 XML 1.0 合法字符，剔除非法控制字符避免 EPUB 阅读器解析失败
+                    if (code >= 0x20 && code != 0xFFFE && code != 0xFFFF) {
+                        append(ch)
+                    }
+                }
+            }
+        }
+    }
 }

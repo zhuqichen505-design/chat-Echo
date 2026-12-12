@@ -33,8 +33,8 @@ object ModelFetchErrorFormatter {
     private val htmlTagRegex = Regex("""<[^>]+>""")
     private val whitespaceRegex = Regex("""\s+""")
     private val bearerTokenRegex = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}""")
-    private val skKeyRegex = Regex("""\bsk-[A-Za-z0-9_-]{8,}\b""")
-    private val kvSecretRegex = Regex("""(?i)\b(api[_-]?key|token|authorization)\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{8,}["']?""")
+    private val skKeyRegex = Regex("""\b(?:sk|AIza|gsk_|xai-|hf_|tvly-|exa-)[A-Za-z0-9_-]{8,}\b""")
+    private val kvSecretRegex = Regex("""(?i)["']?(api[_-]?key|token|authorization|secret|x-api-key)["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{8,}["']?""")
 
     fun format(error: Throwable): String {
         val chain = generateSequence(error) { it.cause }.take(16).toList()

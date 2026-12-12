@@ -1,5 +1,6 @@
 package com.aiassistant.ui.screens.chat.story
 
+import androidx.annotation.Keep
 import com.aiassistant.domain.model.*
 import com.aiassistant.ui.screens.chat.TempChatSettings
 import com.aiassistant.ui.screens.chat.mergeChatSettingsDraft
@@ -79,6 +80,7 @@ data class StoryKnowledgeActions(
     val cancelExtraction: () -> Unit
 )
 
+@Keep
 internal data class StoryWorkspaceDraft(
     val characterIds: Set<Long>,
     val scenarioId: Long?,

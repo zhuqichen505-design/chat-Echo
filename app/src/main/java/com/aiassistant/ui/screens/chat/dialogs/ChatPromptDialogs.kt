@@ -344,7 +344,8 @@ fun SaveTemplateDialog(
     hazeState: dev.chrisbanes.haze.HazeState,
     content: String,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
+    onSave: (String, String) -> Unit,
+    onSaveDetailed: ((name: String, content: String, description: String?, category: String) -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -355,7 +356,10 @@ fun SaveTemplateDialog(
         onDismissRequest = onDismiss,
         title = { Text("保存为模板") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -375,9 +379,12 @@ fun SaveTemplateDialog(
                 )
 
                 // 分类选择
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("分类", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf("general", "coding", "writing", "analysis", "education").forEach { cat ->
                             val selected = category == cat
                             FilterChip(
@@ -404,7 +411,15 @@ fun SaveTemplateDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name, content) },
+                onClick = {
+                    val trimmedName = name.trim()
+                    val trimmedDesc = description.trim().ifBlank { null }
+                    if (onSaveDetailed != null) {
+                        onSaveDetailed(trimmedName, content, trimmedDesc, category)
+                    } else {
+                        onSave(trimmedName, content)
+                    }
+                },
                 enabled = name.isNotBlank()
             ) {
                 Text("保存")

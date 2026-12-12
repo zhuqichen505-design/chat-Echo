@@ -96,9 +96,14 @@ fun TransientLazyListScrollbar(
     val scope = rememberCoroutineScope()
     var scrollJob by remember { mutableStateOf<Job?>(null) }
     var heightPx by remember { mutableIntStateOf(0) }
-    val layoutInfo = listState.layoutInfo
-    val totalItems = layoutInfo.totalItemsCount
-    val visibleItems = layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+    val scrollMetrics by remember(listState) {
+        androidx.compose.runtime.derivedStateOf {
+            val info = listState.layoutInfo
+            info.totalItemsCount to info.visibleItemsInfo.size.coerceAtLeast(1)
+        }
+    }
+    val totalItems = scrollMetrics.first
+    val visibleItems = scrollMetrics.second
     var isDragging by remember { mutableStateOf(false) }
     val shouldShow = (visible || isDragging) && totalItems > visibleItems
     var stableVisibleItems by remember(totalItems, heightPx) { mutableIntStateOf(0) }

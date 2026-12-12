@@ -57,6 +57,10 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch {
             repository.getAllFolders().collect { folderList ->
                 _folders.value = folderList
+                val currentSelected = _selectedFolderId.value
+                if (currentSelected != null && currentSelected > 0L && folderList.none { it.id == currentSelected }) {
+                    _selectedFolderId.value = null
+                }
             }
         }
 

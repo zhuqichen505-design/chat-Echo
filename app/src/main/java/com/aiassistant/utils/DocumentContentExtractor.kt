@@ -931,9 +931,12 @@ object DocumentContentExtractor {
         }
         if (fatSectorIds.isEmpty()) return null
 
-        // 2. 构建主 FAT 表
+        // 2. 构建主 FAT 表（用 Long 乘法与上限防止整数溢出与 OOM）
         val entriesPerSector = sectorSize / 4
-        val fat = IntArray(fatSectorIds.size * entriesPerSector) { freeSect }
+        val totalFatEntriesLong = fatSectorIds.size.toLong() * entriesPerSector.toLong()
+        val maxFatEntries = 1_048_576L
+        if (totalFatEntriesLong <= 0L || totalFatEntriesLong > maxFatEntries) return null
+        val fat = IntArray(totalFatEntriesLong.toInt()) { freeSect }
         fatSectorIds.forEachIndexed { idx, sid ->
             val sec = readSectorBytes(sid) ?: return@forEachIndexed
             val secBuf = ByteBuffer.wrap(sec).order(ByteOrder.LITTLE_ENDIAN)
@@ -943,22 +946,25 @@ object DocumentContentExtractor {
             }
         }
 
-        fun readFatChain(startSector: Int, expectedLength: Long? = null): ByteArray {
+        fun readFatChain(startSector: Int, expectedLength: Long? = null, maxBytes: Long = MAX_ZIP_TOTAL_BYTES): ByteArray {
+            val effectiveLimit = if (expectedLength != null && expectedLength >= 0L) {
+                minOf(expectedLength, maxBytes)
+            } else {
+                maxBytes
+            }
             val out = ByteArrayOutputStream()
             var sid = startSector
             val visited = hashSetOf<Int>()
             while (sid >= 0 && sid < fat.size && sid != endOfChain && sid != freeSect && visited.add(sid)) {
                 val sec = readSectorBytes(sid) ?: break
-                out.write(sec)
-                if (expectedLength != null && out.size() >= expectedLength) break
+                val remaining = effectiveLimit - out.size().toLong()
+                if (remaining <= 0L) break
+                val toWrite = minOf(sec.size.toLong(), remaining).toInt()
+                out.write(sec, 0, toWrite)
+                if (out.size().toLong() >= effectiveLimit) break
                 sid = fat[sid]
             }
-            val raw = out.toByteArray()
-            return if (expectedLength != null && expectedLength >= 0 && raw.size > expectedLength) {
-                raw.copyOf(expectedLength.toInt())
-            } else {
-                raw
-            }
+            return out.toByteArray()
         }
 
         // 3. 解析 Directory 条目
@@ -1004,6 +1010,7 @@ object DocumentContentExtractor {
             return readFatChain(targetStartSector, targetSize)
         }
 
+        if (rootSize < 0L || rootSize > MAX_ZIP_TOTAL_BYTES) return null
         val miniStream = readFatChain(rootStartSector, rootSize)
         val miniFatBytes = readFatChain(firstMiniFatSector)
         val miniFatBuf = ByteBuffer.wrap(miniFatBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -1013,15 +1020,17 @@ object DocumentContentExtractor {
         var msid = targetStartSector
         val visitedMini = hashSetOf<Int>()
         while (msid >= 0 && msid < miniFat.size && msid != endOfChain && msid != freeSect && visitedMini.add(msid)) {
-            val offset = msid * miniSectorSize
-            if (offset < 0 || offset >= miniStream.size) break
+            val offsetLong = msid.toLong() * miniSectorSize.toLong()
+            if (offsetLong < 0L || offsetLong >= miniStream.size.toLong()) break
+            val offset = offsetLong.toInt()
             val avail = minOf(miniSectorSize, miniStream.size - offset)
-            out.write(miniStream, offset, avail)
-            if (out.size() >= targetSize) break
+            val remaining = targetSize - out.size().toLong()
+            if (remaining <= 0L) break
+            out.write(miniStream, offset, minOf(avail.toLong(), remaining).toInt())
+            if (out.size().toLong() >= targetSize) break
             msid = miniFat[msid]
         }
-        val raw = out.toByteArray()
-        return if (raw.size > targetSize) raw.copyOf(targetSize.toInt()) else raw
+        return out.toByteArray()
     }
 
     /**

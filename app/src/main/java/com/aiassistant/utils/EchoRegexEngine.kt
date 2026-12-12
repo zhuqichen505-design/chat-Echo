@@ -101,21 +101,23 @@ object EchoRegexEngine {
             val regex = compile(rule.pattern) ?: continue
             runCatching {
                 if (rule.renderAsCard) {
-                    val matches = regex.findAll(current).toList()
+                    val matches = BoundedRegex.findAllGroupValues(regex, current)
                     if (matches.isNotEmpty()) {
-                        for (m in matches) {
-                            val body = (if (m.groupValues.size > 1) m.groupValues[1] else m.value).trim()
-                            if (body.isNotBlank()) {
-                                cards += ExtractedVisualCard(
-                                    title = rule.cardTitle?.takeIf { it.isNotBlank() } ?: rule.name,
-                                    body = body
+                        val nextContent = BoundedRegex.replace(regex, current, rule.replacement)
+                        val ruleCards = matches.mapNotNull { groups ->
+                            val body = (if (groups.size > 1) groups[1] else groups[0]).trim()
+                            body.takeIf { it.isNotBlank() }?.let {
+                                ExtractedVisualCard(
+                                    title = rule.cardTitle?.takeIf { t -> t.isNotBlank() } ?: rule.name,
+                                    body = it
                                 )
                             }
                         }
-                        current = regex.replace(current, rule.replacement)
+                        current = nextContent
+                        cards += ruleCards
                     }
                 } else {
-                    current = regex.replace(current, rule.replacement)
+                    current = BoundedRegex.replace(regex, current, rule.replacement)
                 }
             }
         }
@@ -143,16 +145,23 @@ object EchoRegexEngine {
         for (rule in active) {
             val regex = compile(rule.pattern) ?: continue
             runCatching {
-                current = regex.replace(current, rule.replacement)
+                current = BoundedRegex.replace(regex, current, rule.replacement)
             }
         }
         return current.replace(Regex("\n{3,}"), "\n\n").trim().ifBlank { rawContent }
     }
 
-    fun isValidRegex(pattern: String): Boolean =
-        pattern.isNotBlank() && runCatching { Regex(pattern) }.isSuccess
+    fun isValidRegex(pattern: String): Boolean {
+        if (pattern.isBlank() || pattern.length > BoundedRegex.MAX_PATTERN_LENGTH) return false
+        return runCatching {
+            val slashMatch = parseOptionalSlashFlags(pattern)
+            if (slashMatch != null) Regex(slashMatch.first, slashMatch.second)
+            else Regex(pattern)
+        }.isSuccess
+    }
 
     fun compile(rawPattern: String): Regex? {
+        if (rawPattern.isBlank() || rawPattern.length > BoundedRegex.MAX_PATTERN_LENGTH) return null
         synchronized(regexCache) {
             if (regexCache.containsKey(rawPattern)) return regexCache[rawPattern]
         }

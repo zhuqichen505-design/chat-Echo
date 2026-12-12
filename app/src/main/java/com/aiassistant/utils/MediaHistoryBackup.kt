@@ -9,10 +9,16 @@ internal object MediaHistoryBackup {
     private val avatarHistory = Regex("user_avatar_history_[a-f0-9]{64}\\.dat")
     private val backgroundHistory = Regex("background_history_[a-f0-9]{64}\\.img")
     private val apiAvatar = Regex("model_avatar_api_[0-9]+\\.dat")
+    private val characterAvatar = Regex("character_avatar_[a-fA-F0-9\\-]+\\.png")
+    private val conversationAvatar = Regex("conversation_avatar_[0-9]+_[a-fA-F0-9\\-]+\\.png")
 
     fun isMediaFile(name: String): Boolean = name in setOf(
         "user_avatar.dat", "model_avatar.dat", "home_background.jpg", "chat_background.jpg"
-    ) || apiAvatar.matches(name) || avatarHistory.matches(name) || backgroundHistory.matches(name)
+    ) || apiAvatar.matches(name) ||
+        avatarHistory.matches(name) ||
+        backgroundHistory.matches(name) ||
+        characterAvatar.matches(name) ||
+        conversationAvatar.matches(name)
 
     fun exportDeleted(context: Context): JsonObject = JsonObject().apply {
         for ((key, pattern) in listOf("avatar_history" to avatarHistory, "background_history" to backgroundHistory)) {

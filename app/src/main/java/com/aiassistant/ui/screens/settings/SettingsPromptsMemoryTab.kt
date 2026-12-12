@@ -125,13 +125,13 @@ fun PromptsMemoryTab(
     val coroutineScope = rememberCoroutineScope()
 
     var settings by remember { mutableStateOf(manager.getSettings()) }
-    var globalPrompt by remember(settings) { mutableStateOf(settings.globalSystemPrompt) }
-    var globalSystemPromptEnabled by remember(settings) { mutableStateOf(settings.globalSystemPromptEnabled) }
-    var globalRoleplayPrompt by remember(settings) { mutableStateOf(settings.globalRoleplayPrompt) }
-    var globalRoleplayPromptEnabled by remember(settings) { mutableStateOf(settings.globalRoleplayPromptEnabled) }
-    var defaultAssistantBasePromptEnabled by remember(settings) { mutableStateOf(settings.defaultAssistantBasePromptEnabled) }
-    var personalizationEnabled by remember(settings) { mutableStateOf(settings.enabled) }
-    var instruction by remember(settings) {
+    var globalPrompt by remember { mutableStateOf(settings.globalSystemPrompt) }
+    var globalSystemPromptEnabled by remember { mutableStateOf(settings.globalSystemPromptEnabled) }
+    var globalRoleplayPrompt by remember { mutableStateOf(settings.globalRoleplayPrompt) }
+    var globalRoleplayPromptEnabled by remember { mutableStateOf(settings.globalRoleplayPromptEnabled) }
+    var defaultAssistantBasePromptEnabled by remember { mutableStateOf(settings.defaultAssistantBasePromptEnabled) }
+    var personalizationEnabled by remember { mutableStateOf(settings.enabled) }
+    var instruction by remember {
         mutableStateOf(
             listOf(
                 settings.aboutUser,
@@ -143,19 +143,19 @@ fun PromptsMemoryTab(
                 .joinToString("\n\n")
         )
     }
-    var autoMemoryEnabled by remember(settings) { mutableStateOf(settings.autoMemoryEnabled) }
-    var structuredSoulEnabled by remember(settings) { mutableStateOf(settings.structuredSoulEnabled) }
-    var soulIdentity by remember(settings) { mutableStateOf(settings.soulIdentity) }
-    var soulToneStyle by remember(settings) { mutableStateOf(settings.soulToneStyle) }
-    var soulBoundaries by remember(settings) { mutableStateOf(settings.soulBoundaries) }
-    var ordinaryChatToneToolsEnabled by remember(settings) { mutableStateOf(settings.ordinaryChatToneToolsEnabled) }
-    var macroEngineEnabled by remember(settings) { mutableStateOf(settings.macroEngineEnabled) }
-    var regexEngineEnabled by remember(settings) { mutableStateOf(settings.regexEngineEnabled) }
-    var showStoryStudioHud by remember(settings) { mutableStateOf(settings.showStoryStudioHud) }
-    var enableChapterBeatInjection by remember(settings) { mutableStateOf(settings.enableChapterBeatInjection) }
-    var enableForeshadowingInjection by remember(settings) { mutableStateOf(settings.enableForeshadowingInjection) }
-    var enableCodexProgressionInjection by remember(settings) { mutableStateOf(settings.enableCodexProgressionInjection) }
-    var enableStyleDnaInjection by remember(settings) { mutableStateOf(settings.enableStyleDnaInjection) }
+    var autoMemoryEnabled by remember { mutableStateOf(settings.autoMemoryEnabled) }
+    var structuredSoulEnabled by remember { mutableStateOf(settings.structuredSoulEnabled) }
+    var soulIdentity by remember { mutableStateOf(settings.soulIdentity) }
+    var soulToneStyle by remember { mutableStateOf(settings.soulToneStyle) }
+    var soulBoundaries by remember { mutableStateOf(settings.soulBoundaries) }
+    var ordinaryChatToneToolsEnabled by remember { mutableStateOf(settings.ordinaryChatToneToolsEnabled) }
+    var macroEngineEnabled by remember { mutableStateOf(settings.macroEngineEnabled) }
+    var regexEngineEnabled by remember { mutableStateOf(settings.regexEngineEnabled) }
+    var showStoryStudioHud by remember { mutableStateOf(settings.showStoryStudioHud) }
+    var enableChapterBeatInjection by remember { mutableStateOf(settings.enableChapterBeatInjection) }
+    var enableForeshadowingInjection by remember { mutableStateOf(settings.enableForeshadowingInjection) }
+    var enableCodexProgressionInjection by remember { mutableStateOf(settings.enableCodexProgressionInjection) }
+    var enableStyleDnaInjection by remember { mutableStateOf(settings.enableStyleDnaInjection) }
     var isMemoryTraceExpanded by remember { mutableStateOf(false) }
     var isRegexRulesExpanded by remember { mutableStateOf(false) }
     var isRebuildingFts by remember { mutableStateOf(false) }
@@ -310,9 +310,9 @@ fun PromptsMemoryTab(
     val embeddingEligibleConfigs = remember(allApiConfigs) {
         allApiConfigs.filter { it.isEnabled && it.apiType != "anthropic" }
     }
-    var embeddingEnabled by remember(settings) { mutableStateOf(settings.embeddingEnabled) }
-    var embeddingApiConfigId by remember(settings) { mutableStateOf(settings.embeddingApiConfigId) }
-    var embeddingModel by remember(settings) { mutableStateOf(settings.embeddingModel) }
+    var embeddingEnabled by remember { mutableStateOf(settings.embeddingEnabled) }
+    var embeddingApiConfigId by remember { mutableStateOf(settings.embeddingApiConfigId) }
+    var embeddingModel by remember { mutableStateOf(settings.embeddingModel) }
     var showEmbeddingConfigDropdown by remember { mutableStateOf(false) }
     var isBuildingEmbeddings by remember { mutableStateOf(false) }
     var embeddingStatusText by remember { mutableStateOf<String?>(null) }
@@ -324,11 +324,11 @@ fun PromptsMemoryTab(
     }
 
     // M1/M3/容错压缩高级选项状态
-    var memoryWriteMode by remember(settings) { mutableStateOf(settings.memoryWriteMode) }
-    var enableSettingContinuityAnchor by remember(settings) { mutableStateOf(settings.enableSettingContinuityAnchor) }
-    var enablePlotChunkRecall by remember(settings) { mutableStateOf(settings.enablePlotChunkRecall) }
-    var sensitiveCompressionMode by remember(settings) { mutableStateOf(settings.sensitiveCompressionMode) }
-    var useAuxiliaryModelForCompression by remember(settings) { mutableStateOf(settings.useAuxiliaryModelForCompression) }
+    var memoryWriteMode by remember { mutableStateOf(settings.memoryWriteMode) }
+    var enableSettingContinuityAnchor by remember { mutableStateOf(settings.enableSettingContinuityAnchor) }
+    var enablePlotChunkRecall by remember { mutableStateOf(settings.enablePlotChunkRecall) }
+    var sensitiveCompressionMode by remember { mutableStateOf(settings.sensitiveCompressionMode) }
+    var useAuxiliaryModelForCompression by remember { mutableStateOf(settings.useAuxiliaryModelForCompression) }
 
     fun saveAdvancedMemorySettings(
         newWriteMode: String = memoryWriteMode,
@@ -1154,18 +1154,29 @@ fun PromptsMemoryTab(
                                             isBuildingEmbeddings = true
                                             embeddingLastError = null
                                             embeddingStatusText = "正在测试嵌入模型并构建全量向量索引..."
-                                            val result = repository.rebuildGlobalMemoryEmbeddings { done, total ->
-                                                embeddingStatusText = "正在构建向量索引：$done / $total..."
-                                            }
-                                            isBuildingEmbeddings = false
-                                            result.onSuccess { stats ->
-                                                embeddingStatusText = stats.message
-                                                embeddingLastError = stats.lastError
-                                                savedMessage = "全量向量索引已就绪（${stats.dimension} 维）"
-                                            }.onFailure { err ->
-                                                embeddingStatusText = err.message ?: "向量索引构建失败"
-                                                embeddingLastError = err.message
-                                                savedMessage = err.message ?: "向量索引构建失败，聊天仍将自动使用本地检索"
+                                            try {
+                                                val result = repository.rebuildGlobalMemoryEmbeddings { done, total ->
+                                                    coroutineScope.launch(Dispatchers.Main) {
+                                                        embeddingStatusText = "正在构建向量索引：$done / $total..."
+                                                    }
+                                                }
+                                                result.onSuccess { stats ->
+                                                    embeddingStatusText = stats.message
+                                                    embeddingLastError = stats.lastError
+                                                    savedMessage = "全量向量索引已就绪（${stats.dimension} 维）"
+                                                }.onFailure { err ->
+                                                    embeddingStatusText = err.message ?: "向量索引构建失败"
+                                                    embeddingLastError = err.message
+                                                    savedMessage = err.message ?: "向量索引构建失败，聊天仍将自动使用本地检索"
+                                                }
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                embeddingStatusText = e.message ?: "向量索引构建失败"
+                                                embeddingLastError = e.message
+                                                savedMessage = e.message ?: "向量索引构建失败"
+                                            } finally {
+                                                isBuildingEmbeddings = false
                                             }
                                         }
                                     }
@@ -1290,12 +1301,19 @@ fun PromptsMemoryTab(
                                 OutlinedButton(
                                     enabled = !isRebuildingFts,
                                     onClick = {
-                                        coroutineScope.launch(Dispatchers.IO) {
+                                        coroutineScope.launch {
                                             isRebuildingFts = true
-                                            val count = repository.rebuildMemoryFtsIndex()
-                                            withContext(Dispatchers.Main) {
-                                                isRebuildingFts = false
+                                            try {
+                                                val count = withContext(Dispatchers.IO) {
+                                                    repository.rebuildMemoryFtsIndex()
+                                                }
                                                 savedMessage = "本地 FTS 检索索引已重建（$count 条记忆）"
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                savedMessage = "重建 FTS 索引失败：${e.message ?: "请重试"}"
+                                            } finally {
+                                                isRebuildingFts = false
                                             }
                                         }
                                     }

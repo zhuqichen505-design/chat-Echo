@@ -36,7 +36,7 @@ object SemanticEmbeddingEngine {
         marginOverMedian: Float = 0.08f,
         adaptiveCap: Float = 0.58f
     ): Float {
-        val positive = similarities.filter { it > 0f }.sorted()
+        val positive = similarities.filter { it.isFinite() && it > 0f }.sorted()
         if (positive.size < 3) return baseMin
         val median = positive[positive.size / 2]
         return if (median > 0.25f) {
@@ -83,13 +83,16 @@ object SemanticEmbeddingEngine {
         for (i in a.indices) {
             val av = a[i].toDouble()
             val bv = b[i].toDouble()
+            if (!av.isFinite() || !bv.isFinite()) return 0f
             dot += av * bv
             normA += av * av
             normB += bv * bv
         }
         val denom = sqrt(normA) * sqrt(normB)
-        if (denom <= 1e-12) return 0f
-        return (dot / denom).toFloat().coerceIn(-1f, 1f)
+        if (!denom.isFinite() || denom <= 1e-12) return 0f
+        val ratio = dot / denom
+        if (!ratio.isFinite()) return 0f
+        return ratio.toFloat().coerceIn(-1f, 1f)
     }
 
     /**

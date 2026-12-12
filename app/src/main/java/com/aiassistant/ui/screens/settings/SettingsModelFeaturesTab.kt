@@ -123,20 +123,20 @@ fun ModelFeaturesTab(
     val coroutineScope = rememberCoroutineScope()
 
     var settings by remember { mutableStateOf(manager.getSettings()) }
-    var autoNameEnabled by remember(settings) { mutableStateOf(settings.autoNameEnabled) }
-    var autoNameApiConfigId by remember(settings) { mutableLongStateOf(settings.autoNameApiConfigId) }
-    var autoNameModel by remember(settings) { mutableStateOf(settings.autoNameModel) }
-    var autoNamePrompt by remember(settings) { mutableStateOf(settings.autoNamePrompt) }
+    var autoNameEnabled by remember { mutableStateOf(settings.autoNameEnabled) }
+    var autoNameApiConfigId by remember { mutableLongStateOf(settings.autoNameApiConfigId) }
+    var autoNameModel by remember { mutableStateOf(settings.autoNameModel) }
+    var autoNamePrompt by remember { mutableStateOf(settings.autoNamePrompt) }
 
-    var enableThinkingTranslation by remember(settings) { mutableStateOf(settings.enableThinkingTranslation) }
-    var thinkingTranslationApiConfigId by remember(settings) { mutableLongStateOf(settings.thinkingTranslationApiConfigId) }
-    var thinkingTranslationModel by remember(settings) { mutableStateOf(settings.thinkingTranslationModel) }
+    var enableThinkingTranslation by remember { mutableStateOf(settings.enableThinkingTranslation) }
+    var thinkingTranslationApiConfigId by remember { mutableLongStateOf(settings.thinkingTranslationApiConfigId) }
+    var thinkingTranslationModel by remember { mutableStateOf(settings.thinkingTranslationModel) }
 
     // 记忆提炼辅助模型状态
-    var auxiliaryMemoryEnabled by remember(settings) { mutableStateOf(settings.auxiliaryMemoryEnabled) }
-    var auxiliaryMemoryConfigId by remember(settings) { mutableLongStateOf(settings.auxiliaryMemoryApiConfigId) }
-    var auxiliaryMemoryModel by remember(settings) { mutableStateOf(settings.auxiliaryMemoryModel) }
-    var auxiliaryMemoryPrompt by remember(settings) { mutableStateOf(settings.auxiliaryMemoryPrompt) }
+    var auxiliaryMemoryEnabled by remember { mutableStateOf(settings.auxiliaryMemoryEnabled) }
+    var auxiliaryMemoryConfigId by remember { mutableLongStateOf(settings.auxiliaryMemoryApiConfigId) }
+    var auxiliaryMemoryModel by remember { mutableStateOf(settings.auxiliaryMemoryModel) }
+    var auxiliaryMemoryPrompt by remember { mutableStateOf(settings.auxiliaryMemoryPrompt) }
     var isTestingAuxiliaryMemory by remember { mutableStateOf(false) }
     var auxiliaryTestResult by remember { mutableStateOf<String?>(null) }
     var showAuxiliaryTestDialog by remember { mutableStateOf(false) }
@@ -149,7 +149,7 @@ fun ModelFeaturesTab(
         prompt: String = auxiliaryMemoryPrompt
     ) {
         manager.saveSettings(
-            settings.copy(
+            manager.getSettings().copy(
                 auxiliaryMemoryEnabled = enabled,
                 auxiliaryMemoryApiConfigId = configId,
                 auxiliaryMemoryModel = model.trim(),
@@ -159,10 +159,10 @@ fun ModelFeaturesTab(
         settings = manager.getSettings()
     }
 
-    var autoCompressionEnabled by remember(settings) { mutableStateOf(settings.autoCompressionTierEnabled) }
-    var thresholdL2 by remember(settings) { mutableFloatStateOf(settings.autoCompressionThresholdL2) }
-    var thresholdL3 by remember(settings) { mutableFloatStateOf(settings.autoCompressionThresholdL3) }
-    var thresholdL4 by remember(settings) { mutableFloatStateOf(settings.autoCompressionThresholdL4) }
+    var autoCompressionEnabled by remember { mutableStateOf(settings.autoCompressionTierEnabled) }
+    var thresholdL2 by remember { mutableFloatStateOf(settings.autoCompressionThresholdL2) }
+    var thresholdL3 by remember { mutableFloatStateOf(settings.autoCompressionThresholdL3) }
+    var thresholdL4 by remember { mutableFloatStateOf(settings.autoCompressionThresholdL4) }
 
     fun persistCompressionSettings(
         enabled: Boolean = autoCompressionEnabled,
@@ -171,7 +171,7 @@ fun ModelFeaturesTab(
         l4: Float = thresholdL4
     ) {
         manager.saveSettings(
-            settings.copy(
+            manager.getSettings().copy(
                 autoCompressionTierEnabled = enabled,
                 autoCompressionThresholdL2 = l2,
                 autoCompressionThresholdL3 = l3,
@@ -181,12 +181,12 @@ fun ModelFeaturesTab(
         settings = manager.getSettings()
     }
 
-    var thinkingTemplate by remember(settings) { mutableStateOf(settings.thinkingCapsuleTemplate) }
+    var thinkingTemplate by remember { mutableStateOf(settings.thinkingCapsuleTemplate) }
 
     val enabledApiConfigs by repository.getEnabledApiConfigs().collectAsState(initial = emptyList())
 
-    var connectingTemplate by remember(settings) { mutableStateOf(settings.connectingTextTemplate) }
-    var thinkingTextTemplate by remember(settings) { mutableStateOf(settings.thinkingTextTemplate) }
+    var connectingTemplate by remember { mutableStateOf(settings.connectingTextTemplate) }
+    var thinkingTextTemplate by remember { mutableStateOf(settings.thinkingTextTemplate) }
 
     var savedMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -210,7 +210,7 @@ fun ModelFeaturesTab(
         newThinkingTextTemplate: String = thinkingTextTemplate
     ) {
         manager.saveSettings(
-            settings.copy(
+            manager.getSettings().copy(
                 autoNameEnabled = newAutoNameEnabled,
                 autoNameApiConfigId = newAutoNameConfigId,
                 autoNameModel = newAutoNameModel.trim(),

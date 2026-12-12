@@ -46,12 +46,12 @@ object ChatGenerationManager {
         val callingModel: StateFlow<String> = _callingModel.asStateFlow()
 
         val isMessageSaved = AtomicBoolean(false)
-        var generationJob: Job? = null
-        var assistantVariantGroupId: String? = null
-        var assistantVariantIndex: Int = 1
-        var userMessageId: Long? = null
-        var directionPhase: Boolean = false
-        var selectedReplyDirection: String? = null
+        @Volatile var generationJob: Job? = null
+        @Volatile var assistantVariantGroupId: String? = null
+        @Volatile var assistantVariantIndex: Int = 1
+        @Volatile var userMessageId: Long? = null
+        @Volatile var directionPhase: Boolean = false
+        @Volatile var selectedReplyDirection: String? = null
         val pendingReplyDirection = MutableStateFlow<com.aiassistant.domain.model.ReplyDirectionPrompt?>(null)
 
         @Synchronized
@@ -96,6 +96,7 @@ object ChatGenerationManager {
         }
 
         /** 应答上下文回退待确认提示：清空会话级状态并唤醒等待中的请求协程 */
+        @Synchronized
         fun answerContextFallbackPrompt(choice: com.aiassistant.domain.model.ContextFallbackChoice) {
             val prompt = _pendingContextFallbackPrompt.value ?: return
             _pendingContextFallbackPrompt.value = null
@@ -107,8 +108,8 @@ object ChatGenerationManager {
          * 流式回复气泡钉在该用户消息之后挂载，位置不随同一位置其他回复（如错误占位、
          * 旧 variant）的删除而移动；重进会话时可由此恢复挂载点。
          */
-        var anchorUserMessageId: Long? = null
-        var anchorUserGroupId: String? = null
+        @Volatile var anchorUserMessageId: Long? = null
+        @Volatile var anchorUserGroupId: String? = null
 
         @Synchronized
         fun appendResponse(token: String) {
@@ -139,10 +140,14 @@ object ChatGenerationManager {
             _reconnectStatus.value = status
         }
 
+        @Synchronized
         fun setError(err: String?) {
             _error.value = err
             _isGenerating.value = false
             _isConnecting.value = false
+            _reconnectStatus.value = null
+            _pendingContextFallbackPrompt.value = null
+            pendingReplyDirection.value = null
             onStatusChanged?.invoke()
         }
 
@@ -291,6 +296,14 @@ object ChatGenerationManager {
         refreshGeneratingIds()
     }
 
+    /** 删除会话时清理全局状态表，避免已删除会话的 StateFlow/Epoch 长期驻留内存。 */
+    fun clearConversationState(conversationId: Long) {
+        cancelSession(conversationId)
+        mutationEpochs.remove(conversationId)
+        timelineProposals.remove(conversationId)
+        timelineExtractions.remove(conversationId)
+    }
+
     /**
      * 原子标记消息已持久化保存，保证报错回复或正常回复在任何情况下仅保存一次
      */
@@ -298,4 +311,7 @@ object ChatGenerationManager {
         val session = sessions[conversationId] ?: return false
         return session.isMessageSaved.compareAndSet(false, true)
     }
+
+    fun tryMarkMessageSaved(session: ActiveSession): Boolean =
+        session.isMessageSaved.compareAndSet(false, true)
 }

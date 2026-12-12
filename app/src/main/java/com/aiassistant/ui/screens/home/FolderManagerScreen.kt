@@ -466,7 +466,7 @@ fun FolderEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    folderIcons.take(5).forEach { (iconName, _) ->
+                    folderIcons.forEach { (iconName, _) ->
                         val icon = when (iconName) {
                             "star" -> Icons.Default.Star
                             "work" -> Icons.Default.Work
@@ -506,7 +506,7 @@ fun FolderEditDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name, selectedIcon, selectedColor) },
+                onClick = { onSave(name.trim(), selectedIcon, selectedColor) },
                 enabled = name.isNotBlank()
             ) {
                 Text("保存")

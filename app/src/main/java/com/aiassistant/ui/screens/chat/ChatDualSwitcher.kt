@@ -293,11 +293,12 @@ internal object ChatTabBarReducer {
     /** 若外部删除了部分标签页对应的对话，自动移除已失效标签并尽量维持当前激活对话。 */
     fun reconcileWithExistingIds(
         state: ChatTabBarState,
-        existingIds: Set<Long>
+        existingIds: Set<Long>,
+        preserveIds: Set<Long> = emptySet()
     ): ChatTabBarState {
-        if (existingIds.isEmpty()) return state
+        if (existingIds.isEmpty() && preserveIds.isEmpty()) return state
         val currentActiveId = state.activeConversationId
-        val surviving = state.tabIds.filter { it in existingIds }
+        val surviving = state.tabIds.filter { it in existingIds || it in preserveIds }
         if (surviving.isEmpty()) return state
         if (surviving.size == state.tabIds.size) return state
         val nextActive = surviving.indexOf(currentActiveId)
@@ -322,7 +323,7 @@ internal val ChatTabBarStateSaver: Saver<ChatTabBarState, Any> = listSaver(
             .distinct()
             .take(MAX_CHAT_TABS)
         if (ids.isEmpty()) {
-            ChatTabBarState(primaryId = 0L)
+            null
         } else {
             ChatTabBarState(
                 tabIds = ids,

@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.aiassistant.domain.model.CharacterProfile
 import com.aiassistant.domain.model.RoleplayScenario
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 
 data class ParsedRoleplayPack(
     val character: CharacterProfile,
@@ -15,23 +17,31 @@ data class ParsedRoleplayPack(
 
 object RoleplaySmartParser {
 
+    private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
+
     fun readTextFromUri(context: Context, uri: Uri): String {
-        return try {
+        val rawBytes = try {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
-                    reader.readText()
-                }
-            } ?: ""
-        } catch (e: Exception) {
+                BoundedInput.bytes(inputStream, MAX_IMPORT_BYTES)
+            } ?: return ""
+        } catch (_: Exception) {
+            return ""
+        }
+        if (rawBytes.isEmpty()) return ""
+        return try {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            decoder.decode(ByteBuffer.wrap(rawBytes)).toString().removePrefix("\uFEFF")
+        } catch (_: CharacterCodingException) {
             try {
-                // Fallback for GBK/GB2312 encoded Chinese files
-                context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    BufferedReader(InputStreamReader(inputStream, java.nio.charset.Charset.forName("GBK"))).use { reader ->
-                        reader.readText()
-                    }
-                } ?: ""
+                String(rawBytes, Charset.forName("GB18030")).removePrefix("\uFEFF")
             } catch (_: Exception) {
-                ""
+                try {
+                    String(rawBytes, Charset.forName("GBK")).removePrefix("\uFEFF")
+                } catch (_: Exception) {
+                    String(rawBytes, Charsets.UTF_8).removePrefix("\uFEFF")
+                }
             }
         }
     }
@@ -219,8 +229,8 @@ object RoleplaySmartParser {
     private fun extractKeyValues(text: String): Map<String, String> {
         val map = mutableMapOf<String, String>()
         val lines = text.lines()
-        val bracketKvRegex = Regex("""^[-*#\s]*[【\[（(]([a-zA-Z_\u4e00-\u9fa5]{2,15})[】\]）)][\s:：=—]*(.+)$""")
-        val plainKvRegex = Regex("""^[-*#\s]*([a-zA-Z_\u4e00-\u9fa5]{2,15})[\s:：=—]+(.+)$""")
+        val bracketKvRegex = Regex("""^[-*#\s]*[【\[（(]([a-zA-Z_\u4e00-\u9fa5][a-zA-Z0-9_ \u4e00-\u9fa5]{1,24})[】\]）)][\s:：=—]*(.+)$""")
+        val plainKvRegex = Regex("""^[-*#\s]*([a-zA-Z_\u4e00-\u9fa5][a-zA-Z0-9_ \u4e00-\u9fa5]{1,24})\s*[:：=—]+\s*(.+)$""")
 
         var currentKey: String? = null
         val currentBuffer = StringBuilder()

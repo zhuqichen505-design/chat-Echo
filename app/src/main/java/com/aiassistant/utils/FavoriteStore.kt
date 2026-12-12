@@ -1,6 +1,7 @@
 package com.aiassistant.utils
 
 import android.content.Context
+import androidx.annotation.Keep
 import androidx.core.content.edit
 import com.aiassistant.domain.model.Message
 import com.google.gson.Gson
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * 内容快照保证消息被删除或变体切换后仍能在收藏列表里展示原始文字；
  * [messageId] 用于从收藏列表跳回对话中的对应位置。
  */
+@Keep
 data class FavoriteMessage(
     val conversationId: Long,
     val messageId: Long,
@@ -84,6 +86,12 @@ object FavoriteStore {
     fun remove(context: Context, messageId: Long) {
         ensureLoaded(context)
         val next = _favorites.value.filterNot { it.messageId == messageId }
+        if (next.size != _favorites.value.size) persist(context, next)
+    }
+
+    fun removeForConversation(context: Context, conversationId: Long) {
+        ensureLoaded(context)
+        val next = _favorites.value.filterNot { it.conversationId == conversationId }
         if (next.size != _favorites.value.size) persist(context, next)
     }
 

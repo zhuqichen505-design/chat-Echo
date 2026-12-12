@@ -33,7 +33,9 @@ class EchoToolHub(
 
     val timeCalendarManager = TimeCalendarManager(context)
     val locationAddressManager = LocationAddressManager(context)
-    val healthDataManager = HealthDataManager(context)
+    val healthDataManager = HealthDataManager(context).also {
+        if (isDeviceToolsEnabled()) it.startListening()
+    }
     val deviceHardwareManager = DeviceHardwareManager(context)
     val openMeteoWeatherEngine = OpenMeteoWeatherEngine()
     val jinaReaderEngine = JinaReaderEngine(getJinaApiKey())
@@ -90,6 +92,7 @@ class EchoToolHub(
 
     fun setDeviceToolsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DEVICE_TOOLS_ENABLED, enabled).apply()
+        if (enabled) healthDataManager.startListening() else healthDataManager.stopListening()
     }
 
     suspend fun performWebSearch(query: String, maxResults: Int = getSearchResultCount()): Result<WebSearchBundle> = withContext(Dispatchers.IO) {
@@ -111,8 +114,8 @@ class EchoToolHub(
         val trimmed = (options.retrievalQuery ?: userMessage).trim()
         val searchCount = getSearchResultCount()
 
-        // 1. 联网搜索处理 (主动意图检测或显式开启)
-        val shouldSearch = options.enableWebSearch == true || isSearchIntent(trimmed)
+        // 1. 联网搜索处理（仅在用户显式开启联网开关时触发）
+        val shouldSearch = options.enableWebSearch == true
         if (shouldSearch) {
             val engine = getSearchEngine()
             if (engine == SearchEngineType.TAVILY && !tavilySearchManager.isReady()) {
@@ -177,8 +180,9 @@ class EchoToolHub(
         if (isWeatherIntent(trimmed)) {
             val city = extractCityForWeather(trimmed)
             val loc = locationAddressManager.getCurrentLocation()
+            val resolvedCity = city ?: loc.city.takeIf { loc.isManual && it.isNotBlank() }
             val weatherResult = openMeteoWeatherEngine.getWeather(
-                cityName = city,
+                cityName = resolvedCity,
                 defaultLat = loc.latitude,
                 defaultLon = loc.longitude
             )
@@ -294,7 +298,7 @@ class EchoToolHub(
         private const val KEY_JINA_KEY = "tool_jina_api_key"
         private const val KEY_DEVICE_TOOLS_ENABLED = "tool_device_tools_enabled"
 
-        private val URL_REGEX = Pattern.compile("https?://[\\w\\d:#@%/;~_?\\+-=\\\\\\.&]+")
+        private val URL_REGEX = Pattern.compile("https?://[\\w\\d:#@%/;~_?+\\-=\\\\.&]+")
 
         fun extractUrl(text: String): String? {
             val matcher = URL_REGEX.matcher(text)

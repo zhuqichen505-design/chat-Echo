@@ -457,12 +457,13 @@ fun highlightSyntax(
                     i = end
                 }
 
-                // 标识符或关键词
+                // 标识符或关键词（含 @ 注解；独立 @ 必须前进至少 1 字符，防止死循环）
                 code[i].isLetter() || code[i] == '_' || code[i] == '@' -> {
-                    var end = i
+                    var end = if (code[i] == '@') i + 1 else i
                     while (end < code.length && (code[end].isLetterOrDigit() || code[end] == '_')) {
                         end++
                     }
+                    if (end == i) end = i + 1
                     val word = code.substring(i, end)
                     val style = when {
                         word in keywords -> SpanStyle(color = keywordColor, fontWeight = FontWeight.Bold)

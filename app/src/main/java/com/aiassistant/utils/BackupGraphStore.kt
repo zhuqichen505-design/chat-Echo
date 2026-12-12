@@ -27,8 +27,26 @@ object BackupGraphStore {
         database: AppDatabase,
         output: Writer,
         decryptKey: (String) -> String = { com.aiassistant.AiAssistantApp.instance.cryptoManager.decrypt(it) }
+    ) = writeFullSnapshot(
+        database = database,
+        output = output,
+        includeApiKeys = true,
+        includeHiddenConversations = true,
+        decryptKey = decryptKey
+    )
+
+    /** Keep only the current cursor row in memory, never a whole-database JSON tree/string. */
+    suspend fun writeFullSnapshot(
+        database: AppDatabase,
+        output: Writer,
+        includeApiKeys: Boolean,
+        includeHiddenConversations: Boolean,
+        decryptKey: (String) -> String = { com.aiassistant.AiAssistantApp.instance.cryptoManager.decrypt(it) }
     ) = database.withTransaction {
         val db = database.openHelper.writableDatabase
+        val excludedConversations = collectExcludedConversationIds(db, includeHiddenConversations)
+        val excludedSessions = collectExcludedSessionIds(db, excludedConversations)
+
         val writer = JsonWriter(output).apply { serializeNulls = true }
         writer.beginObject()
         writer.name("formatVersion").value(2)
@@ -54,7 +72,11 @@ object BackupGraphStore {
                     else "SELECT t.*, b.uuid AS _uuid FROM `$table` t JOIN backup_identities b ON b.entityTable='$table' AND b.entityId=t.id"
                 db.query(query).use { cursor ->
                     val columns = cursor.columnNames
+                    val colMap = columns.withIndex().associate { it.value to it.index }
                     while (cursor.moveToNext()) {
+                        if (shouldExcludeRow(table, cursor, colMap, excludedConversations, excludedSessions)) {
+                            continue
+                        }
                         writer.beginObject()
                         columns.forEachIndexed { index, name ->
                             writer.name(name)
@@ -62,9 +84,17 @@ object BackupGraphStore {
                                 Cursor.FIELD_TYPE_NULL -> writer.nullValue()
                                 Cursor.FIELD_TYPE_INTEGER -> writer.value(cursor.getLong(index))
                                 Cursor.FIELD_TYPE_FLOAT -> writer.value(cursor.getDouble(index))
-                                Cursor.FIELD_TYPE_STRING -> writer.value(
-                                    if (table == "api_configs" && name == "apiKey") decryptKey(cursor.getString(index)) else cursor.getString(index)
-                                )
+                                Cursor.FIELD_TYPE_STRING -> {
+                                    val raw = cursor.getString(index)
+                                    val value = when {
+                                        table == "api_configs" && name == "apiKey" ->
+                                            if (includeApiKeys) decryptKey(raw) else ""
+                                        table == "environment_variables" && name == "value" ->
+                                            if (includeApiKeys) decryptKey(raw) else ""
+                                        else -> raw
+                                    }
+                                    writer.value(value)
+                                }
                                 else -> error("不支持的备份字段：$name")
                             }
                         }
@@ -76,6 +106,64 @@ object BackupGraphStore {
         }
         writer.endObject().endObject()
         writer.flush() // Do not close the caller's ZIP stream; a failed flush rolls back identities.
+    }
+
+    private fun collectExcludedConversationIds(
+        db: SupportSQLiteDatabase,
+        includeHiddenConversations: Boolean
+    ): Set<Long> {
+        val excluded = HashSet<Long>()
+        db.query("SELECT id, tags FROM conversations").use { cursor ->
+            while (cursor.moveToNext()) {
+                val cid = cursor.getLong(0)
+                val tags = if (cursor.isNull(1)) null else cursor.getString(1)
+                val isPrivate = HiddenConversationLock.isPrivateConversationTags(tags)
+                val isHidden = HiddenConversationLock.isHiddenConversationTags(tags)
+                if (isPrivate || (!includeHiddenConversations && isHidden)) {
+                    excluded += cid
+                }
+            }
+        }
+        return excluded
+    }
+
+    private fun collectExcludedSessionIds(
+        db: SupportSQLiteDatabase,
+        excludedConversations: Set<Long>
+    ): Set<Long> {
+        if (excludedConversations.isEmpty()) return emptySet()
+        val excluded = HashSet<Long>()
+        db.query("SELECT id, conversationId FROM roleplay_sessions").use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.getLong(1) in excludedConversations) {
+                    excluded += cursor.getLong(0)
+                }
+            }
+        }
+        return excluded
+    }
+
+    private fun shouldExcludeRow(
+        table: String,
+        cursor: Cursor,
+        colMap: Map<String, Int>,
+        excludedConversations: Set<Long>,
+        excludedSessions: Set<Long>
+    ): Boolean {
+        if (excludedConversations.isEmpty()) return false
+        fun longAt(col: String): Long? = colMap[col]?.let { if (cursor.isNull(it)) null else cursor.getLong(it) }
+        return when (table) {
+            "conversations" -> longAt("id") in excludedConversations
+            "messages", "memory_items", "timeline_nodes", "conversation_summary_chunks",
+            "story_chapters", "foreshadowing_items", "regex_rules", "roleplay_sessions" ->
+                longAt("conversationId")?.let { it in excludedConversations } == true
+            "roleplay_memories" ->
+                longAt("sessionId")?.let { it in excludedSessions } == true
+            "conversation_branches" ->
+                (longAt("parentConversationId") in excludedConversations) ||
+                    (longAt("childConversationId") in excludedConversations)
+            else -> false
+        }
     }
 
     val tables = listOf("folders", "api_configs", "character_profiles", "roleplay_scenarios", "character_tags",
@@ -110,43 +198,94 @@ object BackupGraphStore {
 
     private fun id(row: JsonObject, field: String = "id"): Long? = row.get(field)?.takeUnless { it.isJsonNull }?.asLong
 
-    suspend fun export(database: AppDatabase, conversationId: Long? = null,
-        decryptKey: (String) -> String = { com.aiassistant.AiAssistantApp.instance.cryptoManager.decrypt(it) }
+    suspend fun export(
+        database: AppDatabase,
+        conversationId: Long? = null,
+        decryptKey: (String) -> String = { com.aiassistant.AiAssistantApp.instance.cryptoManager.decrypt(it) },
+        includeApiKeys: Boolean = true,
+        includeHiddenConversations: Boolean = true
     ): JsonObject = database.withTransaction {
         val db = database.openHelper.writableDatabase
-        val all = tables.associateWith { table ->
-            db.query("SELECT * FROM `$table`").use { cursor ->
-                buildList { while (cursor.moveToNext()) add(row(cursor)) }
-            }
-        }
-        // Seed the conversation-owned records, then include their referenced shared entities.
         val selected = tables.associateWith { linkedSetOf<JsonObject>() }
-        if (conversationId == null) all.forEach { (table, rows) -> selected.getValue(table).addAll(rows) }
-        else {
-            selected.getValue("conversations").addAll(all.getValue("conversations").filter { id(it) == conversationId })
-            require(selected.getValue("conversations").isNotEmpty()) { "对话不存在" }
-            listOf("messages", "memory_items", "timeline_nodes", "conversation_summary_chunks", "story_chapters", "foreshadowing_items", "roleplay_sessions").forEach { table ->
-                selected.getValue(table).addAll(all.getValue(table).filter { id(it, "conversationId") == conversationId })
+        if (conversationId == null) {
+            val excludedConversations = collectExcludedConversationIds(db, includeHiddenConversations)
+            val excludedSessions = collectExcludedSessionIds(db, excludedConversations)
+            tables.forEach { table ->
+                db.query("SELECT * FROM `$table`").use { cursor ->
+                    val colMap = cursor.columnNames.withIndex().associate { it.value to it.index }
+                    while (cursor.moveToNext()) {
+                        if (!shouldExcludeRow(table, cursor, colMap, excludedConversations, excludedSessions)) {
+                            selected.getValue(table).add(row(cursor))
+                        }
+                    }
+                }
             }
-            selected.getValue("regex_rules").addAll(all.getValue("regex_rules").filter { id(it, "conversationId") == conversationId })
-            val sessions = selected.getValue("roleplay_sessions").mapNotNull { id(it) }.toSet()
-            selected.getValue("roleplay_memories").addAll(all.getValue("roleplay_memories").filter { id(it, "sessionId") in sessions })
+        } else {
+            // 仅按需查询目标会话及其关联实体，不再对全库 23 张表做全量 SELECT *
+            fun queryRows(sql: String, args: Array<Any> = emptyArray()): List<JsonObject> =
+                db.query(sql, args).use { cursor -> buildList { while (cursor.moveToNext()) add(row(cursor)) } }
+
+            val convRows = queryRows("SELECT * FROM conversations WHERE id=?", arrayOf(conversationId))
+            require(convRows.isNotEmpty()) { "对话不存在" }
+            selected.getValue("conversations").addAll(convRows)
+
+            listOf(
+                "messages", "memory_items", "timeline_nodes", "conversation_summary_chunks",
+                "story_chapters", "foreshadowing_items", "roleplay_sessions", "regex_rules"
+            ).forEach { table ->
+                selected.getValue(table).addAll(
+                    queryRows("SELECT * FROM `$table` WHERE conversationId=?", arrayOf(conversationId))
+                )
+            }
+            val sessionIds = selected.getValue("roleplay_sessions").mapNotNull { id(it) }.distinct()
+            if (sessionIds.isNotEmpty()) {
+                val placeholders = sessionIds.joinToString(",") { "?" }
+                selected.getValue("roleplay_memories").addAll(
+                    queryRows("SELECT * FROM roleplay_memories WHERE sessionId IN ($placeholders)", sessionIds.toTypedArray())
+                )
+            }
+            val loadedIds = tables.associateWith { hashSetOf<Long>() }
+            tables.forEach { t -> selected.getValue(t).forEach { item -> id(item)?.let { loadedIds.getValue(t).add(it) } } }
+
             var changed: Boolean
             do {
                 changed = false
-                tables.forEach { table -> selected.getValue(table).toList().forEach { item ->
-                    fun include(target: String, ids: Collection<Long>) {
-                        all.getValue(target).filter { id(it) in ids }.forEach { if (selected.getValue(target).add(it)) changed = true }
+                fun fetchByIds(target: String, wanted: Collection<Long>) {
+                    val missing = wanted.filter { it > 0L && it !in loadedIds.getValue(target) }.distinct()
+                    if (missing.isEmpty()) return
+                    val placeholders = missing.joinToString(",") { "?" }
+                    queryRows("SELECT * FROM `$target` WHERE id IN ($placeholders)", missing.toTypedArray()).forEach { r ->
+                        id(r)?.let { loadedIds.getValue(target).add(it) }
+                        if (selected.getValue(target).add(r)) changed = true
                     }
-                    references[table].orEmpty().forEach { (field, target) ->
-                        // Never pull another conversation through an external source-message reference.
-                        if (target != "messages" && target != "conversations") id(item, field)?.let { include(target, listOf(it)) }
+                }
+                tables.forEach { table ->
+                    selected.getValue(table).toList().forEach { item ->
+                        references[table].orEmpty().forEach { (field, target) ->
+                            // Never pull another conversation through an external source-message reference.
+                            if (target != "messages" && target != "conversations") {
+                                id(item, field)?.let { fetchByIds(target, listOf(it)) }
+                            }
+                        }
+                        fetchByIds("world_books", ids(item.get("activeWorldBookIds")?.takeUnless { it.isJsonNull }?.asString))
+                        fetchByIds("character_profiles", ids(item.get("characterIds")?.takeUnless { it.isJsonNull }?.asString))
+                        if (table == "world_books") {
+                            id(item)?.let { bookId ->
+                                queryRows("SELECT * FROM world_book_entries WHERE bookId=?", arrayOf(bookId)).forEach { e ->
+                                    id(e)?.let { loadedIds.getValue("world_book_entries").add(it) }
+                                    if (selected.getValue("world_book_entries").add(e)) changed = true
+                                }
+                            }
+                        }
+                        if (table == "character_profiles") {
+                            id(item)?.let { charId ->
+                                queryRows("SELECT * FROM character_tag_cross_ref WHERE characterId=?", arrayOf(charId)).forEach { r ->
+                                    if (selected.getValue("character_tag_cross_ref").add(r)) changed = true
+                                }
+                            }
+                        }
                     }
-                    include("world_books", ids(item.get("activeWorldBookIds")?.takeUnless { it.isJsonNull }?.asString))
-                    include("character_profiles", ids(item.get("characterIds")?.takeUnless { it.isJsonNull }?.asString))
-                    if (table == "world_books") all.getValue("world_book_entries").filter { id(it, "bookId") == id(item) }.forEach { if (selected.getValue("world_book_entries").add(it)) changed = true }
-                    if (table == "character_profiles") all.getValue("character_tag_cross_ref").filter { id(it, "characterId") == id(item) }.forEach { if (selected.getValue("character_tag_cross_ref").add(it)) changed = true }
-                } }
+                }
             } while (changed)
         }
         val content = JsonObject()
@@ -162,8 +301,13 @@ object BackupGraphStore {
                     item.addProperty("_uuid", uuid)
                 }
                 // Device-bound ciphertext cannot be used by a different Android keystore.
-                if (table == "api_configs") item.get("apiKey")?.let {
-                    item.addProperty("apiKey", decryptKey(it.asString))
+                if (table == "api_configs") item.get("apiKey")?.takeUnless { it.isJsonNull }?.let {
+                    item.addProperty("apiKey", if (includeApiKeys) decryptKey(it.asString) else "")
+                }
+                if (table == "environment_variables") {
+                    item.get("value")?.takeUnless { it.isJsonNull }?.let {
+                        item.addProperty("value", if (includeApiKeys) decryptKey(it.asString) else "")
+                    }
                 }
                 add(item)
             } })
@@ -219,7 +363,7 @@ object BackupGraphStore {
      */
     suspend fun restore(database: AppDatabase, snapshot: JsonObject,
         encryptKey: (String) -> String = { com.aiassistant.AiAssistantApp.instance.cryptoManager.encrypt(it) },
-        cancelRequest: (Long) -> Unit = { com.aiassistant.AiAssistantApp.instance.repository.cancelActiveRequest(it) }
+        cancelRequest: (Long) -> Unit = { com.aiassistant.AiAssistantApp.instance.cancelActiveRequestIfInitialized(it) }
     ) {
         require(snapshot.get("formatVersion")?.asInt == 2 && snapshot.get("complete")?.asBoolean == true) { "备份不是完整快照" }
         val content = requireNotNull(snapshot.getAsJsonObject("tables"))
@@ -250,7 +394,7 @@ object BackupGraphStore {
      */
     suspend fun restoreStream(database: AppDatabase, openReader: () -> Reader, tolerant: Boolean = false,
         encryptKey: (String) -> String = { com.aiassistant.AiAssistantApp.instance.cryptoManager.encrypt(it) },
-        cancelRequest: (Long) -> Unit = { com.aiassistant.AiAssistantApp.instance.repository.cancelActiveRequest(it) }
+        cancelRequest: (Long) -> Unit = { com.aiassistant.AiAssistantApp.instance.cancelActiveRequestIfInitialized(it) }
     ): RestoreReport {
         val state = RestoreState(database, encryptKey, cancelRequest)
         state.tolerant = tolerant
@@ -455,21 +599,35 @@ object BackupGraphStore {
             var next = db.query("SELECT COALESCE(MAX(id),0)+1 FROM `$table`").use { it.moveToFirst(); it.getLong(0) }
             db.query("SELECT seq+1 FROM sqlite_sequence WHERE name=?", arrayOf(table)).use { if (it.moveToFirst()) next = maxOf(next, it.getLong(0)) }
             val ids = state.idMap(table)
+            val claimedLocalIds = HashSet<Long>()
             state.identityMap(table).forEach { (sourceId, uuid) ->
                 var local: Long? = null
                 db.query("SELECT b.entityId FROM backup_identities b JOIN `$table` t ON t.id=b.entityId WHERE b.entityTable=? AND b.uuid=?", arrayOf(table, uuid)).use { if (it.moveToFirst()) local = it.getLong(0) }
                 // Reuse API identity with local credentials instead of matching source numeric IDs.
                 if (local == null && table == "api_configs") {
                     val hint = state.hintMap(table)[sourceId].orEmpty()
-                    db.query("SELECT id FROM api_configs WHERE name=? AND provider=? AND baseUrl=? AND apiType=? AND modelName=? LIMIT 1",
+                    db.query("SELECT id FROM api_configs WHERE name=? AND provider=? AND baseUrl=? AND apiType=? AND modelName=?",
                         arrayOf(hint.getOrNull(0).orEmpty(), hint.getOrNull(1).orEmpty(), hint.getOrNull(2).orEmpty(),
-                            hint.getOrNull(3).orEmpty(), hint.getOrNull(4).orEmpty())).use { if (it.moveToFirst()) local = it.getLong(0) }
+                            hint.getOrNull(3).orEmpty(), hint.getOrNull(4).orEmpty())).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val candidate = cursor.getLong(0)
+                            if (candidate !in claimedLocalIds) {
+                                local = candidate
+                                break
+                            }
+                        }
+                    }
                 }
                 if (local == null && table == "character_tags") {
                     db.query("SELECT id FROM character_tags WHERE name=?", arrayOf(state.hintMap(table)[sourceId]?.getOrNull(0).orEmpty())).use { if (it.moveToFirst()) local = it.getLong(0) }
                 }
+                if (local != null && local in claimedLocalIds) {
+                    local = null
+                }
+                val assigned = local ?: next++
+                claimedLocalIds += assigned
                 local?.let { state.existingSet(table).add(it) }
-                ids[sourceId] = local ?: next++
+                ids[sourceId] = assigned
             }
             // The write pass re-reads identities from each row; drop the scan copy before the largest table.
             state.identityMap(table).clear()
@@ -584,14 +742,46 @@ object BackupGraphStore {
         }
         if (table == "roleplay_sessions") {
             item.get("customCharacterData")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }?.let { raw ->
-                val embedded = JsonParser.parseString(raw).asJsonArray
-                embedded.forEach { char -> mapped("character_profiles", id(char.asJsonObject))?.let { char.asJsonObject.addProperty("id", it) } }
-                item.addProperty("customCharacterData", embedded.toString())
+                runCatching {
+                    val embedded = JsonParser.parseString(raw).asJsonArray
+                    embedded.forEach { char ->
+                        if (char.isJsonObject) {
+                            mapped("character_profiles", id(char.asJsonObject))?.let { char.asJsonObject.addProperty("id", it) }
+                        }
+                    }
+                    item.addProperty("customCharacterData", embedded.toString())
+                }
             }
             item.get("customScenarioData")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }?.let { raw ->
-                val embedded = JsonParser.parseString(raw).asJsonObject
-                mapped("roleplay_scenarios", id(embedded))?.let { embedded.addProperty("id", it) }
-                item.addProperty("customScenarioData", embedded.toString())
+                runCatching {
+                    val embedded = JsonParser.parseString(raw).asJsonObject
+                    mapped("roleplay_scenarios", id(embedded))?.let { embedded.addProperty("id", it) }
+                    item.addProperty("customScenarioData", embedded.toString())
+                }
+            }
+        }
+        if (table == "memory_items") {
+            item.get("relatedIdsJson")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching {
+                    val remapped = ids(raw).mapNotNull { mapped("memory_items", it) }
+                    item.addProperty("relatedIdsJson", if (remapped.isEmpty()) "[]" else "[${remapped.joinToString(",")}]")
+                }
+            }
+        }
+        if (table == "character_profiles" || table == "world_book_entries") {
+            item.get("progressionsJson")?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching {
+                    val arr = JsonParser.parseString(raw).asJsonArray
+                    arr.forEach { el ->
+                        if (el.isJsonObject) {
+                            val obj = el.asJsonObject
+                            id(obj, "timelineNodeId")?.let { oldNodeId ->
+                                mapped("timeline_nodes", oldNodeId)?.let { obj.addProperty("timelineNodeId", it) }
+                            }
+                        }
+                    }
+                    item.addProperty("progressionsJson", arr.toString())
+                }
             }
         }
         val cv = ContentValues()
@@ -614,6 +804,14 @@ object BackupGraphStore {
                 cv.put("apiKey", if (state.legacy && key.startsWith(CryptoManager.CIPHER_PREFIX)) "" else state.encryptKey(key))
             }
         }
+        if (table == "environment_variables") {
+            val rawVal = cv.getAsString("value").orEmpty()
+            if (local in state.existingSet(table) && rawVal.isBlank()) {
+                cv.remove("value")
+            } else {
+                cv.put("value", if (state.legacy && rawVal.startsWith(CryptoManager.CIPHER_PREFIX)) "" else state.encryptKey(rawVal))
+            }
+        }
         if (table == "character_tag_cross_ref") {
             db.insert(table, SQLiteDatabase.CONFLICT_IGNORE, cv)
         } else {
@@ -627,7 +825,10 @@ object BackupGraphStore {
         val db = state.db
         val conversationIds = state.conversationIds
         // Remove target-only owned rows after incoming rows exist. Reused IDs keep external references stable.
-        listOf("messages", "memory_items", "timeline_nodes", "conversation_summary_chunks", "roleplay_sessions").forEach { table ->
+        listOf(
+            "messages", "memory_items", "timeline_nodes", "conversation_summary_chunks",
+            "story_chapters", "foreshadowing_items", "regex_rules", "roleplay_sessions"
+        ).forEach { table ->
             val keep = state.idMap(table).values.toSet()
             conversationIds.forEach { conversation ->
                 val stale = db.query("SELECT id FROM `$table` WHERE conversationId=?", arrayOf(conversation)).use { cursor -> buildList { while(cursor.moveToNext()) if (cursor.getLong(0) !in keep) add(cursor.getLong(0)) } }
@@ -637,7 +838,14 @@ object BackupGraphStore {
                         db.execSQL("UPDATE roleplay_memories SET sourceMessageId=NULL WHERE sourceMessageId=?", arrayOf(old))
                         db.execSQL("UPDATE conversations SET summaryUpdatedMessageId=NULL WHERE summaryUpdatedMessageId=?", arrayOf(old))
                         db.execSQL("UPDATE messages SET injectionTargetMessageId=NULL WHERE injectionTargetMessageId=?", arrayOf(old))
+                        db.execSQL("UPDATE story_chapters SET startMessageId=NULL WHERE startMessageId=?", arrayOf(old))
+                        db.execSQL("UPDATE story_chapters SET endMessageId=NULL WHERE endMessageId=?", arrayOf(old))
+                        db.execSQL("UPDATE conversation_summary_chunks SET startMessageId=0 WHERE startMessageId=?", arrayOf(old))
+                        db.execSQL("UPDATE conversation_summary_chunks SET endMessageId=0 WHERE endMessageId=?", arrayOf(old))
                         db.execSQL("DELETE FROM conversation_branches WHERE branchMessageId=?", arrayOf(old))
+                    } else if (table == "story_chapters") {
+                        db.execSQL("UPDATE foreshadowing_items SET chapterId=NULL WHERE chapterId=?", arrayOf(old))
+                        db.execSQL("UPDATE roleplay_sessions SET activeChapterId=NULL WHERE activeChapterId=?", arrayOf(old))
                     }
                     db.delete(table, "id=?", arrayOf(old))
                     db.execSQL("DELETE FROM backup_identities WHERE entityTable=? AND entityId=?", arrayOf(table, old))
@@ -647,19 +855,39 @@ object BackupGraphStore {
         val keptMemories = state.idMap("roleplay_memories").values.toSet()
         state.idMap("roleplay_sessions").values.forEach { session ->
             val stale = db.query("SELECT id FROM roleplay_memories WHERE sessionId=?", arrayOf(session)).use { c -> buildList { while(c.moveToNext()) if(c.getLong(0) !in keptMemories) add(c.getLong(0)) } }
-            stale.forEach { db.delete("roleplay_memories", "id=?", arrayOf(it)) }
+            stale.forEach {
+                db.delete("roleplay_memories", "id=?", arrayOf(it))
+                db.execSQL("DELETE FROM backup_identities WHERE entityTable='roleplay_memories' AND entityId=?", arrayOf(it))
+            }
         }
         val keptEntries = state.idMap("world_book_entries").values.toSet()
         state.idMap("world_books").values.forEach { book ->
             val stale = db.query("SELECT id FROM world_book_entries WHERE bookId=?", arrayOf(book)).use { c -> buildList { while(c.moveToNext()) if(c.getLong(0) !in keptEntries) add(c.getLong(0)) } }
-            stale.forEach { db.delete("world_book_entries", "id=?", arrayOf(it)) }
+            stale.forEach {
+                db.delete("world_book_entries", "id=?", arrayOf(it))
+                db.execSQL("DELETE FROM backup_identities WHERE entityTable='world_book_entries' AND entityId=?", arrayOf(it))
+            }
         }
         if (state.type == "full_snapshot") {
             val keep = state.idMap("conversation_branches").values.toSet()
             val stale = db.query("SELECT id,parentConversationId,childConversationId FROM conversation_branches").use { c ->
                 buildList { while(c.moveToNext()) if (c.getLong(0) !in keep && c.getLong(1) in conversationIds && c.getLong(2) in conversationIds) add(c.getLong(0)) }
             }
-            stale.forEach { db.delete("conversation_branches", "id=?", arrayOf(it)) }
+            stale.forEach {
+                db.delete("conversation_branches", "id=?", arrayOf(it))
+                db.execSQL("DELETE FROM backup_identities WHERE entityTable='conversation_branches' AND entityId=?", arrayOf(it))
+            }
+        }
+        // 清理受影响会话的旧语义向量并重建记忆 FTS 索引，避免恢复后检索陈旧或缺失
+        conversationIds.forEach { cid ->
+            runCatching { db.execSQL("DELETE FROM vector_embeddings WHERE conversationId=?", arrayOf(cid)) }
+        }
+        if (state.type == "full_snapshot") {
+            runCatching { db.execSQL("DELETE FROM vector_embeddings WHERE conversationId IS NULL") }
+        }
+        runCatching {
+            val activeGlobal = state.database.memoryDao().getAllActiveGlobalMemories()
+            MemoryFtsIndexHelper.rebuildAll(db, activeGlobal)
         }
         conversationIds.forEach { state.database.conversationDao().refreshStats(it) }
         db.query("PRAGMA foreign_key_check").use { check(!it.moveToFirst()) { "恢复后的关联检查失败" } }
@@ -669,6 +897,7 @@ object BackupGraphStore {
         var formatVersion = -1
         var complete = false
         var sawTables = false
+        val seenTables = HashSet<String>()
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
@@ -683,6 +912,7 @@ object BackupGraphStore {
                         val table = reader.nextName()
                         // Unknown tables come from newer versions; skip them instead of failing the import.
                         if (table !in tables) { reader.skipValue(); continue }
+                        seenTables += table
                         reader.beginArray()
                         while (reader.hasNext()) {
                             val start = counting.consumed
@@ -699,6 +929,8 @@ object BackupGraphStore {
         reader.endObject()
         require(sawTables) { "备份缺少 tables" }
         require(formatVersion == 2 && complete) { "备份不是完整快照" }
+        val missingRequired = tables.filter { it !in optionalRestoreTables && it !in seenTables }
+        require(missingRequired.isEmpty()) { "备份缺少 ${missingRequired.first()}" }
     }
 
     private fun writeSnapshot(reader: JsonReader, state: RestoreState) {

@@ -85,7 +85,16 @@ fun StoryUnifiedSettingsDialog(
     var baseline by remember(session.id) { mutableStateOf(incoming) }
     var draft by rememberSaveable(session.id, stateSaver = androidx.compose.runtime.saveable.Saver<StoryWorkspaceDraft, String>(
         save = { com.google.gson.Gson().toJson(it) },
-        restore = { runCatching { com.google.gson.Gson().fromJson(it, StoryWorkspaceDraft::class.java) }.getOrNull() }
+        restore = { raw ->
+            runCatching {
+                @Suppress("UNNECESSARY_SAFE_CALL")
+                com.google.gson.Gson().fromJson(raw, StoryWorkspaceDraft::class.java)?.let { restored ->
+                    if (restored.characterIds == null || restored.mode == null || restored.summary == null ||
+                        restored.instructions == null || restored.settings == null
+                    ) null else restored
+                }
+            }.getOrNull()
+        }
     )) { mutableStateOf(incoming) }
     LaunchedEffect(incoming) {
         draft = mergeStoryWorkspaceDraft(draft, baseline, incoming)
@@ -121,8 +130,21 @@ fun StoryUnifiedSettingsDialog(
             draft.instructions.trim().ifBlank { null }
         ) { success ->
             saving = false
-            if (success) afterSave() else saveError = true
+            if (success) {
+                baseline = draft
+                afterSave()
+            } else {
+                saveError = true
+            }
         }
+    }
+
+    fun saveIfChanged(afterSave: () -> Unit = {}) {
+        if (!changed) {
+            if (!saving) afterSave()
+            return
+        }
+        save(afterSave)
     }
 
     val tabs = remember(studioState.chapters.size, knowledge.memories.size, knowledge.timeline.size) {
@@ -197,7 +219,7 @@ fun StoryUnifiedSettingsDialog(
                                 if (changed) {
                                     FilledTonalButton(
                                         enabled = !saving,
-                                        onClick = { save() },
+                                        onClick = { save { onDismiss() } },
                                         modifier = Modifier.padding(end = 8.dp)
                                     ) {
                                         Text(if (saving) "保存中…" else "保存修改")
@@ -288,14 +310,14 @@ fun StoryUnifiedSettingsDialog(
                                                 title = "模型与生成",
                                                 subtitle = currentOption?.modelName?.take(18) ?: fallbackModel.take(18),
                                                 icon = Icons.Default.Tune,
-                                                onClick = { save { onOpenSharedSettings() } },
+                                                onClick = { saveIfChanged { onOpenSharedSettings() } },
                                                 modifier = Modifier.weight(1f)
                                             )
                                             StudioQuickActionTile(
                                                 title = "上下文与缓存",
                                                 subtitle = "预算、档位与命中诊断",
                                                 icon = Icons.Default.DataUsage,
-                                                onClick = { save { onOpenContext() } },
+                                                onClick = { saveIfChanged { onOpenContext() } },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -307,14 +329,14 @@ fun StoryUnifiedSettingsDialog(
                                                 title = "提炼剧情摘要",
                                                 subtitle = "从近期对话提炼事实",
                                                 icon = Icons.Default.AutoAwesome,
-                                                onClick = { save { onSummarizeMemories() } },
+                                                onClick = { saveIfChanged { onSummarizeMemories() } },
                                                 modifier = Modifier.weight(1f)
                                             )
                                             StudioQuickActionTile(
                                                 title = "智能导入人设",
                                                 subtitle = "粘贴文本拆解人物场景",
                                                 icon = Icons.Default.PersonAdd,
-                                                onClick = { save { onOpenSmartAppend() } },
+                                                onClick = { saveIfChanged { onOpenSmartAppend() } },
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -490,8 +512,7 @@ fun StoryUnifiedSettingsDialog(
                                             if (studioActions.onOpenInPlaceRefineLatest != null) {
                                                 AssistChip(
                                                     onClick = {
-                                                        save {
-                                                            onDismiss()
+                                                        saveIfChanged {
                                                             studioActions.onOpenInPlaceRefineLatest.invoke(null)
                                                         }
                                                     },
@@ -516,7 +537,12 @@ fun StoryUnifiedSettingsDialog(
                                     bookTitle = title,
                                     studioState = studioState,
                                     studioActions = studioActions,
-                                    onJumpBackToStory = { save { onDismiss() } }
+                                    onJumpBackToStory = { afterClose ->
+                                        saveIfChanged {
+                                            onDismiss()
+                                            afterClose()
+                                        }
+                                    }
                                 )
                             }
 
@@ -707,7 +733,7 @@ fun StoryUnifiedSettingsDialog(
                                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Spacing.md, vertical = 6.dp)) {
                                         WorkspaceAction("梳理历史中的事件与设定", "先提取草稿再人工审核，绝不污染既有设定", Icons.Default.FactCheck) { section = "timeline" }
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                                        WorkspaceAction("故事记忆档案", "查看与整理旧版故事事实与关系记录", Icons.Default.Inventory2) { save { onNavigateToMemory() } }
+                                        WorkspaceAction("故事记忆档案", "查看与整理旧版故事事实与关系记录", Icons.Default.Inventory2) { saveIfChanged { onNavigateToMemory() } }
                                     }
                                 }
                             }
@@ -735,7 +761,7 @@ fun StoryUnifiedSettingsDialog(
                                             onStartTimelineReconciliation = knowledgeActions.extractAll,
                                             onContinueTimelineReconciliation = knowledgeActions.continueExtraction,
                                             onReconcileFromCheckpoint = knowledgeActions.extractNew,
-                                            onOpenTimelineDraft = { save { knowledgeActions.reviewDraft() } },
+                                            onOpenTimelineDraft = { saveIfChanged { knowledgeActions.reviewDraft() } },
                                             onClearTimelineDraft = knowledgeActions.clearDraft,
                                             onCancelTimelineReconciliation = knowledgeActions.cancelExtraction,
                                             onUpdateCurrentStoryTime = knowledgeActions.updateTime,
@@ -843,8 +869,9 @@ fun StoryUnifiedSettingsDialog(
             },
             confirmButton = {
                 Button(onClick = {
-                    save { onPlotAction(action, customPlotInstruction.trim().ifBlank { null }) }
+                    val instr = customPlotInstruction.trim().ifBlank { null }
                     customPlotAction = null
+                    saveIfChanged { onPlotAction(action, instr) }
                 }) { Text("开始生成") }
             },
             dismissButton = {
@@ -868,7 +895,7 @@ fun StoryUnifiedSettingsDialog(
             title = "转为普通对话？",
             text = "将先保存本页修改，再把故事设定合并进系统提示词，消息继续保留。",
             confirmText = "保存并转换",
-            onConfirm = { confirmConvert = false; save { onConvertToNormal() } },
+            onConfirm = { confirmConvert = false; saveIfChanged { onConvertToNormal() } },
             onDismiss = { confirmConvert = false }
         )
     }

@@ -81,7 +81,8 @@ object ProseStyleEngine {
     """.trimIndent()
 
     fun parseStyleDnaResponse(rawOutput: String, fallbackSample: String = ""): StyleDnaProfile? {
-        val cleaned = rawOutput.trim()
+        val stripped = TimelineMemoryHelper.stripThinkingTags(rawOutput)
+        val cleaned = stripped.trim()
             .removePrefix("```json")
             .removePrefix("```")
             .removeSuffix("```")
@@ -92,9 +93,9 @@ object ProseStyleEngine {
         val jsonStr = cleaned.substring(start, end + 1)
         return runCatching {
             val obj = JsonParser.parseString(jsonStr).asJsonObject
-            fun str(k: String) = obj.get(k)?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+            fun str(k: String) = obj.get(k)?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString?.trim().orEmpty()
             val excerpts = obj.get("goldenExcerpts")?.takeIf { it.isJsonArray }?.asJsonArray
-                ?.mapNotNull { it.takeUnless { el -> el.isJsonNull }?.asString?.trim()?.takeIf { s -> s.isNotBlank() } }
+                ?.mapNotNull { it.takeIf { el -> el.isJsonPrimitive && !el.isJsonNull }?.asString?.trim()?.takeIf { s -> s.isNotBlank() } }
                 ?.take(2)
                 .orEmpty()
                 .ifEmpty {

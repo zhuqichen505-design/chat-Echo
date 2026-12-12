@@ -111,12 +111,7 @@ object ChatContextAssemblyHelper {
             result.add(ChatMessage(role = "system", content = systemContents.joinToString("\n\n")))
         }
 
-        // 2. 严格以 user 角色作为非 system 首位：丢弃后续紧跟的孤立 assistant 消息
-        while (index < rawMessages.size && rawMessages[index].role == "assistant") {
-            index++
-        }
-
-        // 3. 严格交替装填，若相邻角色相同则安全合并 content（兼容纯文本与多模态 ContentPart 列表）
+        // 2. 先跳过空白消息再严格交替装填，并确保非 system 首位绝非孤立 assistant
         for (i in index until rawMessages.size) {
             val current = rawMessages[i]
             val isEmptyContent = when (val c = current.content) {
@@ -129,6 +124,10 @@ object ChatContextAssemblyHelper {
             }
 
             val last = result.lastOrNull()
+            // 若当前尚无任何非 system 消息且首条有效消息是 assistant，直接跳过
+            if ((last == null || last.role == "system") && current.role == "assistant") {
+                continue
+            }
             if (last != null && last.role != "system" && last.role == current.role) {
                 result[result.lastIndex] = last.copy(content = mergeOpenAiContents(last.content, current.content))
             } else {

@@ -369,7 +369,7 @@ fun ApiConfigEditorScreen(
     var missing by remember(configId) { mutableStateOf(false) }
     LaunchedEffect(configId) {
         if (configId > 0L) {
-            val loaded = repository.getApiConfigById(configId)
+            val loaded = repository.getDecryptedConfig(configId) ?: repository.getApiConfigById(configId)
             config = loaded
             missing = loaded == null
         }
@@ -411,10 +411,16 @@ private fun ApiConfigEditorContent(
     var name by remember { mutableStateOf(config?.name ?: "") }
     var provider by remember { mutableStateOf(config?.provider ?: "") }
     var baseUrl by remember { mutableStateOf(config?.baseUrl ?: "") }
-    var apiKey by remember { mutableStateOf(config?.apiKey ?: "") }
-    var editableKeys by remember {
-        val initialList = if (!config?.apiKey.isNullOrBlank()) {
-            AiRepository.parseNamedApiKeys(config!!.apiKey)
+    var isLoadingDecryptedKey by remember(config?.id) {
+        mutableStateOf(config != null && config.apiKey.startsWith("enc:v1:"))
+    }
+    var apiKey by remember(config?.id) {
+        mutableStateOf(if (config?.apiKey?.startsWith("enc:v1:") == true) "" else config?.apiKey.orEmpty())
+    }
+    var editableKeys by remember(config?.id) {
+        val raw = if (config?.apiKey?.startsWith("enc:v1:") == true) "" else config?.apiKey.orEmpty()
+        val initialList = if (raw.isNotBlank()) {
+            AiRepository.parseNamedApiKeys(raw)
         } else emptyList()
         mutableStateOf((initialList.ifEmpty { listOf(NamedApiKey()) }).map { EditableApiKeyItem(namedKey = it) })
     }
@@ -491,11 +497,18 @@ private fun ApiConfigEditorContent(
     var pendingAvatarBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var clearApiAvatar by remember { mutableStateOf(false) }
     var avatarRevision by remember { mutableIntStateOf(0) }
-    val currentApiAvatarBitmap = remember(context, config?.id, pendingAvatarBitmap, selectedApiAvatarUri, clearApiAvatar, avatarRevision) {
-        when {
+    val currentApiAvatarBitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = pendingAvatarBitmap,
+        key1 = context,
+        key2 = config?.id,
+        key3 = Triple(pendingAvatarBitmap, clearApiAvatar, avatarRevision)
+    ) {
+        value = when {
             pendingAvatarBitmap != null -> pendingAvatarBitmap
             clearApiAvatar -> null
-            config?.id != null && config.id > 0L -> AvatarManager.getApiModelAvatarBitmap(context, config.id)
+            config?.id != null && config.id > 0L -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                AvatarManager.getApiModelAvatarBitmap(context, config.id)
+            }
             else -> null
         }
     }
@@ -509,11 +522,17 @@ private fun ApiConfigEditorContent(
 
     LaunchedEffect(config?.id) {
         if (config != null) {
-            repository.getDecryptedConfig(config.id)?.let { decrypted ->
-                apiKey = decrypted.apiKey
-                val parsed = AiRepository.parseNamedApiKeys(decrypted.apiKey)
-                editableKeys = (parsed.ifEmpty { listOf(NamedApiKey()) }).map { EditableApiKeyItem(namedKey = it) }
-                visibleKeyIds = emptySet()
+            if (isLoadingDecryptedKey) {
+                try {
+                    repository.getDecryptedConfig(config.id)?.let { decrypted ->
+                        apiKey = decrypted.apiKey
+                        val parsed = AiRepository.parseNamedApiKeys(decrypted.apiKey)
+                        editableKeys = (parsed.ifEmpty { listOf(NamedApiKey()) }).map { EditableApiKeyItem(namedKey = it) }
+                        visibleKeyIds = emptySet()
+                    }
+                } finally {
+                    isLoadingDecryptedKey = false
+                }
             }
             val selectedModels = repository.getSelectedModels(config.id).first()
             if (selectedModels.isNotEmpty()) {
@@ -568,7 +587,7 @@ private fun ApiConfigEditorContent(
     val hasValidRotationAddress = rotationAddress.isSuccess
     val rotationReadyToSave = !hasValidRotationAddress ||
         (loadedRotationSettings.isSuccess && rotationDraft.validationMessage == null)
-    val canSave = hasAnyDraftContent && rotationReadyToSave && !isSaving && !resettingKeyHealth
+    val canSave = hasAnyDraftContent && rotationReadyToSave && !isSaving && !resettingKeyHealth && !isLoadingDecryptedKey
 
     // 页面自己完成落库：允许保存未完善草稿（默认停用）；符合原有要求时才可正常启用。
     val performSave: () -> Unit = {
@@ -578,10 +597,15 @@ private fun ApiConfigEditorContent(
             scope.launch {
                 try {
                     val cleanedCurrentModel = cleanModelName(modelName).orEmpty()
+                    val existingConfigured = cleanModelNames(availableModels)
                     val modelNames = cleanModelNames(availableModels + cleanedCurrentModel)
-                    val enabledModels = (enabledModelNames + modelName)
-                        .mapNotNull { cleanModelName(it) }
-                        .toSet()
+                    val enabledModels = buildSet {
+                        enabledModelNames.mapNotNullTo(this) { cleanModelName(it) }
+                        // 仅当默认模型是新输入、尚未出现在已配置列表时自动启用；已在列表中且被用户取消勾选时尊重用户选择。
+                        if (cleanedCurrentModel.isNotBlank() && cleanedCurrentModel !in existingConfigured) {
+                            add(cleanedCurrentModel)
+                        }
+                    }
                     val resolvedName = ApiConfigValidation.resolveSavedConfigName(
                         name = name,
                         provider = provider,
@@ -633,10 +657,14 @@ private fun ApiConfigEditorContent(
                         )
                     }
                     if (clearApiAvatar) {
-                        AvatarManager.deleteApiModelAvatar(context, savedId)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            AvatarManager.deleteApiModelAvatar(context, savedId)
+                        }
                     }
                     selectedApiAvatarUri?.let { uri ->
-                        AvatarManager.saveApiModelAvatarFromUri(context, savedId, uri)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            AvatarManager.saveApiModelAvatarFromUri(context, savedId, uri)
+                        }
                     }
                     val rotationSaved = if (hasValidRotationAddress && rotationSettings != null) {
                         withContext(Dispatchers.IO) {
@@ -2098,9 +2126,18 @@ private fun ModelCustomSettingCard(
                         }
 
                         // 自定义上下文大小精确输入 (紧凑型设计，大幅降低空间占用)
-                        var customTokensInput by remember(currentSettings.contextWindowTokens) {
+                        var customTokensInput by remember(model) {
                             val cur = currentSettings.contextWindowTokens
                             mutableStateOf(if (cur != null && cur > 0) cur.toString() else "")
+                        }
+                        LaunchedEffect(currentSettings.contextWindowTokens) {
+                            val cur = currentSettings.contextWindowTokens
+                            val curText = if (cur != null && cur > 0) cur.toString() else ""
+                            if (customTokensInput.toIntOrNull() != cur &&
+                                !(cur == null && customTokensInput.isEmpty())
+                            ) {
+                                customTokensInput = curText
+                            }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2113,7 +2150,11 @@ private fun ModelCustomSettingCard(
                                     val digits = newVal.filter { it.isDigit() }
                                     customTokensInput = digits
                                     val parsed = digits.toIntOrNull()
-                                    if (parsed != null && parsed > 0) {
+                                    if (digits.isEmpty()) {
+                                        if (currentSettings.contextWindowTokens != null) {
+                                            onCustomSettingsChange(currentSettings.copy(contextWindowTokens = null))
+                                        }
+                                    } else if (parsed != null && parsed > 0) {
                                         onCustomSettingsChange(currentSettings.copy(contextWindowTokens = parsed))
                                     }
                                 },

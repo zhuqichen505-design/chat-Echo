@@ -35,11 +35,15 @@ enum class EchoPaperMaterial {
 }
 
 private data class PaperTextureKey(val material: EchoPaperMaterial, val dark: Boolean, val density: Int)
-private val paperBrushCache = object : LruCache<PaperTextureKey, ShaderBrush>(24) {
+private val paperBrushCache = object : LruCache<PaperTextureKey, ShaderBrush>(6) {
     override fun create(key: PaperTextureKey): ShaderBrush = ShaderBrush(ImageShader(
         createPaperTexture(key.material, key.dark, key.density / 100f).asImageBitmap(),
         TileMode.Repeated, TileMode.Repeated
     ))
+}
+
+internal fun clearEchoPaperTextureCache() {
+    paperBrushCache.evictAll()
 }
 
 /** Fixed-seed, low-contrast material drawn below content; it never intercepts touch or text selection. */

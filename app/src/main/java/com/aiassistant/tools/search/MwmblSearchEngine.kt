@@ -1,11 +1,11 @@
 package com.aiassistant.tools.search
 
+import com.aiassistant.data.remote.RetrofitClient
 import com.aiassistant.utils.WebSearchBundle
 import com.aiassistant.utils.WebSearchDocument
 import com.google.gson.JsonArray
 import com.google.gson.JsonParser
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 class MwmblSearchEngine : WebSearchProvider {
     override val engineType = SearchEngineType.MWMBL
     override fun isReady() = true
-    private val client = com.aiassistant.data.remote.HttpAccessPolicy.guard(OkHttpClient.Builder())
+    private val client = RetrofitClient.restHttpClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
 
     override fun search(query: String, maxResults: Int): Result<WebSearchBundle> = runCatching {
@@ -30,15 +30,20 @@ class MwmblSearchEngine : WebSearchProvider {
 
     companion object {
         fun parseResults(body: String): List<WebSearchDocument> {
-            fun text(parts: JsonArray?): String = parts?.joinToString("") {
-                it.asJsonObject.get("value")?.asString.orEmpty()
+            fun text(parts: JsonArray?): String = parts?.joinToString("") { el ->
+                el.takeIf { it.isJsonObject }?.asJsonObject?.get("value")
+                    ?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
             }.orEmpty()
-            return JsonParser.parseString(body).asJsonArray.mapNotNull { item ->
-                val obj = item.asJsonObject
-                val url = obj.get("url")?.asString.orEmpty()
+            val root = runCatching { JsonParser.parseString(body) }.getOrNull() ?: return emptyList()
+            if (!root.isJsonArray) return emptyList()
+            return root.asJsonArray.mapNotNull { item ->
+                val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val url = obj.get("url")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
                 if (!url.startsWith("https://") && !url.startsWith("http://")) return@mapNotNull null
-                val title = text(obj.getAsJsonArray("title")).ifBlank { url }
-                WebSearchDocument(title, url, text(obj.getAsJsonArray("extract")).take(1500).ifBlank { title })
+                val titleArr = obj.get("title")?.takeIf { it.isJsonArray }?.asJsonArray
+                val extractArr = obj.get("extract")?.takeIf { it.isJsonArray }?.asJsonArray
+                val title = text(titleArr).ifBlank { url }
+                WebSearchDocument(title, url, text(extractArr).take(1500).ifBlank { title })
             }.distinctBy { it.url }
         }
     }

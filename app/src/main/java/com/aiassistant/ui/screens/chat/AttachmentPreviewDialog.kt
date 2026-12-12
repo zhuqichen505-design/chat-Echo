@@ -202,7 +202,7 @@ internal fun chunkTextForPreview(
     return chunks
 }
 
-private const val MAX_CLIPBOARD_SAFE_CHARS = 400_000
+private const val MAX_CLIPBOARD_SAFE_CHARS = 120_000
 private const val MAX_MARKDOWN_RENDER_CHARS = 60_000
 
 @Composable
@@ -231,8 +231,10 @@ internal fun AttachmentPreviewDialog(
 
     DisposableEffect(attachment) {
         onDispose {
-            previewBitmap?.let { if (!it.isRecycled) it.recycle() }
-            pdfPageBitmap?.let { if (!it.isRecycled) it.recycle() }
+            // 不主动同步调用 Bitmap.recycle()，避免 Compose RenderThread 仍在绘制最后一帧时抛出
+            // "Canvas: trying to use a recycled bitmap"；断开引用交由 GC 在硬件渲染完成后回收。
+            previewBitmap = null
+            pdfPageBitmap = null
         }
     }
 
@@ -276,11 +278,7 @@ internal fun AttachmentPreviewDialog(
         if (previewKind == AttachmentPreviewKind.PDF && !showAlternateTab && file != null && pdfPageCount > 0) {
             pdfPageLoading = true
             val rendered = withContext(Dispatchers.IO) { renderPdfPageBitmap(file, currentPdfPage) }
-            val previous = pdfPageBitmap
             pdfPageBitmap = rendered
-            if (previous != null && previous !== rendered && !previous.isRecycled) {
-                previous.recycle()
-            }
             pdfPageLoading = false
         }
     }
@@ -535,12 +533,22 @@ internal fun AttachmentPreviewDialog(
                     EchoGlassButton(
                         onClick = {
                             val full = resolvedText.orEmpty()
-                            if (full.length > MAX_CLIPBOARD_SAFE_CHARS) {
-                                clipboard.setText(AnnotatedString(full.substring(0, MAX_CLIPBOARD_SAFE_CHARS)))
-                                Toast.makeText(context, "内容较长，已复制前 40 万字", Toast.LENGTH_SHORT).show()
+                            val toCopy = if (full.length > MAX_CLIPBOARD_SAFE_CHARS) {
+                                full.substring(0, MAX_CLIPBOARD_SAFE_CHARS)
                             } else {
-                                clipboard.setText(AnnotatedString(full))
-                                Toast.makeText(context, "已复制文本内容", Toast.LENGTH_SHORT).show()
+                                full
+                            }
+                            runCatching {
+                                clipboard.setText(AnnotatedString(toCopy))
+                            }.onSuccess {
+                                val msg = if (full.length > MAX_CLIPBOARD_SAFE_CHARS) {
+                                    "内容较长，已复制前 ${MAX_CLIPBOARD_SAFE_CHARS / 10000} 万字"
+                                } else {
+                                    "已复制文本内容"
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                Toast.makeText(context, "内容超出系统剪贴板限制，请改用其他应用打开", Toast.LENGTH_SHORT).show()
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)

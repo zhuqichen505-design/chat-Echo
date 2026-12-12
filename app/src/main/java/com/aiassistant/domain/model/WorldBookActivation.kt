@@ -135,9 +135,12 @@ object WorldBookActivation {
             !it.isExcluded && (it.role == "user" || it.role == "assistant") &&
                 !com.aiassistant.data.repository.helpers.ChatContextAssemblyHelper.isErrorPlaceholderMessage(it.content)
         }
-        val currentTurnNumber = usableHistory.size + 1
+        val currentTurnNumber = usableHistory.count { it.role == "user" } + 1
         val historyPairs = usableHistory.map { it.role to it.content }
         val stateMap = conversationId?.takeIf { it > 0L }?.let { id ->
+            if (!conversationStates.containsKey(id) && conversationStates.size >= 256) {
+                conversationStates.keys.firstOrNull()?.let { conversationStates.remove(it) }
+            }
             conversationStates.getOrPut(id) { ConcurrentHashMap() }
         }
 
@@ -302,10 +305,10 @@ object WorldBookActivation {
                 frontier = newlyAdded
                 step++
             }
-            for (stillDeferred in deferredForRecursion) {
-                if (stillDeferred.id !in decisionMap) {
-                    decisionMap[stillDeferred.id] = Decision(stillDeferred, Reason.NO_MATCH)
-                }
+        }
+        for (stillDeferred in deferredForRecursion) {
+            if (stillDeferred.id !in decisionMap) {
+                decisionMap[stillDeferred.id] = Decision(stillDeferred, Reason.NO_MATCH)
             }
         }
 
@@ -372,20 +375,23 @@ object WorldBookActivation {
         val key = rawKey.trim()
         if (key.isEmpty()) return false
 
-        // 支持 SillyTavern 内联正则写法 `/pattern/flags` 或条目级 useRegex
+        // 支持 SillyTavern 内联正则写法 `/pattern/flags` 或条目级 useRegex（受 ReDoS 步数/耗时边界保护）
         val slashRegex = parseSlashRegex(key)
         if (slashRegex != null) {
-            return compileCachedRegex(slashRegex.first, slashRegex.second)?.containsMatchIn(text) == true
+            val regex = compileCachedRegex(slashRegex.first, slashRegex.second) ?: return false
+            return com.aiassistant.utils.BoundedRegex.containsMatchIn(regex, text)
         }
         if (entry.useRegex) {
             val options = if (entry.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-            return compileCachedRegex(key, options)?.containsMatchIn(text) == true
+            val regex = compileCachedRegex(key, options) ?: return false
+            return com.aiassistant.utils.BoundedRegex.containsMatchIn(regex, text)
         }
 
         if (entry.matchWholeWords && isAsciiWordLike(key)) {
             val escaped = Regex.escape(key)
             val options = if (entry.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-            return compileCachedRegex("""(?<![A-Za-z0-9_])$escaped(?![A-Za-z0-9_])""", options)?.containsMatchIn(text) == true
+            val regex = compileCachedRegex("""(?<![A-Za-z0-9_])$escaped(?![A-Za-z0-9_])""", options) ?: return false
+            return com.aiassistant.utils.BoundedRegex.containsMatchIn(regex, text)
         }
 
         return text.contains(key, ignoreCase = !entry.caseSensitive)
@@ -410,6 +416,7 @@ object WorldBookActivation {
             text.all { it.code < 128 }
 
     private fun compileCachedRegex(pattern: String, options: Set<RegexOption>): Regex? {
+        if (pattern.isEmpty() || pattern.length > com.aiassistant.utils.BoundedRegex.MAX_PATTERN_LENGTH) return null
         val cacheKey = "${options.joinToString(",")}|$pattern"
         synchronized(compiledRegexCache) {
             if (compiledRegexCache.containsKey(cacheKey)) return compiledRegexCache[cacheKey]

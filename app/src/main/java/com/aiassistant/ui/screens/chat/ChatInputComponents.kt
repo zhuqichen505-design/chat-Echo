@@ -196,7 +196,6 @@ fun ChatInputBar(
     attachmentStatus: String?,
     onPickFile: () -> Unit,
     onPickImage: () -> Unit,
-    onOcrImages: () -> Unit,
     enableWebSearch: Boolean,
     onWebSearchChange: (Boolean) -> Unit,
     enableThinking: Boolean = true,
@@ -651,20 +650,6 @@ fun ChatInputBar(
                                 leadingIcon = {
                                     Icon(
                                         Icons.Default.AttachFile,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("图片 OCR 识别", fontWeight = FontWeight.Medium) },
-                                onClick = {
-                                    showToolMenu = false
-                                    onOcrImages()
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.DocumentScanner,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
@@ -1621,25 +1606,32 @@ fun EmptyChatPlaceholder(
     ) {
         if (isRoleplay) {
             val context = LocalContext.current
-            val customAvatarBitmap = remember(characterAvatarUri) {
-                characterAvatarUri?.let { uriStr ->
-                    runCatching {
-                        val uri = Uri.parse(uriStr)
-                        context.contentResolver.openInputStream(uri)?.use { stream ->
-                            android.graphics.BitmapFactory.decodeStream(stream)
-                        }
-                    }.getOrNull()
+            val customAvatarBitmap by produceState<android.graphics.Bitmap?>(
+                initialValue = null,
+                key1 = characterAvatarUri
+            ) {
+                value = characterAvatarUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            com.aiassistant.utils.AvatarManager.decodeDownsampledBitmapFromUri(
+                                context,
+                                Uri.parse(uriStr),
+                                maxSidePx = 256
+                            )
+                        }.getOrNull()
+                    }
                 }
             }
+            val resolvedCustomAvatar = customAvatarBitmap
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(68.dp)
             ) {
-                if (customAvatarBitmap != null) {
+                if (resolvedCustomAvatar != null) {
                     Image(
-                        bitmap = customAvatarBitmap.asImageBitmap(),
+                        bitmap = resolvedCustomAvatar.asImageBitmap(),
                         contentDescription = "角色头像",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop

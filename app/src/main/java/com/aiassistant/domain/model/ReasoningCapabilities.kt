@@ -82,6 +82,7 @@ data class ReasoningCapabilityEvidence(
 /** Endpoint + protocol + exact model id; never share one gateway's evidence with another. */
 object ReasoningCapabilityCatalog {
     private val entries = ConcurrentHashMap<String, ReasoningCapabilityEvidence>()
+    @Volatile
     private var persist: ((String, ReasoningCapabilityEvidence?) -> Unit)? = null
 
     fun key(baseUrl: String, apiType: String, model: String): String {

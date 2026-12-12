@@ -115,9 +115,14 @@ internal fun EditorSelectionHandleLayer(
     layout: TextLayoutResult?,
     selection: TextRange,
     textLayoutInRoot: Offset,
+    scrollY: Int = 0,
     onSelectionChange: (TextRange) -> Unit
 ) {
     if (layout == null || selection.collapsed) return
+    val textLength = layout.layoutInput.text.length
+    val selMin = selection.min.coerceIn(0, textLength)
+    val selMax = selection.max.coerceIn(0, textLength)
+    if (selMin == selMax) return
     val view = LocalView.current
     val windowLocation = IntArray(2)
     view.getLocationInWindow(windowLocation)
@@ -131,14 +136,21 @@ internal fun EditorSelectionHandleLayer(
     } else {
         MaterialTheme.colorScheme.primary
     }
-    val startAnchor = handleAnchor(layout, selection.start, isStart = true)
-    val endAnchor = handleAnchor(layout, selection.end, isStart = false)
+    val rawStartAnchor = handleAnchor(layout, selMin, isStart = true)
+    val rawEndAnchor = handleAnchor(layout, selMax, isStart = false)
+    val scrollOffset = scrollY.toFloat()
+    val startAnchor = if (rawStartAnchor != Offset.Unspecified) {
+        Offset(rawStartAnchor.x, rawStartAnchor.y - scrollOffset)
+    } else Offset.Unspecified
+    val endAnchor = if (rawEndAnchor != Offset.Unspecified) {
+        Offset(rawEndAnchor.x, rawEndAnchor.y - scrollOffset)
+    } else Offset.Unspecified
     val startIsLeft = isLeftEditorSelectionHandle(
-        direction = handleBidiDirection(layout, selection.start, isStart = true),
+        direction = handleBidiDirection(layout, selMin, isStart = true),
         isStart = true
     )
     val endIsLeft = isLeftEditorSelectionHandle(
-        direction = handleBidiDirection(layout, selection.end, isStart = false),
+        direction = handleBidiDirection(layout, selMax, isStart = false),
         isStart = false
     )
 
@@ -149,10 +161,11 @@ internal fun EditorSelectionHandleLayer(
             color = handleColor,
             isLeft = startIsLeft,
             onDragTo = { point ->
-                val limit = (selection.end - 1).coerceAtLeast(0)
-                val offset = layout.getOffsetForPosition(point).coerceIn(0, limit)
-                if (offset != selection.start) {
-                    onSelectionChange(TextRange(offset, selection.end))
+                val limit = (selMax - 1).coerceAtLeast(0)
+                val docPoint = Offset(point.x, point.y + scrollOffset)
+                val offset = layout.getOffsetForPosition(docPoint).coerceIn(0, limit)
+                if (offset != selMin) {
+                    onSelectionChange(TextRange(offset, selMax))
                 }
             }
         )
@@ -164,11 +177,11 @@ internal fun EditorSelectionHandleLayer(
             color = handleColor,
             isLeft = endIsLeft,
             onDragTo = { point ->
-                val length = layout.layoutInput.text.length
-                val limit = (selection.start + 1).coerceAtMost(length)
-                val offset = layout.getOffsetForPosition(point).coerceIn(limit, length)
-                if (offset != selection.end) {
-                    onSelectionChange(TextRange(selection.start, offset))
+                val limit = (selMin + 1).coerceAtMost(textLength)
+                val docPoint = Offset(point.x, point.y + scrollOffset)
+                val offset = layout.getOffsetForPosition(docPoint).coerceIn(limit, textLength)
+                if (offset != selMax) {
+                    onSelectionChange(TextRange(selMin, offset))
                 }
             }
         )

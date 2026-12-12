@@ -59,14 +59,22 @@ object AttachmentContextHelper {
 
         if (includeImagePlaceholders) {
             val imagePlaceholders = attachments.filter { att ->
-                FileUtils.isImage(att.mimeType, att.name) &&
-                    AttachmentStorage.resolveTextContent(att, context).isNullOrBlank()
+                (FileUtils.isImage(att.mimeType, att.name) &&
+                    AttachmentStorage.resolveTextContent(att, context).isNullOrBlank()) ||
+                    !att.renderedPageImagePaths.isNullOrEmpty()
             }
             if (imagePlaceholders.isNotEmpty()) {
                 if (fullText.isNotEmpty()) fullText.append("\n\n")
                 imagePlaceholders.forEachIndexed { idx, att ->
                     if (idx > 0) fullText.append('\n')
-                    if (nonVisionHint) {
+                    val scannedPages = att.renderedPageImagePaths.orEmpty()
+                    if (scannedPages.isNotEmpty()) {
+                        if (nonVisionHint) {
+                            fullText.append("[扫描版 PDF 页面: ${att.name}（共 ${scannedPages.size} 页图片，当前模型不支持视觉输入）]")
+                        } else {
+                            fullText.append("[扫描版 PDF 图像: ${att.name}（${scannedPages.size} 页）]")
+                        }
+                    } else if (nonVisionHint) {
                         fullText.append("[历史图片附件: ${att.name}（当前模型不支持视觉输入）]")
                     } else {
                         fullText.append("[图片附件: ${att.name}]")
@@ -106,15 +114,26 @@ object AttachmentContextHelper {
 
         if (allowImages) {
             attachments.forEach { attachment ->
-                if (!FileUtils.isImage(attachment.mimeType, attachment.name)) return@forEach
-                val b64 = AttachmentStorage.resolveImageBase64(attachment, context) ?: return@forEach
-                val mediaType = resolveImageMediaType(attachment, b64)
-                contentParts.add(
-                    ContentPart(
-                        type = "image_url",
-                        image_url = ImageUrl(url = "data:$mediaType;base64,$b64")
+                if (FileUtils.isImage(attachment.mimeType, attachment.name)) {
+                    val b64 = AttachmentStorage.resolveImageBase64(attachment, context) ?: return@forEach
+                    val mediaType = resolveImageMediaType(attachment, b64)
+                    contentParts.add(
+                        ContentPart(
+                            type = "image_url",
+                            image_url = ImageUrl(url = "data:$mediaType;base64,$b64")
+                        )
                     )
-                )
+                } else {
+                    attachment.renderedPageImagePaths?.forEach { pagePath ->
+                        val b64 = AttachmentStorage.resolveStoredImageBase64(pagePath, context) ?: return@forEach
+                        contentParts.add(
+                            ContentPart(
+                                type = "image_url",
+                                image_url = ImageUrl(url = "data:image/jpeg;base64,$b64")
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -152,19 +171,34 @@ object AttachmentContextHelper {
 
         if (allowImages) {
             attachments.forEach { attachment ->
-                if (!FileUtils.isImage(attachment.mimeType, attachment.name)) return@forEach
-                val b64 = AttachmentStorage.resolveImageBase64(attachment, context) ?: return@forEach
-                val mediaType = resolveImageMediaType(attachment, b64)
-                contentParts.add(
-                    AnthropicContent(
-                        type = "image",
-                        source = AnthropicImageSource(
-                            type = "base64",
-                            media_type = mediaType,
-                            data = b64
+                if (FileUtils.isImage(attachment.mimeType, attachment.name)) {
+                    val b64 = AttachmentStorage.resolveImageBase64(attachment, context) ?: return@forEach
+                    val mediaType = resolveImageMediaType(attachment, b64)
+                    contentParts.add(
+                        AnthropicContent(
+                            type = "image",
+                            source = AnthropicImageSource(
+                                type = "base64",
+                                media_type = mediaType,
+                                data = b64
+                            )
                         )
                     )
-                )
+                } else {
+                    attachment.renderedPageImagePaths?.forEach { pagePath ->
+                        val b64 = AttachmentStorage.resolveStoredImageBase64(pagePath, context) ?: return@forEach
+                        contentParts.add(
+                            AnthropicContent(
+                                type = "image",
+                                source = AnthropicImageSource(
+                                    type = "base64",
+                                    media_type = "image/jpeg",
+                                    data = b64
+                                )
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -198,6 +232,10 @@ object AttachmentContextHelper {
             if (hasVisionImage) {
                 total += ESTIMATED_IMAGE_TOKENS
             }
+            val renderedPages = att.renderedPageImagePaths?.size ?: 0
+            if (renderedPages > 0) {
+                total += ESTIMATED_IMAGE_TOKENS * renderedPages
+            }
         }
         return total
     }
@@ -220,7 +258,7 @@ object AttachmentContextHelper {
         if (attachments.isEmpty()) return compactedText
         val summary = attachments.joinToString("|") { att ->
             val textLen = AttachmentStorage.resolveTextContent(att, context)?.length ?: 0
-            "${att.name}:${att.size}:$textLen:${att.base64Data?.length ?: 0}:${att.textFilePath.orEmpty()}"
+            "${att.name}:${att.size}:$textLen:${att.base64Data?.length ?: 0}:${att.textFilePath.orEmpty()}:${att.renderedPageImagePaths?.size ?: 0}"
         }
         return "$compactedText\u001D[attachments:$summary]"
     }

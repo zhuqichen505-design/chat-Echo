@@ -270,7 +270,8 @@ private fun PendingMemoryReview(
         actions = {
             if (editing) {
                 TextButton(onClick = { content = candidate.distilledContent; editing = false }) { Text("取消编辑") }
-                Button(enabled = content.isNotBlank(), onClick = { onAccept("session", content) }) { Text("应用") }
+                OutlinedButton(enabled = content.isNotBlank(), onClick = { onAccept("session", content) }) { Text("仅本会话生效") }
+                Button(enabled = content.isNotBlank(), onClick = { onAccept("user", content) }) { Text("存为长期记忆") }
             } else {
                 TextButton(onClick = { editing = true }) { Text("编辑") }
                 OutlinedButton(onClick = { onAccept("session", null) }) { Text("仅本会话生效") }

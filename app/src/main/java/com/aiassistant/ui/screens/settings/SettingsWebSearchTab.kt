@@ -132,11 +132,11 @@ fun WebSearchTab(
     var manualCity by remember { mutableStateOf(toolHub.locationAddressManager.getManualCity()) }
 
     var tavilySettings by remember { mutableStateOf(tavilyManager.getSettings()) }
-    var tavilyApiKey by remember(tavilySettings) { mutableStateOf(tavilySettings.apiKey) }
-    var tavilyEnabled by remember(tavilySettings) { mutableStateOf(tavilySettings.enabled) }
-    var searchDepth by remember(tavilySettings) { mutableStateOf(tavilySettings.searchDepth) }
-    var maxResults by remember(tavilySettings) { mutableStateOf(tavilySettings.maxResults.toString()) }
-    var includeAnswer by remember(tavilySettings) { mutableStateOf(tavilySettings.includeAnswer) }
+    var tavilyApiKey by remember { mutableStateOf(tavilySettings.apiKey) }
+    var tavilyEnabled by remember { mutableStateOf(tavilySettings.enabled) }
+    var searchDepth by remember { mutableStateOf(tavilySettings.searchDepth) }
+    var maxResults by remember { mutableStateOf(tavilySettings.maxResults.toString()) }
+    var includeAnswer by remember { mutableStateOf(tavilySettings.includeAnswer) }
 
     var weatherTestResult by remember { mutableStateOf<String?>(null) }
     var isTestingWeather by remember { mutableStateOf(false) }
@@ -236,7 +236,8 @@ fun WebSearchTab(
                             exaApiKey = it
                             toolHub.setExaApiKey(it)
                         },
-                        placeholder = "留空则使用官方免Key通道"
+                        placeholder = "留空则使用官方免Key通道",
+                        isSecret = true
                     )
                 } else if (searchEngine == SearchEngineType.MWMBL) {
                     Text("Mwmbl 是独立开源搜索引擎，无需账号或 Key。索引规模较小，结果可能不足设定条数；不以无关结果凑数。", style = MaterialTheme.typography.bodySmall)
@@ -273,7 +274,8 @@ fun WebSearchTab(
                             tavilyManager.saveSettings(newTavily)
                             tavilySettings = tavilyManager.getSettings()
                         },
-                        placeholder = "tvly-..."
+                        placeholder = "tvly-...",
+                        isSecret = true
                     )
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -781,7 +783,8 @@ fun WebSearchTab(
                             jinaApiKey = it
                             toolHub.setJinaApiKey(it)
                         },
-                        placeholder = "留空使用免费通道，填入可避免数据中心限制"
+                        placeholder = "留空使用免费通道，填入可避免数据中心限制",
+                        isSecret = true
                     )
                 }
             }

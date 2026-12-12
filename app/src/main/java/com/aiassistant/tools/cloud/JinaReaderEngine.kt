@@ -1,15 +1,17 @@
 ﻿package com.aiassistant.tools.cloud
 
-import okhttp3.OkHttpClient
+import com.aiassistant.data.remote.RetrofitClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 class JinaReaderEngine(
-    private var customApiKey: String = ""
+    initialApiKey: String = ""
 ) {
+    @Volatile
+    private var customApiKey: String = initialApiKey.trim()
 
-    private val httpClient = com.aiassistant.data.remote.HttpAccessPolicy.guard(OkHttpClient.Builder())
+    private val httpClient = RetrofitClient.restHttpClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -25,14 +27,14 @@ class JinaReaderEngine(
             return Result.failure(IllegalArgumentException("无效的网页网址，请以 http:// 或 https:// 开头"))
         }
 
-        val jinaUrl = "https://r.jina.ai/"
+        val jinaUrl = "https://r.jina.ai/$cleanUrl"
         val requestBuilder = Request.Builder()
             .url(jinaUrl)
             .addHeader("Accept", "text/plain, */*")
-            .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36")
 
-        if (customApiKey.isNotBlank()) {
-            requestBuilder.addHeader("Authorization", "Bearer ")
+        val key = customApiKey
+        if (key.isNotBlank()) {
+            requestBuilder.addHeader("Authorization", "Bearer $key")
         }
 
         return try {
@@ -73,26 +75,25 @@ class JinaReaderEngine(
         return try {
             val req = Request.Builder()
                 .url(url)
-                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 .build()
 
             httpClient.newCall(req).execute().use { resp ->
                 val html = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful || html.isBlank()) {
-                    return Result.failure(Exception("无法访问目标网页 ()"))
+                    return Result.failure(Exception("无法访问目标网页 (${resp.code})"))
                 }
 
-                val titleMatch = Pattern.compile("<title>(.*?)</title>", Pattern.CASE_INSENSITIVE).matcher(html)
+                val titleMatch = Pattern.compile("<title>(.*?)</title>", Pattern.CASE_INSENSITIVE or Pattern.DOTALL).matcher(html)
                 val title = if (titleMatch.find()) titleMatch.group(1).orEmpty().trim() else "网页正文"
 
                 // 移除 script 和 style 标签
-                var text = html.replace(Regex("(?is)<script.*?</script>"), "")
+                val text = html.replace(Regex("(?is)<script.*?</script>"), "")
                     .replace(Regex("(?is)<style.*?</style>"), "")
                     .replace(Regex("<[^>]+>"), " ")
-                    .replace(Regex("&nbsp;"), " ")
-                    .replace(Regex("&amp;"), "&")
-                    .replace(Regex("&lt;"), "<")
-                    .replace(Regex("&gt;"), ">")
+                    .replace("&nbsp;", " ")
+                    .replace("&amp;", "&")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
                     .replace(Regex("\\s+"), " ")
                     .trim()
 
@@ -106,7 +107,7 @@ class JinaReaderEngine(
                 )
             }
         } catch (e: Exception) {
-            Result.failure(Exception("网页内容抓取失败: ", e))
+            Result.failure(Exception("网页内容抓取失败: ${e.message}", e))
         }
     }
 

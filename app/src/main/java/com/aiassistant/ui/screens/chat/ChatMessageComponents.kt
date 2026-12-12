@@ -900,8 +900,11 @@ internal fun MessageBubble(
                                                 )
                                             }
                                             Spacer(modifier = Modifier.height(2.dp))
+                                            val parsedQuoteText = remember(parsedQuote.quoteText) {
+                                                parseInlineMarkdown(parsedQuote.quoteText)
+                                            }
                                             Text(
-                                                text = parseInlineMarkdown(parsedQuote.quoteText),
+                                                text = parsedQuoteText,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = contentColor.copy(alpha = 0.82f),
                                                 maxLines = if (isQuoteExpanded) Int.MAX_VALUE else 3,
@@ -912,16 +915,22 @@ internal fun MessageBubble(
                                 }
 
                                 if (parsedQuote.replyText.isNotBlank()) {
+                                    val parsedReplyText = remember(parsedQuote.replyText) {
+                                        parseInlineMarkdown(parsedQuote.replyText)
+                                    }
                                     Text(
-                                        text = parseInlineMarkdown(parsedQuote.replyText),
+                                        text = parsedReplyText,
                                         color = contentColor,
                                         style = MaterialTheme.typography.bodyLarge
                                     )
                                 }
                             }
                         } else {
+                            val parsedUserText = remember(message.content) {
+                                parseInlineMarkdown(message.content)
+                            }
                             Text(
-                                text = parseInlineMarkdown(message.content),
+                                text = parsedUserText,
                                 color = contentColor,
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -1423,7 +1432,9 @@ internal fun MessageBubble(
                     )
                     val textMeasurer = rememberTextMeasurer()
                     val density = LocalDensity.current
-                    val lineHeightPx = textMeasurer.measure("Ag", style = capsuleTextStyle, maxLines = 1).size.height
+                    val lineHeightPx = remember(capsuleTextStyle, density) {
+                        textMeasurer.measure("Ag", style = capsuleTextStyle, maxLines = 1).size.height
+                    }
                     val headerHeightPx = maxOf(lineHeightPx, with(density) { 20.dp.roundToPx() })
                     val headerHeight = with(density) { headerHeightPx.toDp() }
                     // 关闭思考展示时不保留空头像行；连接、重试和选方向仍有独立提示。
@@ -2928,26 +2939,63 @@ internal fun ChatAvatar(
     avatarSize: androidx.compose.ui.unit.Dp = 36.dp
 ) {
     val context = LocalContext.current
-    val userAvatarBitmap = if (isUser) remember(context) { AvatarManager.getAvatarBitmap(context) } else null
-    val customAvatarBitmap = if (!isUser && !customAvatarUri.isNullOrBlank()) {
-        remember(customAvatarUri) {
-            // v2.7.3 流畅度：命中全局缓存避免每行重复解码；未命中再读盘并回填
-            chatCustomAvatarCache.get(customAvatarUri) ?: runCatching {
-                val uri = Uri.parse(customAvatarUri)
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    android.graphics.BitmapFactory.decodeStream(stream)
-                }
-            }.getOrNull()?.also { chatCustomAvatarCache.put(customAvatarUri, it) }
+    val userAvatarBitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = isUser,
+        key2 = avatarRevision,
+        key3 = context
+    ) {
+        value = if (isUser) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                AvatarManager.getAvatarBitmap(context)
+            }
+        } else null
+    }
+    val cachedCustomAvatar = remember(customAvatarUri) {
+        if (!isUser && !customAvatarUri.isNullOrBlank()) chatCustomAvatarCache.get(customAvatarUri) else null
+    }
+    val customAvatarBitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = cachedCustomAvatar,
+        key1 = isUser,
+        key2 = customAvatarUri
+    ) {
+        if (isUser || customAvatarUri.isNullOrBlank()) {
+            value = null
+            return@produceState
         }
-    } else null
-    val modelAvatarBitmap = if (!isUser && customAvatarBitmap == null) {
-        remember(context, avatarRevision, apiConfigId) {
-            AvatarManager.getPreferredModelAvatarBitmap(context, apiConfigId)
+        val hit = chatCustomAvatarCache.get(customAvatarUri)
+        if (hit != null) {
+            value = hit
+            return@produceState
         }
-    } else null
+        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                AvatarManager.decodeDownsampledBitmapFromUri(context, Uri.parse(customAvatarUri), maxSidePx = 256)
+            }.getOrNull()
+        }
+        if (decoded != null) {
+            chatCustomAvatarCache.put(customAvatarUri, decoded)
+        }
+        value = decoded
+    }
+    val modelAvatarBitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = isUser,
+        key2 = avatarRevision,
+        key3 = apiConfigId
+    ) {
+        value = if (!isUser && customAvatarUri.isNullOrBlank()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                AvatarManager.getPreferredModelAvatarBitmap(context, apiConfigId)
+            }
+        } else null
+    }
     val background = if (isUser) Color.White else MaterialTheme.colorScheme.surface
     val foreground = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary
 
+    val resolvedUserAvatar = userAvatarBitmap
+    val resolvedCustomAvatar = customAvatarBitmap
+    val resolvedModelAvatar = modelAvatarBitmap
     Box(
         modifier = modifier
             .requiredSize(avatarSize)
@@ -2955,9 +3003,9 @@ internal fun ChatAvatar(
             .background(background),
         contentAlignment = Alignment.Center
     ) {
-        if (isUser && userAvatarBitmap != null) {
+        if (isUser && resolvedUserAvatar != null) {
             Image(
-                bitmap = userAvatarBitmap.asImageBitmap(),
+                bitmap = resolvedUserAvatar.asImageBitmap(),
                 contentDescription = "用户头像",
                 modifier = Modifier
                     .fillMaxSize()
@@ -2965,18 +3013,18 @@ internal fun ChatAvatar(
                 contentScale = ContentScale.Crop
             )
         } else if (!isUser) {
-            if (customAvatarBitmap != null) {
+            if (resolvedCustomAvatar != null) {
                 Image(
-                    bitmap = customAvatarBitmap.asImageBitmap(),
+                    bitmap = resolvedCustomAvatar.asImageBitmap(),
                     contentDescription = "角色头像",
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape),
                     contentScale = ContentScale.Crop
                 )
-            } else if (modelAvatarBitmap != null) {
+            } else if (resolvedModelAvatar != null) {
                 Image(
-                    bitmap = modelAvatarBitmap.asImageBitmap(),
+                    bitmap = resolvedModelAvatar.asImageBitmap(),
                     contentDescription = "模型头像",
                     modifier = Modifier
                         .fillMaxSize()
@@ -3014,24 +3062,45 @@ fun TypingIndicator(
     }
 }
 
+/** Process-wide shared personalization observer so chat bubbles never register N SharedPreferences listeners. */
+private object ChatPersonalizationMonitor {
+    private val lock = Any()
+    @Volatile
+    private var initializedFor: android.content.Context? = null
+    @Volatile
+    private var stateFlow: kotlinx.coroutines.flow.MutableStateFlow<com.aiassistant.utils.PersonalizationSettings>? = null
+    @Volatile
+    private var strongListenerRef: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    fun observe(context: android.content.Context): kotlinx.coroutines.flow.StateFlow<com.aiassistant.utils.PersonalizationSettings> {
+        val appCtx = context.applicationContext
+        val existing = stateFlow
+        if (existing != null && initializedFor === appCtx) return existing
+        return synchronized(lock) {
+            val current = stateFlow
+            if (current != null && initializedFor === appCtx) return@synchronized current
+            val manager = runCatching { AiAssistantApp.instance.personalizationManager }.getOrNull()
+                ?: com.aiassistant.utils.PersonalizationManager(appCtx)
+            val flow = kotlinx.coroutines.flow.MutableStateFlow(manager.getSettings())
+            val prefs = appCtx.getSharedPreferences("personalization_settings", android.content.Context.MODE_PRIVATE)
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                flow.value = manager.getSettings()
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            strongListenerRef = listener
+            initializedFor = appCtx
+            stateFlow = flow
+            flow
+        }
+    }
+}
+
 /** Update existing bubbles when the user changes an appearance setting. */
 @Composable
 internal fun rememberChatPersonalizationSettings(): com.aiassistant.utils.PersonalizationSettings {
     val context = LocalContext.current.applicationContext
-    val manager = remember(context) {
-        runCatching { AiAssistantApp.instance.personalizationManager }.getOrNull()
-            ?: com.aiassistant.utils.PersonalizationManager(context)
-    }
-    var settings by remember(manager) { mutableStateOf(manager.getSettings()) }
-    DisposableEffect(context, manager) {
-        val prefs = context.getSharedPreferences("personalization_settings", android.content.Context.MODE_PRIVATE)
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            settings = manager.getSettings()
-        }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        settings = manager.getSettings()
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
+    val flow = remember(context) { ChatPersonalizationMonitor.observe(context) }
+    val settings by flow.collectAsState()
     return settings
 }
 
@@ -3044,8 +3113,13 @@ internal fun formatTime(ms: Long): String {
     }
 }
 
+private val messageClockFormat = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+}
+
 internal fun formatMessageClock(timestamp: Long): String {
-    return SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
+    val fmt = messageClockFormat.get() ?: SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+    return fmt.format(Date(timestamp))
 }
 
 @Composable
@@ -3156,7 +3230,11 @@ fun extractCitationsFromContent(content: String, toolCalls: List<ToolCallRecord>
 }
 
 private fun extractCitationSources(content: String, searchSources: List<CitationInfo> = emptyList()): List<CitationInfo> {
+    if (searchSources.isEmpty() && content.indexOf('[') < 0 && !content.contains("http", ignoreCase = true)) {
+        return emptyList()
+    }
     val explicit = linkedMapOf<Int, CitationInfo>()
+    val seenUrls = HashSet<String>()
     val general = mutableListOf<MarkdownInlineParser.MarkdownLink>()
 
     fun add(index: Int, title: String, rawUrl: String) {
@@ -3165,6 +3243,7 @@ private fun extractCitationSources(content: String, searchSources: List<Citation
         val plainTitle = parseInlineMarkdown(title).text.trim().trim(':', '：', '-', '(', ')', '<', '>')
             .takeUnless { it.matches(CITATION_NUMERIC_LABEL_REGEX) }
         explicit[index] = CitationInfo(index, plainTitle?.takeIf { it.isNotBlank() } ?: "参考网页 $index", url)
+        seenUrls.add(url)
     }
 
     fun collect(source: String, includeGeneral: Boolean) {
@@ -3210,11 +3289,16 @@ private fun extractCitationSources(content: String, searchSources: List<Citation
     }
 
     collect(content, includeGeneral = true)
-    searchSources.forEach { source -> if (!explicit.containsKey(source.index)) explicit[source.index] = source }
+    searchSources.forEach { source ->
+        if (!explicit.containsKey(source.index)) {
+            explicit[source.index] = source
+            seenUrls.add(source.url)
+        }
+    }
     var nextIndex = 1
     general.forEach { link ->
         val url = citationWebUrl(link.destination) ?: return@forEach
-        if (explicit.values.any { it.url == url }) return@forEach
+        if (url in seenUrls) return@forEach
         while (explicit.containsKey(nextIndex)) nextIndex++
         add(nextIndex, link.label, url)
     }

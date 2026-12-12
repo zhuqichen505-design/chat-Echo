@@ -104,7 +104,7 @@ class LocationAddressManager(private val context: Context) {
                     city = city.ifBlank { "已定位" },
                     district = district,
                     province = province,
-                    fullAddress = full.ifBlank { "经纬度: " },
+                    fullAddress = full.ifBlank { "经纬度: ${String.format(Locale.US, "%.4f, %.4f", lat, lon)}" },
                     latitude = lat,
                     longitude = lon,
                     isManual = false
@@ -117,7 +117,7 @@ class LocationAddressManager(private val context: Context) {
             city = "坐标已获取",
             district = "",
             province = "",
-            fullAddress = "经纬度: ",
+            fullAddress = "经纬度: ${String.format(Locale.US, "%.4f, %.4f", lat, lon)}",
             latitude = lat,
             longitude = lon,
             isManual = false

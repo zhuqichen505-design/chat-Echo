@@ -192,8 +192,18 @@ data class StoryChapter(
     fun parseBeats(): List<SceneBeat> {
         if (beatSheetJson.isNullOrBlank()) return emptyList()
         return runCatching {
-            val type = TypeToken.getParameterized(List::class.java, SceneBeat::class.java).type
-            Gson().fromJson<List<SceneBeat>>(beatSheetJson, type).orEmpty()
+            val arr = com.google.gson.JsonParser.parseString(beatSheetJson)
+                .takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+            arr.mapNotNull { el ->
+                val obj = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val title = obj.get("title")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString?.trim().orEmpty()
+                if (title.isBlank()) return@mapNotNull null
+                val id = obj.get("id")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
+                val detail = obj.get("detail")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString.orEmpty()
+                val completed = obj.get("isCompleted")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean ?: false
+                SceneBeat(id = id, title = title, detail = detail, isCompleted = completed)
+            }
         }.getOrDefault(emptyList())
     }
 
@@ -289,9 +299,27 @@ data class StyleDnaProfile(
     companion object {
         fun fromJson(raw: String?): StyleDnaProfile? {
             if (raw.isNullOrBlank()) return null
-            return runCatching { Gson().fromJson(raw, StyleDnaProfile::class.java) }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
+            return runCatching {
+                val obj = com.google.gson.JsonParser.parseString(raw)
+                    .takeIf { it.isJsonObject }?.asJsonObject ?: return null
+                fun str(k: String) = obj.get(k)?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString.orEmpty()
+                val excerpts = obj.get("goldenExcerpts")?.takeIf { it.isJsonArray }?.asJsonArray
+                    ?.mapNotNull { it.takeIf { el -> el.isJsonPrimitive && !el.isJsonNull }?.asString?.takeIf { s -> s.isNotBlank() } }
+                    .orEmpty()
+                val updatedAt = obj.get("updatedAt")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asLong
+                    ?: System.currentTimeMillis()
+                StyleDnaProfile(
+                    title = str("title").ifBlank { "自定义样章风格卡" },
+                    sentenceRhythm = str("sentenceRhythm"),
+                    dialogueRatio = str("dialogueRatio"),
+                    narrativeDistance = str("narrativeDistance"),
+                    sensoryFocus = str("sensoryFocus"),
+                    punctuationHabits = str("punctuationHabits"),
+                    avoidHabits = str("avoidHabits"),
+                    goldenExcerpts = excerpts,
+                    updatedAt = updatedAt
+                )
+            }.getOrNull()?.takeIf { it.isNotBlank() }
         }
     }
 }

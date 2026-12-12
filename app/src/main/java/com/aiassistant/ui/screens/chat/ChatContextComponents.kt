@@ -1775,7 +1775,7 @@ internal fun ContextCompressionTierSelectorCard(
                                     }
                                     Slider(
                                         value = l2Rounds.toFloat(),
-                                        onValueChange = { onSelectionChanged(selection.copy(recentRounds = it.toInt())) },
+                                        onValueChange = { onSelectionChanged(selection.copy(recentRounds = Math.round(it))) },
                                         enabled = !busy,
                                         onValueChangeFinished = {
                                             onPreviewSettingsChanged?.invoke(l2Rounds, customPercent)

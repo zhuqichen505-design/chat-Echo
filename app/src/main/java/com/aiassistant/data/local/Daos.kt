@@ -149,6 +149,9 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations")
     suspend fun getAllConversationsList(): List<Conversation>
 
+    @Query("SELECT * FROM conversations WHERE tags LIKE '%private%'")
+    suspend fun getPrivateConversationsList(): List<Conversation>
+
     @Query("UPDATE conversations SET tags = :tags, updatedAt = :timestamp WHERE id = :id")
     suspend fun updateTags(id: Long, tags: String?, timestamp: Long = System.currentTimeMillis())
 
@@ -329,7 +332,7 @@ interface UsageStatDao {
 
     @Query("""
         SELECT
-            strftime('%Y-%m-%d', timestamp / 1000, 'unixepoch') as date,
+            strftime('%Y-%m-%d', timestamp / 1000, 'unixepoch', 'localtime') as date,
             SUM(totalTokens) as totalTokens,
             SUM(thinkingTokens) as thinkingTokens,
             COUNT(*) as requestCount,

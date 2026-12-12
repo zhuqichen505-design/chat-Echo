@@ -21,11 +21,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.aiassistant.utils.HiddenConversationLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavType
@@ -62,6 +66,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        HiddenConversationLock.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        HiddenConversationLock.onAppBackgrounded()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -221,23 +235,43 @@ fun AiAssistantNavigation(
                 )
             ) { backStackEntry ->
                 val conversationId = backStackEntry.arguments?.getLong("conversationId") ?: return@composable
-                ChatScreen(
-                    conversationId = conversationId,
-                    initialStorySection = backStackEntry.arguments?.getString("workspace"),
-                    focusMessageId = backStackEntry.arguments?.getLong("focus")?.takeIf { it > 0L },
-                    onNavigateBack = {
-                        navController.popBackStack()
-                    },
-                    onNavigateToChat = { newConversationId ->
-                        navController.navigate("chat/$newConversationId") {
-                            // v2.6.8 需求 4：同上，避免重复压栈生成多个对话页实例
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToRoleplayMemory = { sessionId ->
-                        navController.navigate("roleplay_memory/$sessionId")
+                val isHiddenUnlocked by HiddenConversationLock.isUnlockedFlow.collectAsState()
+                var accessGranted by remember(conversationId) { mutableStateOf(isHiddenUnlocked) }
+                LaunchedEffect(conversationId, isHiddenUnlocked) {
+                    if (isHiddenUnlocked) {
+                        accessGranted = true
+                        return@LaunchedEffect
                     }
-                )
+                    val conv = withContext(Dispatchers.IO) {
+                        runCatching { AiAssistantApp.instance.database.conversationDao().getConversationById(conversationId) }.getOrNull()
+                    }
+                    if (conv != null && HiddenConversationLock.isHiddenConversationTags(conv.tags)) {
+                        accessGranted = false
+                        android.widget.Toast.makeText(context, "隐藏对话已锁定，请先在设置中解锁", android.widget.Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    } else {
+                        accessGranted = true
+                    }
+                }
+                if (accessGranted) {
+                    ChatScreen(
+                        conversationId = conversationId,
+                        initialStorySection = backStackEntry.arguments?.getString("workspace"),
+                        focusMessageId = backStackEntry.arguments?.getLong("focus")?.takeIf { it > 0L },
+                        onNavigateBack = {
+                            navController.popBackStack()
+                        },
+                        onNavigateToChat = { newConversationId ->
+                            navController.navigate("chat/$newConversationId") {
+                                // v2.6.8 需求 4：同上，避免重复压栈生成多个对话页实例
+                                launchSingleTop = true
+                            }
+                        },
+                        onNavigateToRoleplayMemory = { sessionId ->
+                            navController.navigate("roleplay_memory/$sessionId")
+                        }
+                    )
+                }
             }
 
             // 角色扮演工作室
@@ -282,7 +316,8 @@ fun AiAssistantNavigation(
 
             // 新建角色扮演会话
             composable("roleplay_new_session") {
-                val apiConfigs by AiAssistantApp.instance.repository.getAllApiConfigs().collectAsState(initial = emptyList())
+                val apiConfigsFlow = remember { AiAssistantApp.instance.repository.getAllApiConfigs() }
+                val apiConfigs by apiConfigsFlow.collectAsState(initial = emptyList())
                 NewRoleplaySessionScreen(
                     viewModel = roleplayViewModel,
                     apiConfigs = apiConfigs,

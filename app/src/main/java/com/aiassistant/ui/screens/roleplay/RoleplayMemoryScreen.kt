@@ -97,7 +97,8 @@ fun RoleplayMemoryScreen(
                 )
                 2 -> AllMemoriesTab(
                     memories = memories,
-                    onPin = { viewModel.setMemoryPinned(it.id, !it.isPinned) },
+                    onPin = { viewModel.setMemoryPinned(it.id, true) },
+                    onUnpin = { viewModel.setMemoryPinned(it.id, false) },
                     onEdit = { editingMemory = it },
                     onDelete = { viewModel.deleteMemory(it) }
                 )
@@ -198,7 +199,7 @@ private fun PinnedFactsTab(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(facts) { fact ->
+            items(facts, key = { it.id }) { fact ->
                 MemoryCard(
                     memory = fact,
                     onUnpin = { onUnpin(fact) },
@@ -213,6 +214,7 @@ private fun PinnedFactsTab(
 private fun AllMemoriesTab(
     memories: List<RoleplayMemory>,
     onPin: (RoleplayMemory) -> Unit,
+    onUnpin: (RoleplayMemory) -> Unit,
     onEdit: (RoleplayMemory) -> Unit,
     onDelete: (RoleplayMemory) -> Unit
 ) {
@@ -228,10 +230,11 @@ private fun AllMemoriesTab(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(memories) { memory ->
+            items(memories, key = { it.id }) { memory ->
                 MemoryCard(
                     memory = memory,
                     onPin = { onPin(memory) },
+                    onUnpin = { onUnpin(memory) },
                     onEdit = { onEdit(memory) },
                     onDelete = { onDelete(memory) }
                 )

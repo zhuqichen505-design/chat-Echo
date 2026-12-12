@@ -52,7 +52,11 @@ object RetrofitClient {
     private val lock = Any()
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BASIC
+        level = if (com.aiassistant.BuildConfig.DEBUG) {
+            HttpLoggingInterceptor.Level.BASIC
+        } else {
+            HttpLoggingInterceptor.Level.NONE
+        }
     }
 
     // 专用的 AI 请求连接池：保持最大 10 个空闲连接，空闲保活 45 秒（避免被反代/防火墙静默掐断后复用僵尸连接导致超时或断连）
@@ -83,24 +87,26 @@ object RetrofitClient {
         .build()
 
     // 用户自定义模型连接超时（等待响应头/首个内容）：派生一个仅调整读取超时的客户端，
-    // 共享同一连接池、拦截器与心跳配置，避免每次请求重新构建完整客户端。
+    // 共享同一连接池、拦截器与心跳配置，使用单一不可变 Pair 原子发布避免竞态读取到不匹配超时。
     @Volatile
-    private var readTimeoutClient: OkHttpClient = streamHttpClient
-
-    @Volatile
-    private var readTimeoutClientSeconds: Long = RESPONSE_HEADER_TIMEOUT_SECONDS
+    private var readTimeoutHolder: Pair<Long, OkHttpClient> =
+        RESPONSE_HEADER_TIMEOUT_SECONDS to streamHttpClient
 
     fun streamClientWithReadTimeout(seconds: Long): OkHttpClient {
         val sanitized = seconds.coerceAtLeast(1L)
-        if (sanitized == readTimeoutClientSeconds) return readTimeoutClient
+        val snapshot = readTimeoutHolder
+        if (snapshot.first == sanitized) return snapshot.second
         return synchronized(lock) {
-            if (sanitized != readTimeoutClientSeconds) {
-                readTimeoutClient = streamHttpClient.newBuilder()
+            val current = readTimeoutHolder
+            if (current.first == sanitized) {
+                current.second
+            } else {
+                val created = streamHttpClient.newBuilder()
                     .readTimeout(sanitized, TimeUnit.SECONDS)
                     .build()
-                readTimeoutClientSeconds = sanitized
+                readTimeoutHolder = sanitized to created
+                created
             }
-            readTimeoutClient
         }
     }
 
@@ -283,6 +289,11 @@ object RetrofitClient {
         com.aiassistant.data.repository.helpers.ApiEndpointHelper.requestBaseUrl(url)
 
     fun formatApiKey(apiKey: String): String {
-        return if (apiKey.startsWith("Bearer ")) apiKey else "Bearer $apiKey"
+        val trimmed = apiKey.trim()
+        return if (trimmed.startsWith("Bearer ", ignoreCase = true)) {
+            "Bearer " + trimmed.substring(7).trim()
+        } else {
+            "Bearer $trimmed"
+        }
     }
 }

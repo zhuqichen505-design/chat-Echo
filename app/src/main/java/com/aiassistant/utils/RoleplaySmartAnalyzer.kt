@@ -731,28 +731,29 @@ object RoleplaySmartAnalyzer {
     }
 
     private fun parseAnalyzedBundleJson(jsonStr: String, isAi: Boolean): AnalyzedRoleplayBundle {
-        val root = gson.fromJson(jsonStr, JsonObject::class.java)
+        val root = runCatching { gson.fromJson(jsonStr, JsonObject::class.java) }.getOrNull()
+            ?: return AnalyzedRoleplayBundle(emptyList(), null, isAi, "解析结果为空")
         val characters = mutableListOf<CharacterProfile>()
 
-        root.getAsJsonArray("characters")?.forEach { elem ->
+        root.get("characters")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { elem ->
             if (elem.isJsonObject) {
                 val obj = elem.asJsonObject
-                val name = obj.get("name")?.asString?.trim().orEmpty().ifBlank { "未命名角色" }
+                val name = obj.safeString("name")?.trim().orEmpty().ifBlank { "未命名角色" }
                 characters.add(
                     CharacterProfile(
                         name = name,
-                        identity = obj.get("identity")?.asString.orEmpty(),
-                        personality = obj.get("personality")?.asString.orEmpty(),
-                        background = obj.get("background")?.asString.orEmpty(),
-                        speakingStyle = obj.get("speakingStyle")?.asString.orEmpty(),
-                        goals = obj.get("goals")?.asString.orEmpty(),
-                        relationships = obj.get("relationships")?.asString.orEmpty(),
-                        knowledge = obj.get("knowledge")?.asString.orEmpty(),
-                        constraints = obj.get("constraints")?.asString.orEmpty().ifBlank { obj.get("behaviorRules")?.asString.orEmpty() },
-                        behaviorRules = obj.get("behaviorRules")?.asString.orEmpty(),
-                        greeting = obj.get("greeting")?.asString.orEmpty(),
-                        exampleDialogue = obj.get("exampleDialogue")?.asString.orEmpty(),
-                        tags = obj.get("tags")?.asString
+                        identity = obj.safeString("identity").orEmpty(),
+                        personality = obj.safeString("personality").orEmpty(),
+                        background = obj.safeString("background").orEmpty(),
+                        speakingStyle = obj.safeString("speakingStyle").orEmpty(),
+                        goals = obj.safeString("goals").orEmpty(),
+                        relationships = obj.safeString("relationships").orEmpty(),
+                        knowledge = obj.safeString("knowledge").orEmpty(),
+                        constraints = obj.safeString("constraints").orEmpty().ifBlank { obj.safeString("behaviorRules").orEmpty() },
+                        behaviorRules = obj.safeString("behaviorRules").orEmpty(),
+                        greeting = obj.safeString("greeting").orEmpty(),
+                        exampleDialogue = obj.safeString("exampleDialogue").orEmpty(),
+                        tags = obj.safeString("tags")
                     )
                 )
             }
@@ -761,24 +762,24 @@ object RoleplaySmartAnalyzer {
         var scenario: RoleplayScenario? = null
         if (root.has("scenario") && root.get("scenario").isJsonObject) {
             val scObj = root.getAsJsonObject("scenario")
-            val scName = scObj.get("name")?.asString?.trim().orEmpty().ifBlank { "提取场景" }
+            val scName = scObj.safeString("name")?.trim().orEmpty().ifBlank { "提取场景" }
             scenario = RoleplayScenario(
                 name = scName,
-                worldview = scObj.get("worldview")?.asString.orEmpty(),
-                time = scObj.get("time")?.asString.orEmpty(),
-                location = scObj.get("location")?.asString.orEmpty(),
-                environment = scObj.get("environment")?.asString.orEmpty(),
-                premise = scObj.get("premise")?.asString.orEmpty(),
-                rules = scObj.get("rules")?.asString.orEmpty().ifBlank { scObj.get("worldRules")?.asString.orEmpty() },
-                relationshipState = scObj.get("relationshipState")?.asString.orEmpty(),
-                conflict = scObj.get("conflict")?.asString.orEmpty(),
-                plotGoal = scObj.get("plotGoal")?.asString.orEmpty().ifBlank { scObj.get("goal")?.asString.orEmpty() },
-                atmosphere = scObj.get("atmosphere")?.asString.orEmpty(),
-                narrativePerspective = scObj.get("narrativePerspective")?.asString.orEmpty().ifBlank { "第二人称" },
-                outputFormat = scObj.get("outputFormat")?.asString.orEmpty(),
-                contentRestrictions = scObj.get("contentRestrictions")?.asString.orEmpty(),
-                openingPrompt = scObj.get("openingPrompt")?.asString.orEmpty(),
-                tags = scObj.get("tags")?.asString
+                worldview = scObj.safeString("worldview").orEmpty(),
+                time = scObj.safeString("time").orEmpty(),
+                location = scObj.safeString("location").orEmpty(),
+                environment = scObj.safeString("environment").orEmpty(),
+                premise = scObj.safeString("premise").orEmpty(),
+                rules = scObj.safeString("rules").orEmpty().ifBlank { scObj.safeString("worldRules").orEmpty() },
+                relationshipState = scObj.safeString("relationshipState").orEmpty(),
+                conflict = scObj.safeString("conflict").orEmpty(),
+                plotGoal = scObj.safeString("plotGoal").orEmpty().ifBlank { scObj.safeString("goal").orEmpty() },
+                atmosphere = scObj.safeString("atmosphere").orEmpty(),
+                narrativePerspective = scObj.safeString("narrativePerspective").orEmpty().ifBlank { "第二人称" },
+                outputFormat = scObj.safeString("outputFormat").orEmpty(),
+                contentRestrictions = scObj.safeString("contentRestrictions").orEmpty(),
+                openingPrompt = scObj.safeString("openingPrompt").orEmpty(),
+                tags = scObj.safeString("tags")
             )
         }
 
@@ -978,7 +979,8 @@ object RoleplaySmartAnalyzer {
     }
 
     fun parseChapterAnalysisResult(chapter: RawBookChapter, rawOutput: String): ChapterAnalysisResult {
-        val cleaned = rawOutput.trim()
+        val stripped = TimelineMemoryHelper.stripThinkingTags(rawOutput)
+        val cleaned = stripped.trim()
             .removePrefix("```json")
             .removePrefix("```")
             .removeSuffix("```")
@@ -997,33 +999,33 @@ object RoleplaySmartAnalyzer {
         }
         return runCatching {
             val obj = com.google.gson.JsonParser.parseString(cleaned.substring(start, end + 1)).asJsonObject
-            fun str(k: String) = obj.get(k)?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+            fun str(k: String) = obj.safeString(k)?.trim().orEmpty()
             val beats = obj.get("beats")?.takeIf { it.isJsonArray }?.asJsonArray
-                ?.mapNotNull { it.takeUnless { el -> el.isJsonNull }?.asString?.trim()?.takeIf { s -> s.isNotBlank() } }
+                ?.mapNotNull { it.takeIf { el -> el.isJsonPrimitive && !el.isJsonNull }?.asString?.trim()?.takeIf { s -> s.isNotBlank() } }
                 .orEmpty()
             val progs = obj.get("characterProgressions")?.takeIf { it.isJsonArray }?.asJsonArray
                 ?.mapNotNull { el ->
                     val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                    val name = o.get("characterName")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
-                    val delta = o.get("deltaNote")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    val name = o.safeString("characterName")?.trim().orEmpty()
+                    val delta = o.safeString("deltaNote")?.trim().orEmpty()
                     if (name.isNotBlank() && delta.isNotBlank()) ChapterProgressionFinding(name, delta) else null
                 }.orEmpty()
             val foreshadows = obj.get("foreshadowings")?.takeIf { it.isJsonArray }?.asJsonArray
                 ?.mapNotNull { el ->
                     val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                    val title = o.get("title")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
-                    val desc = o.get("description")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
-                    val status = o.get("status")?.takeUnless { it.isJsonNull }?.asString?.trim()?.uppercase().orEmpty()
+                    val title = o.safeString("title")?.trim().orEmpty()
+                    val desc = o.safeString("description")?.trim().orEmpty()
+                    val status = o.safeString("status")?.trim()?.uppercase().orEmpty()
                         .takeIf { it in setOf("OPEN", "PROGRESSED", "RESOLVED") } ?: "OPEN"
                     if (title.isNotBlank()) ChapterForeshadowingFinding(title, desc, status) else null
                 }.orEmpty()
             val lores = obj.get("worldLoreEntries")?.takeIf { it.isJsonArray }?.asJsonArray
                 ?.mapNotNull { el ->
                     val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                    val name = o.get("name")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
-                    val content = o.get("content")?.takeUnless { it.isJsonNull }?.asString?.trim().orEmpty()
+                    val name = o.safeString("name")?.trim().orEmpty()
+                    val content = o.safeString("content")?.trim().orEmpty()
                     val keys = o.get("keys")?.takeIf { it.isJsonArray }?.asJsonArray
-                        ?.mapNotNull { k -> k.takeUnless { it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotBlank() } }
+                        ?.mapNotNull { k -> k.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotBlank() } }
                         .orEmpty().ifEmpty { listOf(name) }
                     if (name.isNotBlank() && content.isNotBlank()) ChapterLoreFinding(name, keys, content) else null
                 }.orEmpty()

@@ -124,8 +124,14 @@ object CompressionTierPolicy {
             else -> null
         } ?: return null
 
-        // 仅当目标档位严格高于当前档位时才建议升档
-        return if (targetTier.level > currentTier.level) targetTier else null
+        // LC（自定义比例）虽枚举 level=5，但在达到极限阈值时仍应允许建议升至 L4；其余档位严格按递增升档
+        return if (currentTier == CompressionTier.LC) {
+            if (targetTier == CompressionTier.L4) CompressionTier.L4 else null
+        } else if (targetTier.level > currentTier.level) {
+            targetTier
+        } else {
+            null
+        }
     }
 
     /**

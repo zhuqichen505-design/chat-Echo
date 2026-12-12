@@ -246,20 +246,20 @@ class PersonalizationManager(private val context: Context) {
     }
 
     fun setModelRetryEnabled(enabled: Boolean) {
-        prefs.edit(commit = true) { putBoolean("model_retry_enabled", enabled) }
+        prefs.edit().putBoolean("model_retry_enabled", enabled).apply()
     }
 
     fun saveRetryRule(type: com.aiassistant.domain.model.RetryErrorType, rule: com.aiassistant.domain.model.RetryRule) {
-        prefs.edit(commit = true) {
-            putBoolean("retry_${type.name}_enabled", rule.enabled)
-            putInt("retry_${type.name}_count", rule.maxRetries.coerceIn(0, com.aiassistant.domain.model.RetryPolicy.MAX_RETRIES))
-        }
+        prefs.edit()
+            .putBoolean("retry_${type.name}_enabled", rule.enabled)
+            .putInt("retry_${type.name}_count", rule.maxRetries.coerceIn(0, com.aiassistant.domain.model.RetryPolicy.MAX_RETRIES))
+            .apply()
     }
 
     fun isBackupKeyFallbackEnabled(): Boolean = isModelRetryEnabled() && prefs.getBoolean("retry_backup_key_enabled", true)
 
     fun setBackupKeyFallbackEnabled(enabled: Boolean) {
-        prefs.edit(commit = true) { putBoolean("retry_backup_key_enabled", enabled) }
+        prefs.edit().putBoolean("retry_backup_key_enabled", enabled).apply()
     }
 
     /** 等待模型返回首个正文/思考内容的最长时间；超出后按超时错误交给重试策略。 */
@@ -305,13 +305,19 @@ class PersonalizationManager(private val context: Context) {
         return saved
     }
 
+    private val saltLock = Any()
+
     /** 仅保存在本机的匿名会话键派生盐值，不随聊天备份导出。 */
     fun getOrCreateClientIdentitySalt(): String {
         val existing = prefs.getString(KEY_CLIENT_IDENTITY_SALT, null)
         if (!existing.isNullOrBlank()) return existing
-        val generated = java.util.UUID.randomUUID().toString()
-        prefs.edit().putString(KEY_CLIENT_IDENTITY_SALT, generated).commit()
-        return prefs.getString(KEY_CLIENT_IDENTITY_SALT, generated).orEmpty().ifBlank { generated }
+        return synchronized(saltLock) {
+            val rechecked = prefs.getString(KEY_CLIENT_IDENTITY_SALT, null)
+            if (!rechecked.isNullOrBlank()) return@synchronized rechecked
+            val generated = java.util.UUID.randomUUID().toString()
+            prefs.edit().putString(KEY_CLIENT_IDENTITY_SALT, generated).commit()
+            prefs.getString(KEY_CLIENT_IDENTITY_SALT, generated).orEmpty().ifBlank { generated }
+        }
     }
 
     fun getSettings(): PersonalizationSettings {

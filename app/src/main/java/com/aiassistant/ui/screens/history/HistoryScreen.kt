@@ -138,14 +138,13 @@ fun HistoryScreen(
         delay(200)
         val byId = conversations.associateBy { it.id }
         val found = repository.searchMessagesForTerms(terms)
-        messageHits = found
-            .take(SearchMessageHitLimit)
-            .mapNotNull { message ->
-                val conversation = byId[message.conversationId] ?: return@mapNotNull null
-                val snippet = buildSearchSnippet(message.content, terms) ?: return@mapNotNull null
-                MessageSearchHit(conversation, message, snippet)
-            }
-        messageHitsTruncated = found.size > SearchMessageHitLimit
+        val matched = found.mapNotNull { message ->
+            val conversation = byId[message.conversationId] ?: return@mapNotNull null
+            val snippet = buildSearchSnippet(message.content, terms) ?: return@mapNotNull null
+            MessageSearchHit(conversation, message, snippet)
+        }
+        messageHits = matched.take(SearchMessageHitLimit)
+        messageHitsTruncated = matched.size > SearchMessageHitLimit
         isSearchingMessages = false
     }
 
@@ -636,7 +635,7 @@ fun ExportDialog(
                         modifier = Modifier.heightIn(max = 300.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(conversations.take(20)) { conv ->
+                        items(conversations, key = { it.id }) { conv ->
                             OutlinedCard(
                                 onClick = { onExport(conv) }
                             ) {

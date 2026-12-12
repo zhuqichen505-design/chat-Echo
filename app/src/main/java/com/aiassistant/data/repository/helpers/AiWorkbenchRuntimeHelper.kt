@@ -14,7 +14,7 @@ import com.google.gson.JsonParser
 object AiWorkbenchRuntimeHelper {
 
     private val gson = Gson()
-    private val protectedWireKeys = setOf("model", "messages", "stream", "system")
+    private val protectedWireKeys = setOf("model", "messages", "stream", "system", "input", "instructions", "store")
 
     /**
      * 安全合并用户自定义的 extraBodyJson（供 OpenRouter / vLLM / llama.cpp 透传 DRY/XTC 等参数）。
@@ -232,7 +232,8 @@ object AiWorkbenchRuntimeHelper {
     }
 
     fun parseOocCheckResult(raw: String, modelName: String): OocCheckResult {
-        val cleaned = raw.trim()
+        val stripped = com.aiassistant.utils.TimelineMemoryHelper.stripThinkingTags(raw)
+        val cleaned = stripped.trim()
             .removePrefix("```json")
             .removePrefix("```")
             .removeSuffix("```")
@@ -277,10 +278,16 @@ object AiWorkbenchRuntimeHelper {
         text: String?,
         macroContext: EchoMacroEngine.MacroContext?,
         enabled: Boolean,
+        allowEnvVars: Boolean = false,
         onMutated: () -> Unit
     ): String? {
         if (!enabled || text.isNullOrBlank() || macroContext == null || !text.contains("{{")) return text
-        val res = EchoMacroEngine.render(text, macroContext)
+        val scopedContext = if (macroContext.allowEnvVars == allowEnvVars) {
+            macroContext
+        } else {
+            macroContext.copy(allowEnvVars = allowEnvVars)
+        }
+        val res = EchoMacroEngine.render(text, scopedContext)
         if (res.mutatedChatVars) onMutated()
         return res.text
     }

@@ -39,7 +39,7 @@ object ApiConfigValidation {
         if (trimmed.startsWith(CryptoManager.CIPHER_PREFIX)) {
             return trimmed.length > CryptoManager.CIPHER_PREFIX.length
         }
-        return ApiKeysHelper.parseNamedApiKeys(trimmed).any { it.key.isNotBlank() }
+        return ApiKeysHelper.parseNamedApiKeys(trimmed).any { it.isEnabled && it.key.isNotBlank() }
     }
 
     fun hasValidDefaultModel(modelName: String): Boolean =

@@ -19,11 +19,12 @@ class HealthDataManager(private val context: Context) : SensorEventListener {
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
 
     private var stepSensor: Sensor? = null
+
+    @Volatile
     private var isListening = false
 
     init {
         stepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-        startListening()
     }
 
     fun hasActivityRecognitionPermission(): Boolean {
@@ -93,31 +94,39 @@ class HealthDataManager(private val context: Context) : SensorEventListener {
 
     @Synchronized
     private fun handleStepUpdate(currentTotal: Int) {
+        val prevHw = lastHardwareTotal.takeIf { it > 0 } ?: prefs.getInt(KEY_LAST_HARDWARE_TOTAL, 0)
         lastHardwareTotal = currentTotal
         val today = getTodayDateKey()
         val savedDate = prefs.getString(KEY_STEP_DATE, "").orEmpty()
-        var baseline = prefs.getInt(KEY_STEP_BASELINE, -1)
 
         if (savedDate != today) {
-            // 新的一天
-            baseline = currentTotal
+            // 新的一天：今日步数从 0 开始，偏移量 = -currentTotal
+            val offset = -currentTotal
             prefs.edit()
                 .putString(KEY_STEP_DATE, today)
-                .putInt(KEY_STEP_BASELINE, baseline)
+                .putInt(KEY_STEP_BASELINE, currentTotal)
+                .putInt(KEY_STEP_OFFSET, offset)
+                .putBoolean(KEY_HAS_STEP_OFFSET, true)
                 .putInt(KEY_TODAY_STEPS, 0)
                 .putInt(KEY_LAST_HARDWARE_TOTAL, currentTotal)
                 .apply()
         } else {
-            if (baseline < 0) {
-                baseline = currentTotal
-                prefs.edit().putInt(KEY_STEP_BASELINE, baseline).apply()
+            val hasOffset = prefs.getBoolean(KEY_HAS_STEP_OFFSET, false)
+            var offset = if (hasOffset) {
+                prefs.getInt(KEY_STEP_OFFSET, -currentTotal)
+            } else {
+                val legacyBaseline = prefs.getInt(KEY_STEP_BASELINE, -1)
+                if (legacyBaseline >= 0) -legacyBaseline else -currentTotal
             }
-            if (currentTotal < baseline) {
-                baseline = 0
-                prefs.edit().putInt(KEY_STEP_BASELINE, 0).apply()
+            // 检测到设备重启（硬件累计计数器清零回落），保留当天已累计步数
+            if (prevHw > 0 && currentTotal < prevHw) {
+                val prevToday = prefs.getInt(KEY_TODAY_STEPS, 0)
+                offset = prevToday - currentTotal
             }
-            val todaySteps = (currentTotal - baseline).coerceAtLeast(0)
+            val todaySteps = (currentTotal + offset).coerceAtLeast(0)
             prefs.edit()
+                .putInt(KEY_STEP_OFFSET, offset)
+                .putBoolean(KEY_HAS_STEP_OFFSET, true)
                 .putInt(KEY_TODAY_STEPS, todaySteps)
                 .putInt(KEY_LAST_HARDWARE_TOTAL, currentTotal)
                 .apply()
@@ -140,17 +149,20 @@ class HealthDataManager(private val context: Context) : SensorEventListener {
 
     /**
      * 用户手动校准华为运动健康步数：
-     * 将今日步数与硬件传感器基准线对齐，后续步数实时自增
+     * 使用带符号偏移量对齐今日步数（支持校准值大于开机后硬件累计步数），后续步数实时自增
      */
+    @Synchronized
     fun calibrateTodaySteps(steps: Int) {
         val today = getTodayDateKey()
         val validSteps = steps.coerceAtLeast(0)
-        val currentHw = if (lastHardwareTotal > 0) lastHardwareTotal else prefs.getInt(KEY_LAST_HARDWARE_TOTAL, validSteps)
-        val newBaseline = (currentHw - validSteps).coerceAtLeast(0)
+        val currentHw = if (lastHardwareTotal > 0) lastHardwareTotal else prefs.getInt(KEY_LAST_HARDWARE_TOTAL, 0)
+        val offset = validSteps - currentHw
 
         prefs.edit()
             .putString(KEY_STEP_DATE, today)
-            .putInt(KEY_STEP_BASELINE, newBaseline)
+            .putInt(KEY_STEP_OFFSET, offset)
+            .putBoolean(KEY_HAS_STEP_OFFSET, true)
+            .putInt(KEY_STEP_BASELINE, (currentHw - validSteps).coerceAtLeast(0))
             .putInt(KEY_TODAY_STEPS, validSteps)
             .putInt(KEY_LAST_HARDWARE_TOTAL, currentHw)
             .putLong(KEY_HEALTH_UPDATE_TIME, System.currentTimeMillis())
@@ -335,6 +347,8 @@ class HealthDataManager(private val context: Context) : SensorEventListener {
         )
         private const val KEY_STEP_DATE = "health_step_date"
         private const val KEY_STEP_BASELINE = "health_step_baseline"
+        private const val KEY_STEP_OFFSET = "health_step_offset"
+        private const val KEY_HAS_STEP_OFFSET = "health_has_step_offset"
         private const val KEY_LAST_HARDWARE_TOTAL = "health_last_hardware_total"
         private const val KEY_TODAY_STEPS = "health_today_steps"
         private const val KEY_HEART_RATE = "health_heart_rate"

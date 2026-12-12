@@ -149,8 +149,10 @@ fun EchoScrollableTextEditor(
         mutableStateOf(TextFieldValue(value, selection = TextRange(value.length)))
     }
     val acknowledgements = remember { EditorTextAcknowledgements(value) }
-    if (acknowledgements.isReplacement(value)) {
-        fieldValue = reconcileEditorText(fieldValue, value)
+    androidx.compose.runtime.SideEffect {
+        if (acknowledgements.isReplacement(value)) {
+            fieldValue = reconcileEditorText(fieldValue, value)
+        }
     }
     EchoScrollableTextEditor(
         value = fieldValue,

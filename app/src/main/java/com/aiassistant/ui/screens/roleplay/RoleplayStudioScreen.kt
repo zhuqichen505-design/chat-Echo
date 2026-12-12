@@ -179,6 +179,7 @@ fun RoleplayStudioScreen(
             }
         }
     }
+    var singleDeleteStoryId by remember { mutableStateOf<Long?>(null) }
     storyMenu?.let { story ->
         AlertDialog(onDismissRequest = { storyMenu = null }, title = { Text(story.title) }, text = {
             Column {
@@ -187,7 +188,7 @@ fun RoleplayStudioScreen(
                 StudioMenuRow("复制作品（含消息与设定）") { viewModel.duplicateStory(story.conversation.id, onNavigateToSession); storyMenu = null }
                 StudioMenuRow("批量管理") { selected = setOf(story.conversation.id); storyMenu = null }
                 StudioMenuRow("隐藏作品") { viewModel.hideStories(listOf(story.conversation.id)); storyMenu = null }
-                StudioMenuRow("删除作品") { selected = setOf(story.conversation.id); deleteSelected = true; storyMenu = null }
+                StudioMenuRow("删除作品") { singleDeleteStoryId = story.conversation.id; storyMenu = null }
             }
         }, confirmButton = { TextButton(onClick = { storyMenu = null }) { Text("关闭") } })
     }
@@ -195,6 +196,16 @@ fun RoleplayStudioScreen(
         text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true) },
         confirmButton = { TextButton(enabled = renameValue.isNotBlank(), onClick = { rename?.let { viewModel.renameStory(it.conversation.id, renameValue) }; rename = null }) { Text("保存") } },
         dismissButton = { TextButton(onClick = { rename = null }) { Text("取消") } })
+    singleDeleteStoryId?.let { targetId ->
+        EchoConfirmDialog(
+            title = "删除该作品？",
+            text = "消息、会话设定与时间线将一起删除，无法撤销。资料库人物和世界仍然保留。",
+            confirmText = "删除",
+            isDestructive = true,
+            onConfirm = { viewModel.deleteStories(setOf(targetId)); singleDeleteStoryId = null },
+            onDismiss = { singleDeleteStoryId = null }
+        )
+    }
     if (deleteSelected) EchoConfirmDialog(title = "删除 ${selected.size} 部作品？", text = "消息、会话设定与时间线将一起删除，无法撤销。资料库人物和世界仍然保留。", confirmText = "删除", isDestructive = true,
         onConfirm = { viewModel.deleteStories(selected); selected = emptySet(); deleteSelected = false }, onDismiss = { deleteSelected = false })
     characterToDelete?.let { character -> EchoConfirmDialog(title = "删除人物资料？", text = "删除“${character.name}”的资料库记录。已经保存的故事专属副本仍会保留。", confirmText = "删除", isDestructive = true,

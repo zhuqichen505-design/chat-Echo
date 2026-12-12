@@ -1,8 +1,6 @@
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.
--keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
-
 # Retrofit 在 release/R8 后仍需要读取方法返回值的泛型和注解。
 -keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
 
@@ -20,6 +18,24 @@
 -keepclassmembers class com.aiassistant.utils.BackupManager$* { *; }
 -keep class com.aiassistant.utils.TavilySearchManager$* { *; }
 -keepclassmembers class com.aiassistant.utils.TavilySearchManager$* { *; }
+-keep class com.aiassistant.utils.FavoriteMessage { *; }
+-keepclassmembers class com.aiassistant.utils.FavoriteMessage { *; }
+-keep class com.aiassistant.utils.ConversationExportBundle { *; }
+-keepclassmembers class com.aiassistant.utils.ConversationExportBundle { *; }
+-keep class com.aiassistant.utils.TimelineReconcileDraft { *; }
+-keepclassmembers class com.aiassistant.utils.TimelineReconcileDraft { *; }
+-keep class com.aiassistant.utils.TimelineReconcileCheckpoint { *; }
+-keepclassmembers class com.aiassistant.utils.TimelineReconcileCheckpoint { *; }
+-keep class com.aiassistant.utils.TimelineEventItem { *; }
+-keepclassmembers class com.aiassistant.utils.TimelineEventItem { *; }
+-keep class com.aiassistant.utils.AtemporalSettingItem { *; }
+-keepclassmembers class com.aiassistant.utils.AtemporalSettingItem { *; }
+-keep class com.aiassistant.utils.TimelineCategory { *; }
+-keepclassmembers class com.aiassistant.utils.TimelineCategory { *; }
+-keep class com.aiassistant.ui.screens.chat.TempChatSettings { *; }
+-keepclassmembers class com.aiassistant.ui.screens.chat.TempChatSettings { *; }
+-keep class com.aiassistant.ui.screens.chat.story.StoryWorkspaceDraft { *; }
+-keepclassmembers class com.aiassistant.ui.screens.chat.story.StoryWorkspaceDraft { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }

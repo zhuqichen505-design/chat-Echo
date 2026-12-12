@@ -326,10 +326,12 @@ class RoleplayRepository(
         characterTagDao.getCharactersForTag(tagId)
 
     suspend fun addTagToCharacter(characterId: Long, tagName: String) {
-        val tag = characterTagDao.getTagByName(tagName) ?: run {
-            val tagId = characterTagDao.insertTag(CharacterTag(name = tagName))
-            characterTagDao.getTagById(tagId)!!
-        }
+        val clean = tagName.trim()
+        if (clean.isEmpty()) return
+        val tag = characterTagDao.getTagByName(clean) ?: run {
+            val tagId = characterTagDao.insertTag(CharacterTag(name = clean))
+            if (tagId > 0L) characterTagDao.getTagById(tagId) else characterTagDao.getTagByName(clean)
+        } ?: return
         characterTagDao.insertCrossRef(CharacterTagCrossRef(characterId, tag.id))
     }
 
@@ -398,16 +400,26 @@ class RoleplayRepository(
 
         // 3. 角色卡 (支持多角色与故事编排，支持本故事专属定制覆盖 + P2-3 Codex 随章节/时间线演进补丁)
         val chapters = if (includeCodexProgressions || includeChapterSummaries) {
-            runCatching { effectiveChapterDao()?.getChaptersList(session.conversationId).orEmpty() }.getOrDefault(emptyList())
+            try {
+                effectiveChapterDao()?.getChaptersList(session.conversationId).orEmpty()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
         } else emptyList()
         val activeChapter = session.activeChapterId?.let { cid -> chapters.firstOrNull { it.id == cid } }
             ?: chapters.lastOrNull { it.status == ChapterStatus.WRITING.code }
             ?: chapters.lastOrNull()
         val currentChapterIndex = if (includeCodexProgressions) activeChapter?.chapterIndex else null
         val timelineNodeIds = if (includeCodexProgressions) {
-            runCatching {
+            try {
                 effectiveTimelineDao()?.getTimelineNodes(session.conversationId)?.map { it.id }?.toSet().orEmpty()
-            }.getOrDefault(emptySet())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptySet()
+            }
         } else emptySet()
 
         val effectiveChars = getEffectiveCharactersForSession(session)
@@ -443,11 +455,12 @@ class RoleplayRepository(
             }
         }
 
-        // 3c. P2-1 已完结前序章节摘要（仅开启章节细纲与节拍注入开关时注入）
+        // 3c. P2-1 已完结前序章节摘要（仅开启章节细纲与节拍注入开关时注入；若所有章节均已完结则不丢弃最后一章摘要）
         if (includeChapterSummaries) {
+            val activeWritingChapterId = activeChapter?.takeIf { it.status != ChapterStatus.COMPLETED.code }?.id
             val completedChapters = chapters.filter {
                 it.status == ChapterStatus.COMPLETED.code &&
-                    it.id != activeChapter?.id &&
+                    it.id != activeWritingChapterId &&
                     it.summary.isNotBlank()
             }.sortedBy { it.chapterIndex }
             if (completedChapters.isNotEmpty()) {
@@ -460,11 +473,15 @@ class RoleplayRepository(
 
         // 3d. P2-1 伏笔账本（仅开启伏笔账本注入开关时注入）
         if (includeForeshadowings) {
-            val openForeshadowings = runCatching {
+            val openForeshadowings = try {
                 effectiveForeshadowingDao()?.getItemsList(session.conversationId).orEmpty()
                     .filter { it.status != ForeshadowingStatus.RESOLVED.code }
                     .take(12)
-            }.getOrDefault(emptyList())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
             if (openForeshadowings.isNotEmpty()) {
                 val fsLines = openForeshadowings.map { f ->
                     val stateLabel = ForeshadowingStatus.fromCode(f.status).displayName
@@ -583,7 +600,13 @@ class RoleplayRepository(
      */
     suspend fun buildActiveChapterBeatPrompt(conversationId: Long): String? {
         val session = roleplaySessionDao.getSessionByConversationId(conversationId) ?: return null
-        val chapters = runCatching { effectiveChapterDao()?.getChaptersList(conversationId).orEmpty() }.getOrDefault(emptyList())
+        val chapters = try {
+            effectiveChapterDao()?.getChaptersList(conversationId).orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
         if (chapters.isEmpty()) return null
         val active = session.activeChapterId?.let { cid -> chapters.firstOrNull { it.id == cid } }
             ?: chapters.lastOrNull { it.status == ChapterStatus.WRITING.code }

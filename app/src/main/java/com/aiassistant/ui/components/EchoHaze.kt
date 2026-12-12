@@ -415,7 +415,7 @@ fun EchoGlassDialog(
         )
     ) {
         val view = androidx.compose.ui.platform.LocalView.current
-        androidx.compose.runtime.SideEffect {
+        androidx.compose.runtime.LaunchedEffect(view) {
             var parent = view.parent
             while (parent != null) {
                 if (parent is androidx.compose.ui.window.DialogWindowProvider) {

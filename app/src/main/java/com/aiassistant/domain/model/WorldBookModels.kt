@@ -101,7 +101,8 @@ data class WorldBookEntry(
         val values = importedValues ?: rawField.split(',', '，', '、', ';', '；', '\n', '\r', ' ')
         return values.map {
             val trimmed = it.trim()
-            if (preserveCase) trimmed else trimmed.lowercase(java.util.Locale.ROOT)
+            val isInlineSlashRegex = trimmed.startsWith("/") && trimmed.lastIndexOf('/') > 1
+            if (preserveCase || isInlineSlashRegex) trimmed else trimmed.lowercase(java.util.Locale.ROOT)
         }
             .filter { it.isNotBlank() }
             .distinct()

@@ -139,18 +139,17 @@ object AttachmentStorage {
         }
     }
 
-    /** 解析相对或绝对存储路径，确保相对路径严格限制在应用私有目录内防止越权读取。 */
+    /** 解析存储路径，无论相对路径还是绝对路径，均严格限制在 `filesDir/attachments/` 目录内，防止任意私有文件读取。 */
     private fun resolveStoredFile(path: String?, context: Context? = null): File? {
         val clean = path?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val direct = File(clean)
-        if (direct.isAbsolute) {
-            return direct.takeIf { it.isFile }
+        val ctx = appContext(context) ?: return null
+        val allowedRoot = attachmentsDir(ctx)
+        val allowedCanonical = runCatching { allowedRoot.canonicalPath }.getOrNull() ?: return null
+        val candidate = File(clean).let { raw ->
+            if (raw.isAbsolute) raw else File(ctx.filesDir, clean)
         }
-        val baseDir = appContext(context)?.filesDir ?: return null
-        val candidate = File(baseDir, clean)
-        val baseCanonical = runCatching { baseDir.canonicalPath }.getOrNull() ?: return null
         val candCanonical = runCatching { candidate.canonicalPath }.getOrNull() ?: return null
-        if (!candCanonical.startsWith(baseCanonical + File.separator)) return null
+        if (!candCanonical.startsWith(allowedCanonical + File.separator)) return null
         return candidate.takeIf { it.isFile }
     }
 
@@ -177,12 +176,19 @@ object AttachmentStorage {
         return FileUtils.imageFileToBase64(local)
     }
 
+    /** 按私有附件目录相对路径读取图片 Base64（用于扫描版 PDF 渲染页图片）。 */
+    fun resolveStoredImageBase64(path: String?, context: Context? = null): String? {
+        val file = resolveStoredFile(path, context) ?: return null
+        return FileUtils.imageFileToBase64(file)
+    }
+
     /** 判断附件是否具有可用于模型发送或预览的有效内容。 */
     fun hasUsablePayload(attachment: Attachment): Boolean =
         !attachment.base64Data.isNullOrBlank() ||
             !attachment.textContent.isNullOrBlank() ||
             !attachment.textFilePath.isNullOrBlank() ||
-            !attachment.localFilePath.isNullOrBlank()
+            !attachment.localFilePath.isNullOrBlank() ||
+            !attachment.renderedPageImagePaths.isNullOrEmpty()
 
     /**
      * 落库前保障：确保整条消息的 `attachments` JSON 远低于 Android 2 MB CursorWindow 上限。
@@ -256,14 +262,35 @@ object AttachmentStorage {
             }
         }
 
-        // 原始 Uri 回退（未重启前通常仍可读）
+        // 原始 Uri 回退（仅允许安全 content:// Uri 且有界拷贝，禁止 file:// 越权读取与无限写入）
         if (attachment.uri.isNotBlank()) {
-            val copied = runCatching {
-                context.contentResolver.openInputStream(attachment.uri.toUri())?.use { input ->
-                    target.outputStream().use { out -> input.copyTo(out) }
+            val parsedUri = runCatching { attachment.uri.toUri() }.getOrNull()
+            val isSafeContentUri = parsedUri?.scheme.equals("content", ignoreCase = true)
+            val copied = if (isSafeContentUri && parsedUri != null) {
+                runCatching {
+                    var total = 0L
+                    context.contentResolver.openInputStream(parsedUri)?.use { input ->
+                        target.outputStream().use { out ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                total += read
+                                if (total > MAX_ATTACHMENT_FILE_BYTES) {
+                                    throw IllegalArgumentException("附件体积超限")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                        }
+                    }
+                    target.isFile && target.length() > 0L
+                }.getOrElse {
+                    runCatching { target.delete() }
+                    false
                 }
-                target.isFile && target.length() > 0L
-            }.getOrDefault(false)
+            } else {
+                false
+            }
             if (copied) return target
         }
 
@@ -284,6 +311,43 @@ object AttachmentStorage {
         files.sortedBy { it.lastModified() }
             .take(files.size - MAX_PREVIEW_CACHE_FILES)
             .forEach { runCatching { it.delete() } }
+    }
+
+    /** 清理不可信导入 JSON 中的本地路径与非 content Uri，阻断路径遍历与本地文件外泄。 */
+    fun sanitizeImportedAttachmentsJson(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val parsed = parseAttachments(raw)
+        if (parsed.isEmpty()) return null
+        val sanitized = parsed.map { att ->
+            val safeUri = att.uri.trim().takeIf { it.startsWith("content://", ignoreCase = true) }.orEmpty()
+            att.copy(
+                uri = safeUri,
+                localFilePath = null,
+                textFilePath = null,
+                renderedPageImagePaths = null
+            )
+        }
+        return gson.toJson(sanitized)
+    }
+
+    /** 删除指定附件列表对应的私有持久化文件（仅限 `filesDir/attachments/` 目录内）。 */
+    fun deleteStoredFiles(context: Context?, attachments: Collection<Attachment>) {
+        if (attachments.isEmpty()) return
+        val ctx = appContext(context) ?: return
+        attachments.forEach { att ->
+            resolveLocalFile(att, ctx)?.let { runCatching { it.delete() } }
+            resolveTextFile(att, ctx)?.let { runCatching { it.delete() } }
+            att.renderedPageImagePaths?.forEach { pagePath ->
+                resolveStoredFile(pagePath, ctx)?.let { runCatching { it.delete() } }
+            }
+        }
+    }
+
+    /** 删除消息列表关联的所有私有持久化附件文件。 */
+    fun deleteStoredFilesForMessages(context: Context?, messages: Collection<com.aiassistant.domain.model.Message>) {
+        if (messages.isEmpty()) return
+        val allAttachments = messages.flatMap { parseAttachments(it.attachments) }
+        deleteStoredFiles(context, allAttachments)
     }
 
     fun parseAttachments(raw: String?): List<Attachment> {

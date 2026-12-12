@@ -37,9 +37,9 @@ object ApiResponseText {
     }
 
     /** Reasoning blocks embedded in content must never become visible answer text. */
-    fun embeddedReasoning(element: JsonElement?): String? {
-        if (element == null || element.isJsonNull) return null
-        if (element.isJsonArray) return join(element.asJsonArray.mapNotNull(::embeddedReasoning))
+    fun embeddedReasoning(element: JsonElement?, depth: Int = 0): String? {
+        if (element == null || element.isJsonNull || depth > 32) return null
+        if (element.isJsonArray) return join(element.asJsonArray.mapNotNull { embeddedReasoning(it, depth + 1) })
         if (!element.isJsonObject) return null
         val block = element.asJsonObject
         val type = string(block.get("type"))?.lowercase(java.util.Locale.ROOT)

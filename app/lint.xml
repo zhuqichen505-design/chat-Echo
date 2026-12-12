@@ -18,14 +18,8 @@
     <issue id="AutoboxingStateCreation" severity="ignore" />
     <issue id="MutableCollectionMutableState" severity="ignore" />
     <issue id="ComposableNaming" severity="ignore" />
-    <issue id="ComposableModifierFactory" severity="ignore" />
     <issue id="ModifierParameter" severity="ignore" />
     <issue id="ModifierFactoryUnreferencedReceiver" severity="ignore" />
-    <issue id="LambdaParameterInComposition" severity="ignore" />
-    <issue id="ComposableAnnotation" severity="ignore" />
-    <issue id="ParameterNaming" severity="ignore" />
     <issue id="RememberReturnType" severity="ignore" />
-    <issue id="UnrememberedAnimatable" severity="ignore" />
     <issue id="CompositionLocalNaming" severity="ignore" />
-    <issue id="MutableAndUnmutableCollections" severity="ignore" />
 </lint>

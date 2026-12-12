@@ -112,8 +112,10 @@ fun CharacterEditorScreen(
                                 tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = "删除")
+                        if (onDelete != null) {
+                            IconButton(onClick = { showDeleteDialog = true }) {
+                                Icon(Icons.Default.Delete, contentDescription = "删除")
+                            }
                         }
                     }
                 }
@@ -621,6 +623,7 @@ private fun BasicInfoSection(
     onIsDefaultChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val avatarScope = rememberCoroutineScope()
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -638,9 +641,13 @@ private fun BasicInfoSection(
             onDismiss = { pendingCropUri = null },
             onConfirm = { croppedBitmap ->
                 pendingCropUri = null
-                val savedUri = AvatarManager.saveCharacterAvatarBitmap(context, croppedBitmap)
-                if (savedUri != null) {
-                    onAvatarUriChange(savedUri)
+                avatarScope.launch {
+                    val savedUri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        AvatarManager.saveCharacterAvatarBitmap(context, croppedBitmap)
+                    }
+                    if (savedUri != null) {
+                        onAvatarUriChange(savedUri)
+                    }
                 }
             }
         )
@@ -676,19 +683,22 @@ private fun BasicInfoSection(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                val avatarBitmap = remember(avatarUri) {
-                    avatarUri?.let { uriStr ->
-                        runCatching {
-                            val uri = Uri.parse(uriStr)
-                            context.contentResolver.openInputStream(uri)?.use { stream ->
-                                BitmapFactory.decodeStream(stream)
-                            }
-                        }.getOrNull()
+                val avatarBitmap by produceState<android.graphics.Bitmap?>(
+                    initialValue = null,
+                    key1 = avatarUri
+                ) {
+                    value = avatarUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                AvatarManager.decodeDownsampledBitmapFromUri(context, Uri.parse(uriStr), maxSidePx = 256)
+                            }.getOrNull()
+                        }
                     }
                 }
-                if (avatarBitmap != null) {
+                val resolvedAvatarBitmap = avatarBitmap
+                if (resolvedAvatarBitmap != null) {
                     Image(
-                        bitmap = avatarBitmap.asImageBitmap(),
+                        bitmap = resolvedAvatarBitmap.asImageBitmap(),
                         contentDescription = "角色头像",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop

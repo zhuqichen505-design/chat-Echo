@@ -89,6 +89,25 @@ import java.util.Locale
  * SQLite 只读查询层保留 v2.5.x 的容错设计（表结构不满足时优雅降级）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
+private val statsStatusTimeFormat = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+}
+
+private data class StatsComputedData(
+    val summary: UsageSummary = UsageSummary(0L, requestCount = 0, cacheHitRate = 0f, successRate = 0f),
+    val previousSummary: UsageSummary = UsageSummary(0L, requestCount = 0, cacheHitRate = 0f, successRate = 0f),
+    val tokensDelta: Float? = null,
+    val requestsDelta: Float? = null,
+    val buckets: List<Bucket> = emptyList(),
+    val modelRows: List<ModelRow> = emptyList(),
+    val hourSlices: List<HourSlice> = emptyList(),
+    val providerShares: List<ProviderShare> = emptyList(),
+    val failureSlices: List<FailureSlice> = emptyList(),
+    val modelDonutSlices: List<DonutSlice> = emptyList(),
+    val modelTokenSeries: List<ModelTokenSeries> = emptyList(),
+    val healthCells: List<HealthCell> = emptyList()
+)
+
 @Composable
 fun StatsScreen(
     onNavigateBack: () -> Unit,
@@ -125,10 +144,13 @@ fun StatsScreen(
             com.aiassistant.AiAssistantApp.instance.repository
                 .getUsageStatsByTimeRange(startTime - selectedPeriod.durationMillis, endTime)
                 .collectLatest { records ->
-                    val rows = records.map(::usageRow)
+                    val rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        records.map(::usageRow)
+                    }
                     stats = rows.filter { it.timestamp >= startTime }
                     previousStats = rows.filter { it.timestamp < startTime }
-                    statusText = "截至 ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(endTime))} · 按实际 API 尝试记录"
+                    val fmt = statsStatusTimeFormat.get() ?: SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                    statusText = "截至 ${fmt.format(Date(endTime))} · 按实际 API 尝试记录"
                 }
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
@@ -139,6 +161,15 @@ fun StatsScreen(
     // 过滤维度必须包含供应商：不同供应商常会使用同名模型，按模型名过滤会把两家的数据混在一起。
     val availableModels = remember(stats) {
         stats.map { it.modelKey }.distinct().sorted()
+    }
+    LaunchedEffect(availableModels) {
+        if (deselectedModels.isNotEmpty()) {
+            val valid = availableModels.toSet()
+            val pruned = deselectedModels.intersect(valid)
+            if (pruned != deselectedModels) {
+                deselectedModels = pruned
+            }
+        }
     }
 
     val filteredStats = remember(stats, deselectedModels) {
@@ -163,30 +194,44 @@ fun StatsScreen(
         }
     }
 
-    val summary = remember(filteredStats) { filteredStats.toSummary() }
-    val previousSummary = remember(filteredPrevious) { filteredPrevious.toSummary() }
+    val computed by produceState(
+        initialValue = StatsComputedData(),
+        key1 = filteredStats,
+        key2 = filteredPrevious,
+        key3 = selectedPeriod to windowEnd
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val curSummary = filteredStats.toSummary()
+            val prevSummary = filteredPrevious.toSummary()
+            StatsComputedData(
+                summary = curSummary,
+                previousSummary = prevSummary,
+                tokensDelta = computeDeltaPct(curSummary.totalTokens.toLong(), prevSummary.totalTokens.toLong()),
+                requestsDelta = computeDeltaPct(curSummary.requestCount.toLong(), prevSummary.requestCount.toLong()),
+                buckets = buildBuckets(filteredStats, selectedPeriod, windowEnd),
+                modelRows = filteredStats.toModelRows(),
+                hourSlices = filteredStats.toHourSlices(),
+                providerShares = filteredStats.toProviderShares(),
+                failureSlices = filteredStats.toFailureSlices(),
+                modelDonutSlices = filteredStats.toModelDonutSlices(),
+                modelTokenSeries = buildModelTokenSeries(filteredStats, selectedPeriod, windowEnd),
+                healthCells = buildHealthCells(filteredStats, selectedPeriod, windowEnd)
+            )
+        }
+    }
+    val summary = computed.summary
+    val previousSummary = computed.previousSummary
     val hasPreviousData = previousSummary.requestCount > 0
-    val tokensDelta = remember(summary.totalTokens, previousSummary.totalTokens) {
-        computeDeltaPct(summary.totalTokens.toLong(), previousSummary.totalTokens.toLong())
-    }
-    val requestsDelta = remember(summary.requestCount, previousSummary.requestCount) {
-        computeDeltaPct(summary.requestCount.toLong(), previousSummary.requestCount.toLong())
-    }
-
-    val buckets = remember(filteredStats, selectedPeriod, windowEnd) {
-        buildBuckets(filteredStats, selectedPeriod, windowEnd)
-    }
-    val modelRows = remember(filteredStats) { filteredStats.toModelRows() }
-    val hourSlices = remember(filteredStats) { filteredStats.toHourSlices() }
-    val providerShares = remember(filteredStats) { filteredStats.toProviderShares() }
-    val failureSlices = remember(filteredStats) { filteredStats.toFailureSlices() }
-    val modelDonutSlices = remember(filteredStats) { filteredStats.toModelDonutSlices() }
-    val modelTokenSeries = remember(filteredStats, selectedPeriod, windowEnd) {
-        buildModelTokenSeries(filteredStats, selectedPeriod, windowEnd)
-    }
-    val healthCells = remember(filteredStats, selectedPeriod, windowEnd) {
-        buildHealthCells(filteredStats, selectedPeriod, windowEnd)
-    }
+    val tokensDelta = computed.tokensDelta
+    val requestsDelta = computed.requestsDelta
+    val buckets = computed.buckets
+    val modelRows = computed.modelRows
+    val hourSlices = computed.hourSlices
+    val providerShares = computed.providerShares
+    val failureSlices = computed.failureSlices
+    val modelDonutSlices = computed.modelDonutSlices
+    val modelTokenSeries = computed.modelTokenSeries
+    val healthCells = computed.healthCells
 
     EchoWallpaperBackground(
         backgroundBitmap = statsBackgroundBitmap,
@@ -324,16 +369,8 @@ fun StatsScreen(
                     }
                 }
 
-                // 11. 模型明细表格（v2.6.7 需求 5g：卡片内已自带「模型统计明细」标题，删去表格外重复标题）
-                if (modelRows.isEmpty()) {
-                    item {
-                        EmptyCard(
-                            hazeState = hazeState,
-                            text = "当前筛选条件下暂无统计记录",
-                            readableBackdrop = readableBackdrop
-                        )
-                    }
-                } else {
+                // 11. 模型明细表格（v2.6.7 需求 5g：无数据时上方已展示空状态卡，不再重复渲染空卡片）
+                if (modelRows.isNotEmpty()) {
                     item {
                         ModernModelStatsTable(
                             hazeState = hazeState,
@@ -1409,65 +1446,69 @@ private fun ModernTrendChart(
                     drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
                 }
 
-                fun drawSmoothCurve(values: List<Float>, color: Color) {
-                    if (values.isEmpty()) return
-                    val path = Path()
-                    val areaPath = Path()
-                    val points = values.mapIndexed { index, value ->
-                        val x = if (values.size == 1) size.width / 2f else size.width * index / (values.size - 1)
-                        val y = size.height * (1f - value.coerceIn(0f, 1f))
-                        Offset(x, y)
-                    }
-
-                    points.forEachIndexed { index, point ->
-                        if (index == 0) {
-                            path.moveTo(point.x, point.y)
-                            areaPath.moveTo(point.x, size.height)
-                            areaPath.lineTo(point.x, point.y)
-                        } else {
-                            val prev = points[index - 1]
-                            val midX = (prev.x + point.x) / 2f
-                            path.cubicTo(midX, prev.y, midX, point.y, point.x, point.y)
-                            areaPath.cubicTo(midX, prev.y, midX, point.y, point.x, point.y)
+                fun drawActiveSegments(items: List<Bucket>, color: Color) {
+                    if (items.isEmpty()) return
+                    // 将有请求的时间桶按连续段拆开绘制；无请求时段留白，不再画成 0% 故障断崖。
+                    val segments = mutableListOf<List<Offset>>()
+                    var current = mutableListOf<Offset>()
+                    items.forEachIndexed { index, bucket ->
+                        if (bucket.requestCount > 0) {
+                            val x = if (items.size == 1) size.width / 2f else size.width * index / (items.size - 1)
+                            val y = size.height * (1f - bucket.successRate.coerceIn(0f, 1f))
+                            current.add(Offset(x, y))
+                        } else if (current.isNotEmpty()) {
+                            segments.add(current)
+                            current = mutableListOf()
                         }
                     }
+                    if (current.isNotEmpty()) segments.add(current)
 
-                    if (points.isNotEmpty()) {
-                        areaPath.lineTo(points.last().x, size.height)
-                        areaPath.close()
-                        drawPath(
-                            path = areaPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(color.copy(alpha = 0.32f), color.copy(alpha = 0.08f), Color.Transparent),
-                                startY = 0f,
-                                endY = size.height
+                    segments.forEach { points ->
+                        if (points.size >= 2) {
+                            val path = Path()
+                            val areaPath = Path()
+                            points.forEachIndexed { index, point ->
+                                if (index == 0) {
+                                    path.moveTo(point.x, point.y)
+                                    areaPath.moveTo(point.x, size.height)
+                                    areaPath.lineTo(point.x, point.y)
+                                } else {
+                                    val prev = points[index - 1]
+                                    val midX = (prev.x + point.x) / 2f
+                                    path.cubicTo(midX, prev.y, midX, point.y, point.x, point.y)
+                                    areaPath.cubicTo(midX, prev.y, midX, point.y, point.x, point.y)
+                                }
+                            }
+                            areaPath.lineTo(points.last().x, size.height)
+                            areaPath.close()
+                            drawPath(
+                                path = areaPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(color.copy(alpha = 0.32f), color.copy(alpha = 0.08f), Color.Transparent),
+                                    startY = 0f,
+                                    endY = size.height
+                                )
                             )
-                        )
-                    }
-
-                    // 曲线发光底层
-                    drawPath(
-                        path = path,
-                        color = color.copy(alpha = 0.22f),
-                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
-                    )
-
-                    // 曲线主线条
-                    drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                    )
-
-                    // 三层高亮光晕数据点
-                    points.forEach { point ->
-                        drawCircle(color = color.copy(alpha = 0.28f), radius = 7.dp.toPx(), center = point)
-                        drawCircle(color = haloColor, radius = 4.5.dp.toPx(), center = point)
-                        drawCircle(color = color, radius = 2.8.dp.toPx(), center = point)
+                            drawPath(
+                                path = path,
+                                color = color.copy(alpha = 0.22f),
+                                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                            drawPath(
+                                path = path,
+                                color = color,
+                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                        points.forEach { point ->
+                            drawCircle(color = color.copy(alpha = 0.28f), radius = 7.dp.toPx(), center = point)
+                            drawCircle(color = haloColor, radius = 4.5.dp.toPx(), center = point)
+                            drawCircle(color = color, radius = 2.8.dp.toPx(), center = point)
+                        }
                     }
                 }
 
-                drawSmoothCurve(buckets.map { it.successRate }, successColor)
+                drawActiveSegments(buckets, successColor)
             }
         }
         XAxisLabels(buckets = buckets)
@@ -1694,6 +1735,8 @@ private fun ProviderShareCard(
                                 maxLines = 1
                             )
                         }
+                        val fillWeight = share.share.coerceIn(0.02f, 1f)
+                        val remainingWeight = (1f - fillWeight).coerceAtLeast(0f)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1703,7 +1746,7 @@ private fun ProviderShareCard(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .weight(share.share.coerceIn(0.02f, 1f))
+                                    .weight(fillWeight)
                                     .fillMaxHeight()
                                     .background(
                                         Brush.horizontalGradient(
@@ -1711,6 +1754,9 @@ private fun ProviderShareCard(
                                         )
                                     )
                             )
+                            if (remainingWeight > 0.001f) {
+                                Spacer(modifier = Modifier.weight(remainingWeight))
+                            }
                         }
                     }
                 }
@@ -1962,7 +2008,7 @@ private fun HealthTimelineCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(gridHeight)
-                                .pointerInput(cells, heatMode) {
+                                .pointerInput(cells, heatMode, cellSizePx, gapPx, columns, rowCount) {
                                     detectTapGestures { offset ->
                                         val col = (offset.x / (cellSizePx + gapPx)).toInt()
                                         val row = (offset.y / (cellSizePx + gapPx)).toInt()
@@ -2005,21 +2051,27 @@ private fun HealthTimelineCard(
                         // v2.7.7 需求 8：底部横轴时间标注——在 0、4、9、13 列中心标注该列起始时间点
                         val axisTextMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
                         val axisSpan = (cells.lastOrNull()?.endTs ?: 0L) - (cells.firstOrNull()?.startTs ?: 0L)
-                        val axisFormat = SimpleDateFormat(if (axisSpan > 36L * 60 * 60 * 1000) "MM-dd" else "HH:mm", Locale.getDefault())
-                        val axisColumns = listOf(0, 4, 9, 13)
+                        val axisColumns = remember { listOf(0, 4, 9, 13) }
+                        val axisStyle = remember(content) {
+                            TextStyle(
+                                fontSize = 9.sp,
+                                color = content.copy(alpha = 0.55f)
+                            )
+                        }
+                        val measuredAxisLabels = remember(cells, rowCount, axisSpan, axisStyle, axisTextMeasurer) {
+                            val pattern = if (axisSpan > 36L * 60 * 60 * 1000) "MM-dd" else "HH:mm"
+                            val fmt = SimpleDateFormat(pattern, Locale.getDefault())
+                            axisColumns.mapNotNull { col ->
+                                val cell = cells.getOrNull(col * rowCount) ?: return@mapNotNull null
+                                col to axisTextMeasurer.measure(fmt.format(java.util.Date(cell.startTs)), axisStyle)
+                            }
+                        }
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(16.dp)
                         ) {
-                            val axisStyle = TextStyle(
-                                fontSize = 9.sp,
-                                color = content.copy(alpha = 0.55f)
-                            )
-                            axisColumns.forEach { col ->
-                                val cell = cells.getOrNull(col * rowCount) ?: return@forEach
-                                val label = axisFormat.format(java.util.Date(cell.startTs))
-                                val measured = axisTextMeasurer.measure(label, axisStyle)
+                            measuredAxisLabels.forEach { (col, measured) ->
                                 val colCenter = col * (cellSizePx + gapPx) + cellSizePx / 2f
                                 val left = (colCenter - measured.size.width / 2f)
                                     .coerceIn(0f, (size.width - measured.size.width).coerceAtLeast(0f))

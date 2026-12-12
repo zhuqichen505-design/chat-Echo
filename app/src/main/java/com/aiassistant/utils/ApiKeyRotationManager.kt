@@ -233,8 +233,16 @@ class ApiKeyRotationManager(context: Context, private val nowMillis: () -> Long 
                 "(?:额度|余额|配额)\\s*(?:不足|已?耗尽|超限|超出(?:限制|上限))|请求(?:频率超限|过于频繁)"
         )
 
-        // 与现有请求层的 Bearer 前缀处理保持一致，仅合并身份，不改实际发送字符串。
-        private fun keyId(key: String): String = hash(key.trim().removePrefix("Bearer ").trim())
+        // 与现有密钥池规范保持一致：仅折叠标准 "Bearer " 别名，保留其它大小写变体。
+        private fun keyId(key: String): String {
+            val trimmed = key.trim()
+            val stripped = if (trimmed.startsWith("Bearer ")) {
+                trimmed.removePrefix("Bearer ").trim()
+            } else {
+                trimmed
+            }
+            return hash(stripped)
+        }
 
         private fun hash(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

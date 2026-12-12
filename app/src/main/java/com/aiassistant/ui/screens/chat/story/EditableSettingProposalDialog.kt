@@ -158,10 +158,18 @@ fun EditableSettingProposalDialog(
     applyErrorMessage: String? = null
 ) {
     var updatedChars by remember(proposal) {
-        mutableStateOf(proposal.updatedCharacters.map { it.character })
+        mutableStateOf(
+            proposal.updatedCharacters.mapIndexed { idx, entry ->
+                "upd_${idx}_${entry.character.id}_${entry.character.name}" to entry
+            }
+        )
     }
     var newChars by remember(proposal) {
-        mutableStateOf(proposal.newCharacters.map { it.character })
+        mutableStateOf(
+            proposal.newCharacters.mapIndexed { idx, entry ->
+                "new_${idx}_${entry.character.name}" to entry
+            }
+        )
     }
     var scenario by remember(proposal) {
         mutableStateOf(proposal.scenario)
@@ -275,11 +283,12 @@ fun EditableSettingProposalDialog(
                 }
                 // 1. 更新已有角色
                 if (updatedChars.isNotEmpty()) {
-                    item {
+                    item(key = "header_updated_chars") {
                         Text("🔄 更新已有角色设定 (${updatedChars.size})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    itemsIndexed(updatedChars) { index, char ->
-                        val summaryText = proposal.updatedCharacters.getOrNull(index)?.summaryOfChanges ?: "设定变动"
+                    itemsIndexed(updatedChars, key = { _, (itemKey, _) -> itemKey }) { index, (itemKey, entry) ->
+                        val char = entry.character
+                        val summaryText = entry.summaryOfChanges.ifBlank { "设定变动" }
                         EchoGlassCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = EchoTokens.Radius.shapeMd
@@ -295,7 +304,7 @@ fun EditableSettingProposalDialog(
                                 ) {
                                     Text("【${char.name}】 $summaryText", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
                                     IconButton(
-                                        onClick = { updatedChars = updatedChars.filterIndexed { i, _ -> i != index } },
+                                        onClick = { updatedChars = updatedChars.filterNot { it.first == itemKey } },
                                         modifier = Modifier.size(24.dp)
                                     ) {
                                         Icon(Icons.Default.Close, contentDescription = "忽略此更新", modifier = Modifier.size(16.dp))
@@ -303,21 +312,33 @@ fun EditableSettingProposalDialog(
                                 }
                                 OutlinedTextField(
                                     value = char.identity,
-                                    onValueChange = { newId -> updatedChars = updatedChars.toMutableList().also { it[index] = char.copy(identity = newId) } },
+                                    onValueChange = { newId ->
+                                        updatedChars = updatedChars.map { pair ->
+                                            if (pair.first == itemKey) pair.first to pair.second.copy(character = pair.second.character.copy(identity = newId)) else pair
+                                        }
+                                    },
                                     label = { Text("身份 / 职业") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = char.personality,
-                                    onValueChange = { newP -> updatedChars = updatedChars.toMutableList().also { it[index] = char.copy(personality = newP) } },
+                                    onValueChange = { newP ->
+                                        updatedChars = updatedChars.map { pair ->
+                                            if (pair.first == itemKey) pair.first to pair.second.copy(character = pair.second.character.copy(personality = newP)) else pair
+                                        }
+                                    },
                                     label = { Text("性格特质") },
                                     modifier = Modifier.fillMaxWidth(),
                                     maxLines = 2
                                 )
                                 OutlinedTextField(
                                     value = char.background,
-                                    onValueChange = { newBg -> updatedChars = updatedChars.toMutableList().also { it[index] = char.copy(background = newBg) } },
+                                    onValueChange = { newBg ->
+                                        updatedChars = updatedChars.map { pair ->
+                                            if (pair.first == itemKey) pair.first to pair.second.copy(character = pair.second.character.copy(background = newBg)) else pair
+                                        }
+                                    },
                                     label = { Text("背景与补充经历") },
                                     modifier = Modifier.fillMaxWidth(),
                                     maxLines = 3
@@ -329,11 +350,12 @@ fun EditableSettingProposalDialog(
 
                 // 2. 发现新登场角色
                 if (newChars.isNotEmpty()) {
-                    item {
+                    item(key = "header_new_chars") {
                         Text("➕ 发现新登场角色 (${newChars.size})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.tertiary)
                     }
-                    itemsIndexed(newChars) { index, char ->
-                        val summaryText = proposal.newCharacters.getOrNull(index)?.summaryOfChanges ?: "新角色"
+                    itemsIndexed(newChars, key = { _, (itemKey, _) -> itemKey }) { index, (itemKey, entry) ->
+                        val char = entry.character
+                        val summaryText = entry.summaryOfChanges.ifBlank { "新角色" }
                         EchoGlassCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = EchoTokens.Radius.shapeMd
@@ -347,9 +369,9 @@ fun EditableSettingProposalDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("新角色：【${char.name}】", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium)
+                                    Text("新角色：【${char.name}】 $summaryText", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium)
                                     IconButton(
-                                        onClick = { newChars = newChars.filterIndexed { i, _ -> i != index } },
+                                        onClick = { newChars = newChars.filterNot { it.first == itemKey } },
                                         modifier = Modifier.size(24.dp)
                                     ) {
                                         Icon(Icons.Default.Close, contentDescription = "不添加此角色", modifier = Modifier.size(16.dp))
@@ -357,28 +379,44 @@ fun EditableSettingProposalDialog(
                                 }
                                 OutlinedTextField(
                                     value = char.name,
-                                    onValueChange = { newName -> newChars = newChars.toMutableList().also { it[index] = char.copy(name = newName) } },
+                                    onValueChange = { newName ->
+                                        newChars = newChars.map { pair ->
+                                            if (pair.first == itemKey) pair.first to pair.second.copy(character = pair.second.character.copy(name = newName)) else pair
+                                        }
+                                    },
                                     label = { Text("姓名") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = char.identity,
-                                    onValueChange = { newId -> newChars = newChars.toMutableList().also { it[index] = char.copy(identity = newId) } },
+                                    onValueChange = { newId ->
+                                        newChars = newChars.map { pair ->
+                                            if (pair.first == itemKey) pair.first to pair.second.copy(character = pair.second.character.copy(identity = newId)) else pair
+                                        }
+                                    },
                                     label = { Text("身份 / 职业") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = char.personality,
-                                    onValueChange = { newP -> newChars = newChars.toMutableList().also { it[index] = char.copy(personality = newP) } },
+                                    onValueChange = { newP ->
+                                        newChars = newChars.map { pair ->
+                                            if (pair.first == itemKey) pair.first to pair.second.copy(character = pair.second.character.copy(personality = newP)) else pair
+                                        }
+                                    },
                                     label = { Text("性格特质") },
                                     modifier = Modifier.fillMaxWidth(),
                                     maxLines = 2
                                 )
                                 OutlinedTextField(
                                     value = char.background,
-                                    onValueChange = { newBg -> newChars = newChars.toMutableList().also { it[index] = char.copy(background = newBg) } },
+                                    onValueChange = { newBg ->
+                                        newChars = newChars.map { pair ->
+                                            if (pair.first == itemKey) pair.first to pair.second.copy(character = pair.second.character.copy(background = newBg)) else pair
+                                        }
+                                    },
                                     label = { Text("背景经历") },
                                     modifier = Modifier.fillMaxWidth(),
                                     maxLines = 3
@@ -463,7 +501,7 @@ fun EditableSettingProposalDialog(
                 Button(
                     enabled = hasUpdates,
                     onClick = {
-                        val finalChars = updatedChars + newChars
+                        val finalChars = updatedChars.map { it.second.character } + newChars.map { it.second.character }
                         onApply(finalChars, scenario)
                     }
                 ) {

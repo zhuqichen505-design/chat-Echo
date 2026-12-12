@@ -99,10 +99,23 @@ object TokenEstimationHelper {
                 if (it in 4_000..2_000_000) return it
             }
         }
-        return Regex("""(?<!\d)([1-9]\d{3,6})(?!\d)\s*(?:tokens?|token|上下文|长度)?""")
+        val unitFallback = Regex("""(?<!\d)([1-9]\d{3,6})(?!\d)\s*(?:tokens?|token|上下文|长度)""")
             .findAll(lower)
             .mapNotNull { it.groupValues[1].toIntOrNull() }
             .filter { it in 4_000..2_000_000 }
+            .minOrNull()
+        if (unitFallback != null) return unitFallback
+        // 无单位兜底时剔除典型日期数字（如 202501/202612）与端口号，防止误把模型版本日期当上下文窗口
+        return Regex("""(?<!\d)([1-9]\d{3,6})(?!\d)""")
+            .findAll(lower)
+            .mapNotNull { match ->
+                val raw = match.groupValues[1]
+                val num = raw.toIntOrNull() ?: return@mapNotNull null
+                if (raw.length == 6 && (raw.startsWith("202") || raw.startsWith("203"))) return@mapNotNull null
+                val before = lower.substring(maxOf(0, match.range.first - 6), match.range.first)
+                if (before.endsWith(":") || before.endsWith("code ") || before.endsWith("port ")) return@mapNotNull null
+                num.takeIf { it in 4_000..2_000_000 }
+            }
             .minOrNull()
     }
 
