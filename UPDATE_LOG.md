@@ -29,6 +29,8 @@
 
 APK 元数据与审计：`Echo-v2.9.22.apk` 32,726,685 字节（较 2.9.21 `-13,440,862` 字节），SHA-256 `5ba2013589ad56a15b87d7422a71f42046219c6b805ad3f89e9a89717e6d16a5`；`com.aiassistant`、2.9.22/257、arm64-v8a、minSdk 26 / targetSdk 34 / compileSdk 34；apksigner v2 验证通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；112 条目（+1 `res/4j.xml` / -349 ML Kit 与未使用依赖条目 / 变更 11，解压 CRC 全通过）；`resources.arsc` SHA-256 `2350a26415f4ec605742167ca17c52eb2ebe4873aea201a924913703e87506c9`；DEX 7,750,440 字节（-920,736 字节），唯一字符串 30,768 条（较 2.9.21 +5,019 / -10,472），157 条新增可读中文人工复核完毕，隐私扫描命中 0。未连接真机，真机覆盖安装及各项修复表现待人工复验。
 
+发布核验：版本提交 `00b97cb97b638578821a04ff4670ec5be96cb38a` 与 annotated 标签 `v2.9.22`（对象 `c5ef3fe77ad23b23e5f4e1c873642cf71d9607f3`）已通过自动双推同步至 `zhuqichen506-lab/Echo-APP` 与 `zhuqichen505-design/chat-Echo`，`git ls-remote` 核验双仓库 `refs/heads/main` 与 `refs/tags/v2.9.22` 均一致；双仓库 Echo 2.9.22 Release 均为 Latest，唯一附件 `Echo-v2.9.22.apk` 平台 digest（`sha256:5ba2013589ad56a15b87d7422a71f42046219c6b805ad3f89e9a89717e6d16a5`）、独立下载 SHA-256 与大小（32,726,685 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；旧仓库远端旧 `v2.9.21` Release 及远端旧标签 `v2.9.21` 已撤，本机全部历史标签与全部历史 APK 保留（267 文件 / 266 APK）。隐私核查：待提交 142 文件全量扫描、文件名、提交作者（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 157 条可读中文字符串核验真实隐私命中 0。
+
 ## 2026-12-11 · 发布 Echo 2.9.21（新增「客户端请求标识」Echo / 极简隐身 / Chatbox 三档切换与前缀缓存会话键匿名化）
 
 版本由 2.9.20/255 递增至 2.9.21/256（更新 `app/build.gradle.kts` 并同步更新「设置 → 关于 → 本次更新 / 功能特性」）；Room 保持 **v40（25 个实体）**不变，零新增第三方 Gradle 依赖，无 schema 与便携备份格式变更。

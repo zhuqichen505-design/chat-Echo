@@ -32,6 +32,8 @@
 - 冻结验收 `20261213-033630-343`：脚本 / Gradle 退出 0，458.655 秒；105 套件 / 1,304 项测试全部 EXECUTED，失败 / 错误 / 跳过均 0；Lint 0 Error / 110 Warning；输入哈希一致；`git diff --check` 退出 0。
 - Release 构建 `assembleRelease --no-daemon` 退出 0，264.219 秒（4 分 24 秒）；排他复制为本机发布目录 `Echo-v2.9.22.apk`（266 → 267 文件、265 → 266 APK，全部历史包保留）。
 - APK 审计：`Echo-v2.9.22.apk` 32,726,685 字节（较 2.9.21 `-13,440,862` 字节），SHA-256 `5ba2013589ad56a15b87d7422a71f42046219c6b805ad3f89e9a89717e6d16a5`；v2 签名通过，证书 SHA-256 `939638f6d3e9af7f8a980e62af52d275fee73381f2130cc4e20a0d349f98e21f` 与上版一致（Android Debug 非正式生产签名）；112 条目（+1 / -349 / 变更 11，CRC 全通过），DEX 7,750,440 字节（-920,736 字节）、唯一字符串 30,768 条，157 条新增可读中文人工复核完毕，隐私扫描命中 0。
+- 隐私核查：待提交全量 142 文件、文件名、提交作者（`Echo Maintenance <echo-maintenance@users.noreply.github.com>`）及 APK 新增 157 条可读中文字符串核验真实隐私命中 0。
+- 发布核验：版本提交 `00b97cb` 与 annotated 标签 `v2.9.22`（对象 `c5ef3fe`）已通过自动双推同步至 `zhuqichen506-lab/Echo-APP` 与 `zhuqichen505-design/chat-Echo` 并核验；双仓库 GitHub Release 均为 Latest，唯一附件平台 digest、独立下载 SHA-256 与大小（32,726,685 字节）均与本机一致，正文与 `release-notes/latest.md` 同步；旧仓库远端旧 `v2.9.21` Release 及远端旧标签 `v2.9.21` 已撤，本机全部历史标签与全部历史 APK 保留（267 文件 / 266 APK）。
 - 未连接真机；真机覆盖安装、v40 → v41 升级及核心新增/修复项实机表现待人工复验。
 
 ## 2026-12-11 · 发布 Echo 2.9.21（新增「客户端请求标识」Echo / 极简隐身 / Chatbox 三档切换与前缀缓存会话键匿名化）
